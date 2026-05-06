@@ -129,20 +129,39 @@ def test_custom_payload_maps_to_runtime_events():
 
 
 @pytest.mark.asyncio
-async def test_langgraph_runtime_rejects_non_claude_provider():
+async def test_langgraph_runtime_streams_non_claude_provider(monkeypatch):
+    captured: dict[str, str] = {}
+
+    def fake_get_provider(name=None):
+        captured["provider"] = name
+
+        def call(prompt: str, model: str | None = None) -> str:
+            captured["prompt"] = prompt
+            captured["model"] = model or ""
+            return "hello from deepseek"
+
+        return call
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_get_provider)
     runtime = LangGraphAgentRuntime()
 
     events = [event async for event in runtime.stream(
         user_text="hi",
         history=[],
-        provider="openai",
-        model="gpt-4o-mini",
+        provider="deepseek",
+        model="deepseek-chat",
         tools=[],
-        deps={},
+        deps={"tool_registry": [
+            {"name": "list_jobs", "description": "List jobs."},
+        ]},
     )]
 
-    assert isinstance(events[0], ErrorEvent)
-    assert "Claude Code OAuth" in events[0].error
+    assert [type(event).__name__ for event in events] == ["TokenEvent", "DoneEvent"]
+    assert events[0] == TokenEvent(text="hello from deepseek")
+    assert captured["provider"] == "deepseek"
+    assert captured["model"] == "deepseek-chat"
+    assert "Tool execution is disabled" in captured["prompt"]
+    assert "list_jobs: List jobs." in captured["prompt"]
     assert isinstance(events[-1], DoneEvent)
 
 
@@ -240,6 +259,62 @@ async def test_langgraph_runtime_executes_tool_loop(fake_creds_file, monkeypatch
     assert names == ["ToolCallEvent", "ToolResultEvent", "TokenEvent", "DoneEvent"]
     assert tool_args == [{"value": 3}]
     assert len(captured_bodies) == 2
+
+
+@pytest.mark.asyncio
+async def test_langgraph_runtime_executes_generic_provider_tool_loop(monkeypatch):
+    prompts: list[str] = []
+    tool_args: list[dict] = []
+
+    def fake_get_provider(name=None):
+        assert name == "deepseek"
+
+        def call(prompt: str, model: str | None = None) -> str:
+            prompts.append(prompt)
+            if len(prompts) == 1:
+                return json.dumps({
+                    "answer": None,
+                    "tool_call": {
+                        "name": "echo_tool",
+                        "args": {"value": 3},
+                    },
+                })
+            assert "echo_tool result" in prompt
+            return json.dumps({"answer": "done", "tool_call": None})
+
+        return call
+
+    def echo_tool(args: dict) -> dict:
+        tool_args.append(args)
+        return {"echo": args["value"]}
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_get_provider)
+
+    runtime = LangGraphAgentRuntime()
+    events = [event async for event in runtime.stream(
+        user_text="call echo",
+        history=[],
+        provider="deepseek",
+        model="deepseek-chat",
+        tools=[{
+            "name": "echo_tool",
+            "description": "Echo a value.",
+            "parameters": {
+                "type": "object",
+                "properties": {"value": {"type": "integer"}},
+                "required": ["value"],
+            },
+            "fn": echo_tool,
+        }],
+        deps={},
+    )]
+
+    names = [type(event).__name__ for event in events]
+    assert names == [
+        "ToolCallEvent", "ToolResultEvent", "TokenEvent", "DoneEvent",
+    ]
+    assert tool_args == [{"value": 3}]
+    assert len(prompts) == 2
 
 
 def test_runtime_factory_picks_langgraph_when_env_set(monkeypatch):

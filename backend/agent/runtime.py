@@ -3,7 +3,7 @@
 The route layer consumes an ``AgentRuntime`` as an async stream of small
 events. The production runtime uses LangGraph to own the agent loop:
 
-1. call the Claude Code OAuth Messages API
+1. call the selected LLM provider
 2. conditionally execute dashboard tools
 3. feed tool results back into the next model turn
 4. stop when the model returns a plain assistant answer
@@ -267,11 +267,16 @@ class LangGraphAgentRuntime:
         deps: Any | None = None,
     ) -> AsyncIterator[AgentEvent]:
         if not _is_claude_code_provider(provider):
-            yield ErrorEvent(error=(
-                "LangGraph agent runtime currently supports Claude Code OAuth "
-                "sessions only. Create the session with provider='claude_oauth'."
-            ))
-            yield DoneEvent()
+            async for event in _stream_generic_provider_graph(
+                user_text=user_text,
+                history=history,
+                provider=provider,
+                model=model,
+                tools=tools,
+                deps=deps,
+                max_tool_loops=self.MAX_TOOL_LOOPS,
+            ):
+                yield event
             return
 
         from pipeline._claude_oauth_auth import (
@@ -336,6 +341,207 @@ class LangGraphAgentRuntime:
             return
 
         yield DoneEvent()
+
+
+async def _stream_generic_provider_graph(
+    *,
+    user_text: str,
+    history: list[dict],
+    provider: str,
+    model: str,
+    tools: list[dict],
+    deps: Any | None,
+    max_tool_loops: int,
+) -> AsyncIterator[AgentEvent]:
+    """Run non-Claude providers through the same LangGraph event contract.
+
+    The provider registry exposes simple ``prompt -> text`` callables, not
+    provider-native tool APIs. For those providers we use a small JSON command
+    protocol inside the graph and keep local tool execution deterministic.
+    """
+    try:
+        from pipeline.llm_providers import get_provider
+
+        provider_arg = None if (provider or "").lower() == "auto" else provider or None
+        provider_call = get_provider(provider_arg)
+    except Exception as exc:  # noqa: BLE001
+        yield ErrorEvent(error=f"LLM provider unavailable: {exc}")
+        yield DoneEvent()
+        return
+
+    local_tools = list(tools or [])
+    tool_context = ToolRuntimeContext.from_runtime(tools=local_tools, deps=deps)
+    tool_fns = {
+        spec["name"]: spec.get("fn")
+        for spec in local_tools
+        if callable(spec.get("fn"))
+    }
+    chosen_model = model or ""
+    system_text = "\n\n".join(
+        block for block in (_BASE_AGENT_INSTRUCTIONS, tool_context.system_block()) if block
+    )
+    messages = _history_to_plain_messages(history)
+    messages.append({"role": "user", "content": user_text})
+
+    try:
+        graph = _build_generic_provider_graph(
+            provider_call=provider_call,
+            provider_name=provider,
+            model=chosen_model,
+            system_text=system_text,
+            tool_specs=local_tools,
+            tool_fns=tool_fns,
+            max_tool_loops=max_tool_loops,
+        )
+        async for chunk in graph.astream(
+            {"messages": messages, "loop_count": 0},
+            stream_mode="custom",
+            version="v2",
+        ):
+            event = _event_from_custom_payload(_custom_payload(chunk), chosen_model)
+            if event is not None:
+                yield event
+    except Exception as exc:  # noqa: BLE001
+        yield ErrorEvent(error=str(exc))
+        yield DoneEvent()
+        return
+
+    yield DoneEvent()
+
+
+def _build_generic_provider_graph(
+    *,
+    provider_call: Any,
+    provider_name: str,
+    model: str,
+    system_text: str,
+    tool_specs: list[dict],
+    tool_fns: dict[str, Any],
+    max_tool_loops: int,
+):
+    from langgraph.config import get_stream_writer
+    from langgraph.graph import END, START, StateGraph
+
+    async def call_model(state: _LangGraphState) -> _LangGraphState:
+        writer = get_stream_writer()
+        prompt = _generic_provider_prompt(
+            provider_name=provider_name,
+            system_text=system_text,
+            messages=state.get("messages", []),
+            tool_specs=tool_specs,
+            tool_execution_enabled=bool(tool_fns),
+        )
+        raw = await asyncio.to_thread(provider_call, prompt, model or None)
+        text = str(raw or "").strip()
+
+        messages = list(state.get("messages", []))
+        if not tool_fns:
+            writer({"event": "token", "text": text})
+            if text:
+                messages.append({"role": "assistant", "content": text})
+            return {
+                "messages": messages,
+                "tool_uses": [],
+                "stop_reason": "end_turn",
+                "loop_count": int(state.get("loop_count") or 0) + 1,
+            }
+
+        answer, tool_call = _parse_generic_provider_reply(text)
+        if tool_call is None:
+            final_text = answer or text
+            writer({"event": "token", "text": final_text})
+            if final_text:
+                messages.append({"role": "assistant", "content": final_text})
+            return {
+                "messages": messages,
+                "tool_uses": [],
+                "stop_reason": "end_turn",
+                "loop_count": int(state.get("loop_count") or 0) + 1,
+            }
+
+        writer({"event": "tool_call", "tool_call": tool_call})
+        messages.append({
+            "role": "assistant",
+            "content": f"Tool request: {tool_call['name']} {tool_call['argsJson']}",
+        })
+        return {
+            "messages": messages,
+            "tool_uses": [tool_call],
+            "stop_reason": "tool_use",
+            "loop_count": int(state.get("loop_count") or 0) + 1,
+        }
+
+    async def run_tools(state: _LangGraphState) -> _LangGraphState:
+        writer = get_stream_writer()
+        messages = list(state.get("messages", []))
+
+        for tool_call in state.get("tool_uses", []):
+            tool_call_id = str(tool_call.get("id") or "")
+            tool_name = str(tool_call.get("name") or "")
+            fn = tool_fns.get(tool_name)
+            args = _parse_tool_args(tool_call.get("argsJson"))
+
+            if fn is None:
+                error = f"unknown tool: {tool_name}"
+                writer({"event": "tool_error", "tool_call_id": tool_call_id, "error": error})
+                messages.append({
+                    "role": "tool",
+                    "content": f"{tool_name} error: {error}",
+                })
+                continue
+
+            start = asyncio.get_event_loop().time()
+            try:
+                result = await asyncio.to_thread(fn, args)
+                latency_ms = int((asyncio.get_event_loop().time() - start) * 1000)
+                result_json = json.dumps(result, ensure_ascii=False, default=str)
+                writer({
+                    "event": "tool_result",
+                    "tool_call_id": tool_call_id,
+                    "result_json": result_json,
+                    "latency_ms": latency_ms,
+                })
+                messages.append({
+                    "role": "tool",
+                    "content": f"{tool_name} result: {result_json}",
+                })
+            except Exception as exc:  # noqa: BLE001
+                writer({
+                    "event": "tool_error",
+                    "tool_call_id": tool_call_id,
+                    "error": str(exc),
+                })
+                messages.append({
+                    "role": "tool",
+                    "content": f"{tool_name} error: {exc}",
+                })
+
+        return {"messages": messages, "tool_uses": []}
+
+    async def tool_loop_error(state: _LangGraphState) -> _LangGraphState:
+        writer = get_stream_writer()
+        writer({
+            "event": "error",
+            "error": f"tool loop hit MAX_TOOL_LOOPS={max_tool_loops}",
+        })
+        return state
+
+    def next_after_model(state: _LangGraphState) -> str:
+        if state.get("stop_reason") == "tool_use" and state.get("tool_uses"):
+            if int(state.get("loop_count") or 0) >= max_tool_loops:
+                return "tool_loop_error"
+            return "run_tools"
+        return END
+
+    builder = StateGraph(_LangGraphState)
+    builder.add_node("call_model", call_model)
+    builder.add_node("run_tools", run_tools)
+    builder.add_node("tool_loop_error", tool_loop_error)
+    builder.add_edge(START, "call_model")
+    builder.add_conditional_edges("call_model", next_after_model)
+    builder.add_edge("run_tools", "call_model")
+    builder.add_edge("tool_loop_error", END)
+    return builder.compile()
 
 
 def _build_claude_oauth_graph(
@@ -539,6 +745,111 @@ def _parse_tool_args(raw: Any) -> dict:
     return parsed if isinstance(parsed, dict) else {}
 
 
+def _generic_provider_prompt(
+    *,
+    provider_name: str,
+    system_text: str,
+    messages: list[dict],
+    tool_specs: list[dict],
+    tool_execution_enabled: bool,
+) -> str:
+    parts = [
+        system_text,
+        f"Active provider: {provider_name or 'auto'}.",
+        "Conversation:",
+        _plain_conversation(messages),
+    ]
+
+    if tool_execution_enabled:
+        parts.extend([
+            "Executable tools for this turn:",
+            _generic_tool_catalog(tool_specs),
+            (
+                "Return STRICT JSON only. To answer without a tool, return "
+                "{\"answer\":\"...\",\"tool_call\":null}. To call one tool, return "
+                "{\"answer\":null,\"tool_call\":{\"name\":\"tool_name\",\"args\":{...}}}. "
+                "Call at most one tool now. Use only listed tool names."
+            ),
+        ])
+    else:
+        parts.append("Tool execution is disabled for this turn. Reply in plain text.")
+
+    return "\n\n".join(part for part in parts if part)
+
+
+def _plain_conversation(messages: list[dict]) -> str:
+    lines: list[str] = []
+    for message in messages[-12:]:
+        role = str(message.get("role") or "user")
+        content = message.get("content")
+        if isinstance(content, (list, dict)):
+            text = json.dumps(content, ensure_ascii=False, default=str)
+        else:
+            text = str(content or "")
+        if text.strip():
+            lines.append(f"{role}: {text.strip()}")
+    return "\n".join(lines) or "(empty)"
+
+
+def _generic_tool_catalog(tool_specs: list[dict]) -> str:
+    rows: list[str] = []
+    for spec in tool_specs:
+        name = str(spec.get("name") or "").strip()
+        if not name:
+            continue
+        description = " ".join(str(spec.get("description") or "").split())
+        schema = spec.get("parameters") or {"type": "object", "properties": {}}
+        rows.append(
+            f"- {name}: {description}\n"
+            f"  args_schema: {json.dumps(schema, ensure_ascii=False, default=str)}"
+        )
+    return "\n".join(rows) or "(none)"
+
+
+def _parse_generic_provider_reply(raw: str) -> tuple[str, dict | None]:
+    text = (raw or "").strip()
+    payload_text = _extract_json_object(text)
+    if payload_text is None:
+        return text, None
+
+    try:
+        payload = json.loads(payload_text)
+    except json.JSONDecodeError:
+        return text, None
+    if not isinstance(payload, dict):
+        return text, None
+
+    answer = str(payload.get("answer") or "").strip()
+    raw_call = payload.get("tool_call")
+    if not isinstance(raw_call, dict):
+        return answer, None
+
+    name = str(raw_call.get("name") or "").strip()
+    if not name:
+        return answer, None
+    args = raw_call.get("args")
+    if not isinstance(args, dict):
+        args = {}
+    return answer, {
+        "id": f"tu_{uuid4().hex[:8]}",
+        "name": name,
+        "argsJson": json.dumps(args, ensure_ascii=False, default=str),
+        "status": "running",
+    }
+
+
+def _extract_json_object(text: str) -> str | None:
+    import re
+
+    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fence:
+        text = fence.group(1).strip()
+    if text.startswith("{") and text.endswith("}"):
+        return text
+    match = re.search(r"\{.*\}", text, re.DOTALL)
+    return match.group(0) if match else None
+
+
 # History and Anthropic transport helpers
 
 def _expand_tool_record(record: list | None) -> tuple[list[dict], list[dict]]:
@@ -622,6 +933,22 @@ def _history_to_anthropic_messages(history: list[dict]) -> list[dict]:
         if tool_results:
             out.append({"role": "user", "content": tool_results})
 
+    return out
+
+
+def _history_to_plain_messages(history: list[dict]) -> list[dict]:
+    out: list[dict] = []
+    for message in history:
+        role = str(message.get("role") or "").strip()
+        if role not in {"user", "assistant"}:
+            continue
+        content = message.get("content") or {}
+        if isinstance(content, dict):
+            text = str(content.get("text") or "").strip()
+        else:
+            text = str(content).strip()
+        if text:
+            out.append({"role": role, "content": text})
     return out
 
 

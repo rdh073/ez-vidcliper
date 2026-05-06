@@ -17,7 +17,7 @@ Set `CLIPER_AGENT_RUNTIME`:
 | Value | Behavior |
 | --- | --- |
 | `stub` | Local scripted stream, no LLM credentials. |
-| `langgraph` | Production graph using Claude Code OAuth credentials. |
+| `langgraph` | Production graph using the selected LLM provider. Claude OAuth uses native Anthropic tool calls; other registered providers use a JSON tool-command protocol. |
 | `auto` | Uses `langgraph` when Claude Code credentials exist, otherwise `stub`. |
 
 There is no Pydantic AI runtime path. LangGraph is the only production agent
@@ -41,7 +41,7 @@ questions like "how many tools do you have?" to use the real registry.
 
 | Node | Responsibility |
 | --- | --- |
-| `call_model` | Calls Anthropic Messages API through Claude Code OAuth and streams tokens/tool calls. |
+| `call_model` | Calls the selected LLM provider and emits tokens/tool calls. |
 | `run_tools` | Executes local tool functions and emits tool results. |
 | `tool_loop_error` | Emits a bounded-loop error if tool use does not terminate. |
 
@@ -51,12 +51,15 @@ requesting tools or `MAX_TOOL_LOOPS` is reached.
 ## Prompt Shape
 
 Static assistant policy lives in `_BASE_AGENT_INSTRUCTIONS`. Per-turn tool
-metadata lives in `ToolRuntimeContext.system_block()`. These are separate system
-blocks in the Anthropic request, after the Claude Code billing attribution and
-Agent SDK prefix from `pipeline/_claude_oauth_auth.py`.
+metadata lives in `ToolRuntimeContext.system_block()`. For Claude OAuth these
+are separate system blocks in the Anthropic request, after the Claude Code
+billing attribution and Agent SDK prefix from `pipeline/_claude_oauth_auth.py`.
+For other providers they are composed into the provider prompt.
 
 ## Provider Scope
 
-The LangGraph runtime currently supports `provider="claude_oauth"` /
-`"claude_code"` sessions. Other LLM providers still exist for the video
-highlight pipeline, but they are not dashboard-agent runtimes.
+The LangGraph runtime supports the providers registered in
+`pipeline.llm_providers`. `provider="claude_oauth"` / `"claude_code"` keeps the
+native Anthropic Messages API path. Providers such as `deepseek`, `gemini`,
+`openai`, `openrouter`, `qwen`, `kimi`, `xai`, `minimax`, and `ollama` use the
+same provider registry as highlight scoring.
