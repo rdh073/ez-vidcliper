@@ -71,6 +71,35 @@ class JobStore:
                 CREATE INDEX IF NOT EXISTS idx_clips_score
                     ON clips(job_id, virality_score DESC);
 
+                CREATE TABLE IF NOT EXISTS agent_sessions (
+                    id TEXT PRIMARY KEY,
+                    job_id TEXT,
+                    title TEXT NOT NULL DEFAULT '',
+                    provider TEXT NOT NULL DEFAULT '',
+                    model TEXT NOT NULL DEFAULT '',
+                    tokens_in INTEGER NOT NULL DEFAULT 0,
+                    tokens_out INTEGER NOT NULL DEFAULT 0,
+                    cost_usd REAL NOT NULL DEFAULT 0,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
+                    FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE SET NULL
+                );
+
+                CREATE TABLE IF NOT EXISTS agent_messages (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    session_id TEXT NOT NULL,
+                    role TEXT NOT NULL,
+                    content_json TEXT NOT NULL,
+                    tokens_in INTEGER,
+                    tokens_out INTEGER,
+                    cost_usd REAL,
+                    created_at TEXT NOT NULL,
+                    FOREIGN KEY(session_id) REFERENCES agent_sessions(id) ON DELETE CASCADE
+                );
+
+                CREATE INDEX IF NOT EXISTS idx_agent_msg_session
+                    ON agent_messages(session_id, id);
+
                 CREATE TABLE IF NOT EXISTS brand_templates (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -339,6 +368,108 @@ class JobStore:
             )
         return cur.rowcount > 0
 
+    # ── agent sessions / messages ──────────────────────────────────────────────
+
+    def create_agent_session(
+        self,
+        session_id: str,
+        *,
+        provider: str,
+        model: str,
+        job_id: str | None = None,
+        title: str = "",
+    ) -> dict[str, Any]:
+        now = _now()
+        with self._connect() as db:
+            db.execute(
+                """
+                INSERT INTO agent_sessions (
+                    id, job_id, title, provider, model,
+                    tokens_in, tokens_out, cost_usd,
+                    created_at, updated_at
+                ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+                """,
+                (session_id, job_id, title, provider, model, now, now),
+            )
+        result = self.get_agent_session(session_id)
+        if result is None:
+            raise RuntimeError(f"failed to create agent session: {session_id}")
+        return result
+
+    def get_agent_session(self, session_id: str) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM agent_sessions WHERE id = ?", (session_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def list_agent_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM agent_sessions ORDER BY updated_at DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def append_agent_message(
+        self,
+        session_id: str,
+        *,
+        role: str,
+        content: dict[str, Any] | list | str,
+        tokens_in: int | None = None,
+        tokens_out: int | None = None,
+        cost_usd: float | None = None,
+    ) -> dict[str, Any]:
+        if role not in ("user", "assistant", "tool", "system"):
+            raise ValueError(f"invalid role: {role!r}")
+        now = _now()
+        with self._connect() as db:
+            cur = db.execute(
+                """
+                INSERT INTO agent_messages (
+                    session_id, role, content_json,
+                    tokens_in, tokens_out, cost_usd, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    session_id, role,
+                    json.dumps(content, ensure_ascii=False),
+                    tokens_in, tokens_out, cost_usd,
+                    now,
+                ),
+            )
+            mid = cur.lastrowid
+            db.execute(
+                """
+                UPDATE agent_sessions SET
+                    tokens_in = tokens_in + COALESCE(?, 0),
+                    tokens_out = tokens_out + COALESCE(?, 0),
+                    cost_usd = cost_usd + COALESCE(?, 0),
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (tokens_in, tokens_out, cost_usd, now, session_id),
+            )
+        return self._get_agent_message(int(mid))
+
+    def get_agent_messages(self, session_id: str) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM agent_messages WHERE session_id = ? ORDER BY id ASC",
+                (session_id,),
+            ).fetchall()
+        return [_decode_agent_message(row) for row in rows]
+
+    def _get_agent_message(self, message_id: int) -> dict[str, Any]:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM agent_messages WHERE id = ?", (message_id,)
+            ).fetchone()
+        if row is None:
+            raise RuntimeError(f"agent message disappeared: {message_id}")
+        return _decode_agent_message(row)
+
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
             row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
@@ -392,6 +523,16 @@ def _decode_clip(row: sqlite3.Row) -> dict[str, Any]:
     data = dict(row)
     metadata_json = data.pop("metadata_json", None)
     data["metadata"] = json.loads(metadata_json) if metadata_json else {}
+    return data
+
+
+def _decode_agent_message(row: sqlite3.Row) -> dict[str, Any]:
+    data = dict(row)
+    content_json = data.pop("content_json", None)
+    try:
+        data["content"] = json.loads(content_json) if content_json else None
+    except json.JSONDecodeError:
+        data["content"] = content_json  # fall back to raw on corruption
     return data
 
 

@@ -98,3 +98,16 @@ def model_to_dict(model: BaseModel) -> dict[str, object]:
     if hasattr(model, "model_dump"):
         return model.model_dump()
     return model.dict()
+
+
+# ── Agent assistant ────────────────────────────────────────────────────────────
+
+class CreateAgentSessionRequest(BaseModel):
+    job_id: str | None = Field(None, description="Optional job to bind for context")
+    provider: str | None = Field(None, max_length=40, description="LLM provider (gemini/openai/openrouter/ollama). None = env default.")
+    model: str | None = Field(None, max_length=120, description="Model id. None = provider default.")
+    title: str | None = Field(None, max_length=120)
+
+
+class AgentMessageRequest(BaseModel):
+    text: str = Field(..., min_length=1, max_length=8000)

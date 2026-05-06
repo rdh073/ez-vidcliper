@@ -1,0 +1,265 @@
+"""Agent assistant routes — create session, send message, stream events.
+
+The route handlers stay thin: they own the SSE plumbing and delegate the
+LLM/tool work to :mod:`backend.agent.runtime`. Session + message persistence
+goes through :class:`JobStore`.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+from dataclasses import asdict, is_dataclass
+from typing import AsyncIterator
+from uuid import uuid4
+
+from fastapi import APIRouter, HTTPException
+from fastapi.responses import StreamingResponse
+
+from ..agent import build_tool_specs, get_runtime
+from ..agent.runtime import AgentEvent
+from ..schemas import AgentMessageRequest, CreateAgentSessionRequest, model_to_dict
+from ..store_singleton import get_store
+
+
+router = APIRouter(tags=["agent"], prefix="/agent")
+
+
+# ── session lifecycle ──────────────────────────────────────────────────────────
+
+@router.post("/sessions", status_code=201)
+def create_session(payload: CreateAgentSessionRequest) -> dict[str, object]:
+    fields = model_to_dict(payload)
+
+    store = get_store()
+    session_id = uuid4().hex
+    provider = (fields.get("provider")
+                or os.environ.get("CLIPER_LLM_PROVIDER", "gemini"))
+    model = (fields.get("model")
+             or os.environ.get("CLIPER_LLM_MODEL", _DEFAULT_MODELS.get(str(provider), "")))
+
+    return _serialize_session(store.create_agent_session(
+        session_id,
+        provider=str(provider),
+        model=str(model),
+        job_id=fields.get("job_id"),
+        title=str(fields.get("title") or ""),
+    ))
+
+
+@router.get("/sessions/{session_id}")
+def get_session(session_id: str) -> dict[str, object]:
+    store = get_store()
+    s = store.get_agent_session(session_id)
+    if s is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    return {
+        "session": _serialize_session(s),
+        "messages": [_serialize_message(m) for m in store.get_agent_messages(session_id)],
+    }
+
+
+@router.get("/sessions")
+def list_sessions(limit: int = 50) -> dict[str, object]:
+    store = get_store()
+    return {"sessions": [_serialize_session(s) for s in store.list_agent_sessions(limit=limit)]}
+
+
+# ── send a turn ────────────────────────────────────────────────────────────────
+
+@router.post("/sessions/{session_id}/messages", status_code=202)
+def send_message(session_id: str, payload: AgentMessageRequest) -> dict[str, object]:
+    store = get_store()
+    if store.get_agent_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="session not found")
+    msg = store.append_agent_message(
+        session_id, role="user", content={"text": payload.text},
+    )
+    return {"message_id": msg["id"], "status": "queued"}
+
+
+# ── stream events ──────────────────────────────────────────────────────────────
+
+@router.get("/sessions/{session_id}/stream")
+async def stream_session(session_id: str) -> StreamingResponse:
+    store = get_store()
+    if store.get_agent_session(session_id) is None:
+        raise HTTPException(status_code=404, detail="session not found")
+
+    async def event_stream() -> AsyncIterator[str]:
+        last_seen_id = 0
+        while True:
+            session = store.get_agent_session(session_id)
+            if session is None:
+                yield _sse({"type": "error", "error": "session deleted"})
+                return
+
+            # Find the next un-answered user message after last_seen_id
+            messages = store.get_agent_messages(session_id)
+            pending = next(
+                (m for m in messages
+                 if m["id"] > last_seen_id and m["role"] == "user"),
+                None,
+            )
+            if pending is None:
+                # idle — heartbeat to keep the connection open
+                await asyncio.sleep(1.0)
+                yield ": heartbeat\n\n"
+                continue
+
+            last_seen_id = pending["id"]
+            user_text = (pending.get("content") or {}).get("text", "")
+
+            history = [
+                {"role": m["role"], "content": m.get("content")}
+                for m in messages if m["id"] < pending["id"]
+            ]
+
+            runtime = get_runtime()
+            tools = build_tool_specs(store)
+
+            # Buffer the assistant turn so we can persist it once the stream completes
+            buffered_text = ""
+            tokens_in = tokens_out = 0
+            cost_total = 0.0
+            tool_record: list[dict] = []
+
+            try:
+                async for event in runtime.stream(
+                    user_text=user_text,
+                    history=history,
+                    provider=str(session.get("provider") or "gemini"),
+                    model=str(session.get("model") or ""),
+                    tools=[{"name": t["name"], "description": t.get("description", ""),
+                            "parameters": t.get("parameters", {})} for t in tools],
+                    deps={"store": store, "session_id": session_id},
+                ):
+                    payload = _event_payload(event)
+                    if payload.get("type") == "token":
+                        buffered_text += payload.get("text", "")
+                    elif payload.get("type") == "tool_call":
+                        tool_record.append({"call": payload.get("toolCall")})
+                    elif payload.get("type") == "tool_result":
+                        tool_record.append({"result": {
+                            "tool_call_id": payload.get("toolCallId"),
+                            "result_json": payload.get("resultJson"),
+                            "latency_ms": payload.get("latencyMs"),
+                            "cost_usd": payload.get("costUsd"),
+                        }})
+                    elif payload.get("type") == "tokens_used":
+                        tokens_in += int(payload.get("in", 0))
+                        tokens_out += int(payload.get("out", 0))
+                        cost_total += float(payload.get("costUsd", 0.0))
+
+                    yield _sse(payload)
+            except Exception as exc:  # noqa: BLE001
+                yield _sse({"type": "error", "error": str(exc)})
+
+            # Persist the completed assistant turn
+            store.append_agent_message(
+                session_id,
+                role="assistant",
+                content={"text": buffered_text, "tool_record": tool_record},
+                tokens_in=tokens_in or None,
+                tokens_out=tokens_out or None,
+                cost_usd=cost_total or None,
+            )
+
+    return StreamingResponse(
+        event_stream(),
+        media_type="text/event-stream",
+        headers={
+            "Cache-Control": "no-cache",
+            "X-Accel-Buffering": "no",  # disable Nginx buffering
+        },
+    )
+
+
+# ── helpers ────────────────────────────────────────────────────────────────────
+
+# Reasonable per-provider defaults when CLIPER_LLM_MODEL isn't set
+_DEFAULT_MODELS = {
+    "gemini": "gemini-2.5-flash-lite",
+    "openai": "gpt-4o-mini",
+    "openrouter": "google/gemini-2.5-flash-lite",
+    "ollama": "llama3.1:8b",
+}
+
+
+def _serialize_session(s: dict) -> dict:
+    return {
+        "id": s["id"],
+        "jobId": s.get("job_id"),
+        "title": s.get("title", ""),
+        "model": s.get("model", ""),
+        "provider": s.get("provider", ""),
+        "tokensIn": int(s.get("tokens_in", 0) or 0),
+        "tokensOut": int(s.get("tokens_out", 0) or 0),
+        "costUsd": float(s.get("cost_usd", 0.0) or 0.0),
+        "createdAt": s.get("created_at", ""),
+        "updatedAt": s.get("updated_at", ""),
+    }
+
+
+def _serialize_message(m: dict) -> dict:
+    """Project a stored row into the frontend Message shape."""
+    role = m["role"]
+    content = m.get("content") or {}
+    if role == "user":
+        return {
+            "id": f"u_{m['id']}",
+            "role": "user",
+            "text": content.get("text", "") if isinstance(content, dict) else str(content),
+            "createdAt": m.get("created_at", ""),
+        }
+    text = content.get("text", "") if isinstance(content, dict) else ""
+    return {
+        "id": f"a_{m['id']}",
+        "role": "assistant",
+        "text": text,
+        "toolCalls": [],
+        "status": "done",
+        "createdAt": m.get("created_at", ""),
+    }
+
+
+def _event_payload(event: AgentEvent) -> dict:
+    """Convert a backend dataclass event into the frontend's camelCase JSON shape."""
+    # Generic dataclass dump
+    raw = asdict(event) if is_dataclass(event) else dict(event)  # type: ignore[arg-type]
+    t = raw.get("type")
+
+    if t == "token":
+        return {"type": "token", "text": raw.get("text", "")}
+    if t == "tool_call":
+        return {"type": "tool_call", "toolCall": raw.get("tool_call", {})}
+    if t == "tool_result":
+        return {
+            "type": "tool_result",
+            "toolCallId": raw.get("tool_call_id", ""),
+            "resultJson": raw.get("result_json", ""),
+            "latencyMs": raw.get("latency_ms", 0),
+            "costUsd": raw.get("cost_usd"),
+        }
+    if t == "tool_error":
+        return {
+            "type": "tool_error",
+            "toolCallId": raw.get("tool_call_id", ""),
+            "error": raw.get("error", ""),
+        }
+    if t == "tokens_used":
+        return {
+            "type": "tokens_used",
+            "in": raw.get("in_", 0),
+            "out": raw.get("out", 0),
+            "costUsd": raw.get("cost_usd", 0.0),
+        }
+    if t == "done":
+        return {"type": "done"}
+    if t == "error":
+        return {"type": "error", "error": raw.get("error", "")}
+    return raw  # passthrough for forward-compat
+
+
+def _sse(payload: dict) -> str:
+    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
