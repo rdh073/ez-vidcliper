@@ -12,7 +12,7 @@ from backend.job_store import JobStore
 def client(tmp_path, monkeypatch):
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
     store.init_schema()
-    monkeypatch.setattr(api_module, "store", store)
+    monkeypatch.setattr("backend.store_singleton.store", store)
     yield TestClient(api_module.app), store
 
 

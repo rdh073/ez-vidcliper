@@ -13,7 +13,7 @@ from pipeline.subtitle_styler import _style_block, generate_karaoke_ass
 def client(tmp_path, monkeypatch):
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
     store.init_schema()
-    monkeypatch.setattr(api_module, "store", store)
+    monkeypatch.setattr("backend.store_singleton.store", store)
     return TestClient(api_module.app), store
 
 
@@ -160,7 +160,7 @@ def test_create_job_loads_template_and_passes_to_pipeline(client):
             kw["on_progress"]("done", 100, "ok")
         return _stub_pipeline()
 
-    with patch("backend.api.run_pipeline_with_context", side_effect=stub):
+    with patch("backend.workers._pipeline_runner", side_effect=stub):
         r = c.post("/jobs", json={"source": "x", "template_id": tid})
     assert r.status_code == 202
 
@@ -177,7 +177,7 @@ def test_create_job_without_template_passes_none(client):
         captured["template"] = kw.get("template")
         return _stub_pipeline()
 
-    with patch("backend.api.run_pipeline_with_context", side_effect=stub):
+    with patch("backend.workers._pipeline_runner", side_effect=stub):
         c.post("/jobs", json={"source": "x"})
     assert captured["template"] is None
 

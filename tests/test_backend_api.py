@@ -16,7 +16,7 @@ def client(tmp_path, monkeypatch):
     """Replace the module-level store with one backed by a temp DB."""
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
     store.init_schema()
-    monkeypatch.setattr(api_module, "store", store)
+    monkeypatch.setattr("backend.store_singleton.store", store)
     return TestClient(api_module.app)
 
 
@@ -52,7 +52,7 @@ def _stub_pipeline(*args, on_progress=None, **kwargs):
 
 
 def test_create_job_returns_202_and_persists(client):
-    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
+    with patch("backend.workers._pipeline_runner", side_effect=_stub_pipeline):
         r = client.post("/jobs", json={"source": "https://example.com/v"})
     assert r.status_code == 202
     body = r.json()
@@ -86,7 +86,7 @@ def test_create_job_rejects_out_of_range_clip_count(client):
 def test_create_job_propagates_pipeline_failure(client):
     def boom(*a, **k):
         raise RuntimeError("ffmpeg crashed")
-    with patch("backend.api.run_pipeline_with_context", side_effect=boom):
+    with patch("backend.workers._pipeline_runner", side_effect=boom):
         r = client.post("/jobs", json={"source": "x"})
     assert r.status_code == 202
     detail = client.get(r.json()["status_url"]).json()
@@ -103,7 +103,7 @@ def test_list_jobs_empty(client):
 
 
 def test_list_jobs_after_creation(client):
-    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
+    with patch("backend.workers._pipeline_runner", side_effect=_stub_pipeline):
         client.post("/jobs", json={"source": "x"})
         client.post("/jobs", json={"source": "y"})
     r = client.get("/jobs")
@@ -111,7 +111,7 @@ def test_list_jobs_after_creation(client):
 
 
 def test_list_jobs_limit(client):
-    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
+    with patch("backend.workers._pipeline_runner", side_effect=_stub_pipeline):
         for _ in range(3):
             client.post("/jobs", json={"source": "x"})
     r = client.get("/jobs?limit=1")
@@ -126,7 +126,7 @@ def test_get_job_404(client):
 
 
 def test_get_job_returns_settings_and_clips(client):
-    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
+    with patch("backend.workers._pipeline_runner", side_effect=_stub_pipeline):
         post = client.post("/jobs", json={
             "source": "https://x",
             "num_clips": 3,
@@ -159,7 +159,7 @@ def test_progress_callback_updates_job_progress(client):
             "in_h": 1080,
         }
 
-    with patch("backend.api.run_pipeline_with_context", side_effect=stub):
+    with patch("backend.workers._pipeline_runner", side_effect=stub):
         r = client.post("/jobs", json={"source": "x"})
     detail = client.get(r.json()["status_url"]).json()
     # After the run, final progress should reach 100 via complete_job

@@ -1,0 +1,85 @@
+"""Pydantic request/response models for the FastAPI backend."""
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+# ── Jobs ───────────────────────────────────────────────────────────────────────
+
+class CreateJobRequest(BaseModel):
+    source: str = Field(..., min_length=1, description="YouTube URL or local video path")
+    num_clips: int = Field(5, ge=1, le=20)
+    min_dur: int = Field(30, ge=5, le=600)
+    max_dur: int = Field(90, ge=5, le=900)
+    reframe: Literal["face", "blur", "center", "none"] = "face"
+    tracker: Literal["auto", "mediapipe", "haar"] = "auto"
+    karaoke: bool = True
+    hook_overlay: bool = True
+    user_prompt: str | None = Field(
+        None,
+        max_length=1000,
+        description="Optional natural-language guidance for highlight selection",
+    )
+    template_id: int | None = Field(
+        None,
+        description="Optional brand_templates.id to apply caption styling",
+    )
+    output_dir: str | None = None
+    temp_dir: str | None = None
+
+
+class CreateJobResponse(BaseModel):
+    job_id: str
+    status: str
+    status_url: str
+    events_url: str
+
+
+# ── Clips ──────────────────────────────────────────────────────────────────────
+
+class ClipPatchRequest(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    hook: str | None = Field(None, max_length=200)
+    reason: str | None = Field(None, max_length=2000)
+    start: float | None = Field(None, ge=0)
+    end: float | None = Field(None, ge=0)
+    virality_score: int | None = Field(None, ge=0, le=100)
+
+
+class ClipReactionRequest(BaseModel):
+    liked: bool | None  # True / False / null clears
+
+
+# ── Brand templates ────────────────────────────────────────────────────────────
+
+class _TemplateFields(BaseModel):
+    """Shared template field definitions for create/patch (DRY)."""
+    caption_font_name: str | None = Field(None, max_length=80)
+    caption_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
+    caption_primary_color: str | None = Field(None, max_length=20)
+    caption_secondary_color: str | None = Field(None, max_length=20)
+    caption_outline_color: str | None = Field(None, max_length=20)
+    caption_outline_width: int | None = Field(None, ge=0, le=20)
+    caption_shadow_color: str | None = Field(None, max_length=20)
+    caption_margin_v_pct: float | None = Field(None, ge=0, lt=1)
+    hook_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
+    hook_box_alpha: float | None = Field(None, ge=0, le=1)
+
+
+class BrandTemplateRequest(_TemplateFields):
+    name: str = Field(..., min_length=1, max_length=80)
+
+
+class BrandTemplatePatch(_TemplateFields):
+    name: str | None = Field(None, min_length=1, max_length=80)
+
+
+# ── Helpers ────────────────────────────────────────────────────────────────────
+
+def model_to_dict(model: BaseModel) -> dict[str, object]:
+    """Pydantic v2 first, fall back to v1."""
+    if hasattr(model, "model_dump"):
+        return model.model_dump()
+    return model.dict()
