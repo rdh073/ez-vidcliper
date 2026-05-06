@@ -232,9 +232,12 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--transcriber", default=None,
-        choices=[None, "groq", "faster_whisper", "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini"],
+        choices=[
+            None, "groq", "faster_whisper", "vexa",
+            "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini",
+        ],
         help="Transcription provider. Default = $CLIPER_TRANSCRIBER or 'groq'. "
-             "'faster_whisper' is FREE local but needs `pip install faster-whisper`.",
+             "'faster_whisper' is FREE local; 'vexa' uses CLIPER_VEXA_BASE_URL.",
     )
     parser.add_argument(
         "--llm-provider", default=None,

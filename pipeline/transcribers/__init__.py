@@ -8,6 +8,8 @@ Built-in providers (in priority order — cheap/free first):
 - ``faster_whisper`` — local, free, requires `pip install faster-whisper`. Best
   for users with any modern CPU/GPU; word timestamps included.
 - ``groq``           — free tier + cheap paid (~$0.04/hr). Default. Word timestamps.
+- ``vexa``           — remote Vexa HTTP service. Word timestamps when the service
+  is configured for word granularity.
 - ``openai_whisper`` — managed, $0.006/min. Word timestamps.
 - ``openai_gpt4o``   — managed, $0.003-$0.006/min, better WER but **no word
   timestamps** (karaoke disabled when this provider is selected).
@@ -75,8 +77,14 @@ def _openai_gpt4o_factory():
     return fn
 
 
+def _vexa_factory():
+    from .vexa import transcribe as fn
+    return fn
+
+
 register("groq", _groq_factory)
 register("faster_whisper", _faster_whisper_factory)
 register("openai_whisper", _openai_whisper_factory)
 register("openai_gpt4o", _openai_gpt4o_factory)
 register("openai_gpt4o_mini", _openai_gpt4o_factory)  # alias, model resolved internally
+register("vexa", _vexa_factory)

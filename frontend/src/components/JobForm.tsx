@@ -2,7 +2,14 @@ import { useEffect, useRef, useState } from "react";
 
 import { useAgentProviderCatalog } from "../hooks/useAgentProviderCatalog";
 import { api } from "../lib/api";
-import type { AspectRatio, CreateJobRequest, LlmProvider, ReframeMode, Tracker } from "../types";
+import type {
+  AspectRatio,
+  CreateJobRequest,
+  LlmProvider,
+  ReframeMode,
+  Tracker,
+  Transcriber,
+} from "../types";
 
 interface JobFormProps {
   onSubmit: (req: CreateJobRequest) => void;
@@ -31,6 +38,16 @@ const TRACKER_LABELS: Record<Tracker, string> = {
   scrfd: "InsightFace SCRFD",
 };
 
+const TRANSCRIBER_LABELS: Record<Transcriber | "auto", string> = {
+  auto: "Backend default",
+  groq: "Groq Whisper",
+  faster_whisper: "Faster Whisper local",
+  vexa: "Vexa",
+  openai_whisper: "OpenAI Whisper",
+  openai_gpt4o_mini: "OpenAI GPT-4o mini",
+  openai_gpt4o: "OpenAI GPT-4o",
+};
+
 const BEAT_MAP = [
   { label: "Hook", range: "0-3s", tone: "bg-vc-accent" },
   { label: "Proof", range: "3-25s", tone: "bg-vc-progress" },
@@ -46,6 +63,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [reframe, setReframe] = useState<ReframeMode>("face");
   const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
   const [tracker, setTracker] = useState<Tracker>("auto");
+  const [transcriber, setTranscriber] = useState<Transcriber | "auto">("auto");
   const [karaoke, setKaraoke] = useState(true);
   const [hookOverlay, setHookOverlay] = useState(true);
   const [userPrompt, setUserPrompt] = useState("");
@@ -153,6 +171,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
       reframe,
       aspect_ratio: aspectRatio,
       tracker,
+      transcriber: transcriber === "auto" ? null : transcriber,
       karaoke,
       hook_overlay: hookOverlay,
       user_prompt: userPrompt.trim() || null,
@@ -319,6 +338,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               <SummaryRow label="Window" value={durationWindow} />
               <SummaryRow label="Frame" value={reframe === "none" ? "source" : aspectRatio} />
               <SummaryRow label="Tracker" value={reframe === "face" ? tracker : "not used"} />
+              <SummaryRow label="Transcribe" value={TRANSCRIBER_LABELS[transcriber]} />
               <SummaryRow label="LLM" value={llmProvider === "auto" ? "auto" : selectedProvider.label} />
               <SummaryRow label="Model" value={previewModel || "backend default"} />
               <SummaryRow label="Captions" value={karaoke ? "enabled" : "off"} />
@@ -330,6 +350,14 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                 Model controls
               </p>
               <div className="grid gap-2">
+                <SelectInput<Transcriber | "auto">
+                  name="transcriber"
+                  label="Transcriber"
+                  value={transcriber}
+                  options={TRANSCRIBER_LABELS}
+                  onChange={setTranscriber}
+                />
+
                 <label className="block" htmlFor="job-llm-provider">
                   <span className="mb-1 block text-xs text-vc-muted">Provider</span>
                   <select

@@ -721,7 +721,7 @@ export interface components {
              * Transcriber
              * @description Transcription provider. None = use CLIPER_TRANSCRIBER env or default 'groq'.
              */
-            transcriber?: ("groq" | "faster_whisper" | "openai_whisper" | "openai_gpt4o" | "openai_gpt4o_mini") | null;
+            transcriber?: ("groq" | "faster_whisper" | "vexa" | "openai_whisper" | "openai_gpt4o" | "openai_gpt4o_mini") | null;
             /**
              * Llm Provider
              * @description LLM provider for highlight scoring. None = use CLIPER_LLM_PROVIDER env or auto-pick.

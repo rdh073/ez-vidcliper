@@ -82,7 +82,7 @@ Useful flags:
 | `--max-dur` | Maximum clip duration in seconds |
 | `--reframe` | `face`, `blur`, `center`, or `none` |
 | `--tracker` | `auto`, `mediapipe`, `haar`, `scrfd` (face backend) |
-| `--transcriber` | `groq`, `faster_whisper`, `openai_whisper`, `openai_gpt4o`, `openai_gpt4o_mini` |
+| `--transcriber` | `groq`, `faster_whisper`, `vexa`, `openai_whisper`, `openai_gpt4o`, `openai_gpt4o_mini` |
 | `--llm-provider` | `claude_oauth`, `anthropic_api`, `gemini`, `openai`, `openrouter`, `ollama`, `deepseek`, `qwen`, `kimi`, `xai`, `minimax` |
 | `--llm-model` | Model override, e.g. `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `llama3.1:8b` |
 | `--prompt` | Natural-language guidance for highlight selection |
@@ -100,6 +100,7 @@ Every pluggable slot has multiple backends. Default is the cheapest *managed* pa
 | --- | --- | --- | --- |
 | `groq` (default) | Free tier + $0.04/hr | ✅ | `GROQ_API_KEY` |
 | `faster_whisper` | **Free local** | ✅ | `pip install faster-whisper`; CPU or any CUDA GPU |
+| `vexa` | remote service | ✅ | `CLIPER_VEXA_BASE_URL`, default model `large-v3-turbo` |
 | `openai_whisper` | $0.006/min | ✅ | `pip install openai`; `OPENAI_API_KEY` |
 | `openai_gpt4o_mini` | $0.003/min | ❌ (karaoke auto-disabled) | same as above |
 | `openai_gpt4o` | $0.006/min | ❌ (karaoke auto-disabled) | same as above |

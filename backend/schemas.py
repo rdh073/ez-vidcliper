@@ -31,7 +31,8 @@ class CreateJobRequest(BaseModel):
         description="Optional brand_templates.id to apply caption styling",
     )
     transcriber: Literal[
-        "groq", "faster_whisper", "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini"
+        "groq", "faster_whisper", "vexa",
+        "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini",
     ] | None = Field(
         None,
         description="Transcription provider. None = use CLIPER_TRANSCRIBER env or default 'groq'.",
