@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from contextlib import asynccontextmanager
 from typing import Literal
 from uuid import uuid4
 
@@ -14,12 +15,21 @@ from main import run_pipeline
 from .job_store import JobStore, TERMINAL_STATUSES
 
 
+store = JobStore()
+
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    store.init_schema()
+    yield
+
+
 app = FastAPI(
     title="VidCliper AI API",
     description="Local-first job API for the VidCliper video pipeline.",
     version="0.1.0",
+    lifespan=lifespan,
 )
-store = JobStore()
 
 
 class CreateJobRequest(BaseModel):
@@ -39,11 +49,6 @@ class CreateJobResponse(BaseModel):
     status: str
     status_url: str
     events_url: str
-
-
-@app.on_event("startup")
-def startup() -> None:
-    store.init_schema()
 
 
 @app.get("/health")
