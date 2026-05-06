@@ -898,6 +898,49 @@ def test_refine_user_prompt_surfaces_provider_failure(client, monkeypatch):
     assert "missing GEMINI_API_KEY" in out["error"]
 
 
+def test_refine_prompt_route_uses_registered_tool(client, monkeypatch):
+    app, _ = client
+
+    def fake_provider(name=None):
+        def call(prompt: str, model: str | None = None) -> str:
+            return json.dumps({
+                "refined": "Find sharp pricing objections and clear payoff moments.",
+                "bullets": ["pricing objection", "clear before-after", "strong hook"],
+                "reasoning": "Made the rough brief concrete.",
+            })
+        return call
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_provider)
+    res = app.post("/agent/refine-prompt", json={"draft": "pricing stuff"})
+
+    assert res.status_code == 200
+    body = res.json()
+    assert body["refined"].startswith("Find sharp pricing")
+    assert body["bullets"] == ["pricing objection", "clear before-after", "strong hook"]
+
+
+def test_refine_prompt_route_rejects_blank_draft(client):
+    app, _ = client
+
+    res = app.post("/agent/refine-prompt", json={"draft": "   "})
+
+    assert res.status_code == 400
+    assert "draft is empty" in res.json()["detail"]
+
+
+def test_refine_prompt_route_surfaces_provider_failure(client, monkeypatch):
+    app, _ = client
+
+    def fake_provider(name=None):
+        raise ValueError("missing provider")
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_provider)
+    res = app.post("/agent/refine-prompt", json={"draft": "find hooks"})
+
+    assert res.status_code == 502
+    assert "missing provider" in res.json()["detail"]
+
+
 def test_stub_runtime_skips_tool_demo_when_no_tools():
     import asyncio
     runtime = StubAgentRuntime()

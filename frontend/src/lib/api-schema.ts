@@ -271,6 +271,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agent/refine-prompt": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Refine Prompt */
+        post: operations["refine_prompt_agent_refine_prompt_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agent/sessions/{session_id}/messages": {
         parameters: {
             query?: never;
@@ -413,6 +430,32 @@ export interface components {
              * @default false
              */
             allow_tools: boolean;
+        };
+        /** AgentPromptRefineRequest */
+        AgentPromptRefineRequest: {
+            /** Draft */
+            draft: string;
+            /** Audience */
+            audience?: string | null;
+            /** Vibe */
+            vibe?: string | null;
+            /**
+             * Language
+             * @default en
+             */
+            language: string;
+        };
+        /** AgentPromptRefineResponse */
+        AgentPromptRefineResponse: {
+            /** Refined */
+            refined: string;
+            /** Bullets */
+            bullets?: string[];
+            /**
+             * Reasoning
+             * @default
+             */
+            reasoning: string;
         };
         /** AgentProviderCatalogResponse */
         AgentProviderCatalogResponse: {
@@ -1379,6 +1422,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AgentProviderCatalogResponse"];
+                };
+            };
+        };
+    };
+    refine_prompt_agent_refine_prompt_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentPromptRefineRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentPromptRefineResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

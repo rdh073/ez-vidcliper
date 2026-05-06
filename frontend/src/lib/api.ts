@@ -10,6 +10,8 @@ import type {
   Job,
   JobDetail,
   PexelsResult,
+  PromptRefineRequest,
+  PromptRefineResponse,
   ProgressEvent,
   SortMode,
 } from "../types";
@@ -41,6 +43,12 @@ export const api = {
       "/jobs",
       { method: "POST", body: JSON.stringify(body) },
     ),
+
+  refinePrompt: (body: PromptRefineRequest) =>
+    request<PromptRefineResponse>("/agent/refine-prompt", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
 
   uploadSource: async (
     file: File,

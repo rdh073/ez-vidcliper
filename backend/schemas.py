@@ -167,6 +167,19 @@ class AgentProviderCatalogResponse(BaseModel):
     providers: list[AgentProviderSpec]
 
 
+class AgentPromptRefineRequest(BaseModel):
+    draft: str = Field(..., min_length=1, max_length=4000)
+    audience: str | None = Field(None, max_length=240)
+    vibe: str | None = Field(None, max_length=240)
+    language: str = Field("en", min_length=1, max_length=40)
+
+
+class AgentPromptRefineResponse(BaseModel):
+    refined: str = Field(..., min_length=1)
+    bullets: list[str] = Field(default_factory=list)
+    reasoning: str = ""
+
+
 class AgentMessageRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     allow_tools: bool = Field(

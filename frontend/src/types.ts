@@ -65,6 +65,19 @@ export interface CreateJobRequest {
   template_id?: number | null;
 }
 
+export interface PromptRefineRequest {
+  draft: string;
+  audience?: string | null;
+  vibe?: string | null;
+  language?: string;
+}
+
+export interface PromptRefineResponse {
+  refined: string;
+  bullets: string[];
+  reasoning: string;
+}
+
 export interface JobSettings {
   num_clips: number;
   min_dur: number;

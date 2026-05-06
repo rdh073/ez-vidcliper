@@ -48,6 +48,8 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [karaoke, setKaraoke] = useState(true);
   const [hookOverlay, setHookOverlay] = useState(true);
   const [userPrompt, setUserPrompt] = useState("");
+  const [refiningPrompt, setRefiningPrompt] = useState(false);
+  const [promptRefineError, setPromptRefineError] = useState<string | null>(null);
 
   // File-upload state for the Browse button.
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -84,9 +86,26 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const valid =
     source.trim().length > 0 && minDur < maxDur && numClips >= 1 && numClips <= 20;
   const durationWindow = `${minDur}-${maxDur}s`;
+  const canRefinePrompt = userPrompt.trim().length > 0 && !refiningPrompt && !disabled;
+
+  async function refinePrompt() {
+    const draft = userPrompt.trim();
+    if (!draft || refiningPrompt) return;
+
+    setPromptRefineError(null);
+    setRefiningPrompt(true);
+    try {
+      const refined = await api.refinePrompt({ draft });
+      setUserPrompt(refined.refined.trim() || draft);
+    } catch (err) {
+      setPromptRefineError(String(err));
+    } finally {
+      setRefiningPrompt(false);
+    }
+  }
 
   function submit() {
-    if (!valid) return;
+    if (!valid || refiningPrompt) return;
     onSubmit({
       source: source.trim(),
       num_clips: numClips,
@@ -215,9 +234,20 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
             <Toggle label="Hook overlay" value={hookOverlay} onChange={setHookOverlay} />
           </div>
 
-          <p className="mb-2 mt-5 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
-            Agent guidance
-          </p>
+          <div className="mb-2 mt-5 flex items-center justify-between gap-3">
+            <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+              Agent guidance
+            </p>
+            <button
+              type="button"
+              onClick={refinePrompt}
+              disabled={!canRefinePrompt}
+              aria-label="Improve prompt clarity"
+              className="rounded-md border border-vc-border bg-vc-soft px-3 py-1.5 text-xs font-medium text-vc-muted transition-colors hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              {refiningPrompt ? "Improving..." : "Improve clarity"}
+            </button>
+          </div>
           <textarea
             id="job-user-prompt"
             name="user_prompt"
@@ -228,6 +258,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
             placeholder="Focus on moments where the speaker discusses pricing strategy."
             className="w-full resize-none rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
+          {promptRefineError && (
+            <p className="mt-2 text-xs text-vc-error">Prompt refine failed: {promptRefineError}</p>
+          )}
 
           {minDur >= maxDur && (
             <p className="mt-3 text-xs text-vc-error">Min duration must be less than max.</p>
@@ -273,7 +306,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
           <button
             type="button"
             onClick={submit}
-            disabled={!valid || disabled}
+            disabled={!valid || disabled || refiningPrompt}
             className="w-full rounded-md bg-vc-accent px-4 py-3 text-sm font-semibold text-white shadow-vc-flat transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
           >
             Generate clips

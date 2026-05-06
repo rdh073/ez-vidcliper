@@ -19,6 +19,8 @@ from ..agent import build_tool_specs, get_runtime
 from ..agent.runtime import AgentEvent
 from ..schemas import (
     AgentMessageRequest,
+    AgentPromptRefineRequest,
+    AgentPromptRefineResponse,
     AgentProviderCatalogResponse,
     AgentProviderSpec,
     CreateAgentSessionRequest,
@@ -76,6 +78,19 @@ def list_providers() -> AgentProviderCatalogResponse:
         default_model=_default_model(default_provider),
         providers=_provider_catalog(),
     )
+
+
+# ── prompt refinement ─────────────────────────────────────────────────────────
+
+@router.post("/refine-prompt", response_model=AgentPromptRefineResponse)
+def refine_prompt(payload: AgentPromptRefineRequest) -> AgentPromptRefineResponse:
+    result = _call_tool("refine_user_prompt", model_to_dict(payload))
+    error = result.get("error")
+    if error:
+        detail = str(error)
+        status = 400 if "draft is empty" in detail else 502
+        raise HTTPException(status_code=status, detail=detail)
+    return AgentPromptRefineResponse(**result)
 
 
 # ── send a turn ────────────────────────────────────────────────────────────────
@@ -318,6 +333,17 @@ _PROVIDER_DEFAULT_MODELS = {spec.id: spec.default_model for spec in _PROVIDER_CA
 
 def _default_model(provider: str) -> str:
     return os.environ.get("CLIPER_LLM_MODEL", _PROVIDER_DEFAULT_MODELS.get(provider, ""))
+
+
+def _call_tool(name: str, args: dict[str, object]) -> dict[str, object]:
+    registry = build_tool_specs(get_store())
+    tool = next((spec for spec in registry if spec.get("name") == name), None)
+    if tool is None:
+        raise HTTPException(status_code=500, detail=f"tool not registered: {name}")
+    result = tool["fn"](args)
+    if not isinstance(result, dict):
+        raise HTTPException(status_code=500, detail=f"tool returned invalid result: {name}")
+    return result
 
 
 def _provider_catalog() -> list[AgentProviderSpec]:
