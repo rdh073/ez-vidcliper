@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 
+import { useAgentProviderCatalog } from "../hooks/useAgentProviderCatalog";
 import { api } from "../lib/api";
-import { agentApi, type AgentProviderSpec } from "../lib/agent-api";
 import type { AspectRatio, CreateJobRequest, LlmProvider, ReframeMode, Tracker } from "../types";
 
 interface JobFormProps {
@@ -38,10 +38,6 @@ const BEAT_MAP = [
   { label: "CTA", range: "50-60s", tone: "bg-vc-success" },
 ];
 
-const FALLBACK_PROVIDERS: AgentProviderSpec[] = [
-  { id: "auto", label: "Auto", default_model: "", models: [] },
-];
-
 export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [source, setSource] = useState("");
   const [numClips, setNumClips] = useState(5);
@@ -55,9 +51,11 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [userPrompt, setUserPrompt] = useState("");
   const [refiningPrompt, setRefiningPrompt] = useState(false);
   const [promptRefineError, setPromptRefineError] = useState<string | null>(null);
-  const [providers, setProviders] = useState<AgentProviderSpec[]>(FALLBACK_PROVIDERS);
-  const [defaultModel, setDefaultModel] = useState("");
-  const [providerLoadError, setProviderLoadError] = useState<string | null>(null);
+  const {
+    providers,
+    defaultModel,
+    loadError: providerLoadError,
+  } = useAgentProviderCatalog();
   const [llmProvider, setLlmProvider] = useState<LlmProvider | "auto">("auto");
   const [llmModel, setLlmModel] = useState("");
 
@@ -66,23 +64,6 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [uploadingPct, setUploadingPct] = useState<number | null>(null);
   const [uploadedInfo, setUploadedInfo] = useState<{ name: string; size: number } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let ignore = false;
-    agentApi.getProviderCatalog()
-      .then((catalog) => {
-        if (ignore) return;
-        setProviders(catalog.providers.length > 0 ? catalog.providers : FALLBACK_PROVIDERS);
-        setDefaultModel(catalog.default_model);
-        setProviderLoadError(null);
-      })
-      .catch((error) => {
-        if (!ignore) setProviderLoadError(String(error));
-      });
-    return () => {
-      ignore = true;
-    };
-  }, []);
 
   async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];

@@ -7,9 +7,9 @@
  * Provider choices come from the backend catalog. "auto" lets the backend
  * pick (claude_oauth if logged in, else gemini).
  */
-import { useEffect, useState } from "react";
+import { useState } from "react";
 
-import { agentApi, type AgentProviderSpec } from "../../lib/agent-api";
+import { useAgentProviderCatalog } from "../../hooks/useAgentProviderCatalog";
 
 interface Props {
   provider: string;
@@ -17,34 +17,11 @@ interface Props {
   onChange: (provider: string, model: string) => void;
 }
 
-const FALLBACK_PROVIDERS: AgentProviderSpec[] = [
-  { id: "auto", label: "Auto", default_model: "", models: [] },
-];
-
 export function AgentProviderSwitch({ provider, model, onChange }: Props) {
   const [open, setOpen] = useState(false);
-  const [providers, setProviders] = useState<AgentProviderSpec[]>(FALLBACK_PROVIDERS);
-  const [defaultModel, setDefaultModel] = useState("");
-  const [loadError, setLoadError] = useState<string | null>(null);
+  const { providers, defaultModel, loadError } = useAgentProviderCatalog();
   const current = providers.find((p) => p.id === provider) ?? providers[0];
   const displayedModel = model || (provider === "auto" ? defaultModel : current.default_model);
-
-  useEffect(() => {
-    let ignore = false;
-    agentApi.getProviderCatalog()
-      .then((catalog) => {
-        if (ignore) return;
-        setProviders(catalog.providers.length > 0 ? catalog.providers : FALLBACK_PROVIDERS);
-        setDefaultModel(catalog.default_model);
-        setLoadError(null);
-      })
-      .catch((error) => {
-        if (!ignore) setLoadError(String(error));
-      });
-    return () => {
-      ignore = true;
-    };
-  }, []);
 
   return (
     <div className="relative">
