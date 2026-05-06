@@ -17,7 +17,13 @@ from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from ..agent import build_tool_specs, get_runtime
 from ..agent.runtime import AgentEvent
-from ..schemas import AgentMessageRequest, CreateAgentSessionRequest, model_to_dict
+from ..schemas import (
+    AgentMessageRequest,
+    AgentProviderCatalogResponse,
+    AgentProviderSpec,
+    CreateAgentSessionRequest,
+    model_to_dict,
+)
 from ..store_singleton import get_store
 
 
@@ -33,8 +39,7 @@ def create_session(payload: CreateAgentSessionRequest) -> dict[str, object]:
     store = get_store()
     session_id = uuid4().hex
     provider = fields.get("provider") or _default_provider()
-    model = (fields.get("model")
-             or os.environ.get("CLIPER_LLM_MODEL", _DEFAULT_MODELS.get(str(provider), "")))
+    model = fields.get("model") or _default_model(str(provider))
 
     return _serialize_session(store.create_agent_session(
         session_id,
@@ -61,6 +66,16 @@ def get_session(session_id: str) -> dict[str, object]:
 def list_sessions(limit: int = 50) -> dict[str, object]:
     store = get_store()
     return {"sessions": [_serialize_session(s) for s in store.list_agent_sessions(limit=limit)]}
+
+
+@router.get("/providers", response_model=AgentProviderCatalogResponse)
+def list_providers() -> AgentProviderCatalogResponse:
+    default_provider = _default_provider()
+    return AgentProviderCatalogResponse(
+        default_provider=default_provider,
+        default_model=_default_model(default_provider),
+        providers=_provider_catalog(),
+    )
 
 
 # ── send a turn ────────────────────────────────────────────────────────────────
@@ -224,20 +239,122 @@ async def _stream_session_loop(
 
 # ── helpers ────────────────────────────────────────────────────────────────────
 
-# Reasonable per-provider defaults when CLIPER_LLM_MODEL isn't set
-_DEFAULT_MODELS = {
-    "claude_oauth": "claude-sonnet-4-6",
-    "anthropic_api": "claude-haiku-4-5",
-    "gemini": "gemini-2.5-flash-lite",
-    "openai": "gpt-4o-mini",
-    "openrouter": "google/gemini-2.5-flash-lite",
-    "deepseek": "deepseek-chat",
-    "qwen": "qwen-plus",
-    "kimi": "kimi-k2-0905-preview",
-    "xai": "grok-3-mini",
-    "minimax": "MiniMax-M2",
-    "ollama": "llama3.1:8b",
-}
+_PROVIDER_CATALOG = [
+    AgentProviderSpec(
+        id="claude_oauth",
+        label="Claude (Pro/Max)",
+        default_model="claude-sonnet-4-6",
+        models=["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-7"],
+    ),
+    AgentProviderSpec(
+        id="anthropic_api",
+        label="Claude (API key)",
+        default_model="claude-haiku-4-5",
+        models=["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-7"],
+    ),
+    AgentProviderSpec(
+        id="gemini",
+        label="Gemini",
+        default_model="gemini-2.5-flash-lite",
+        models=["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"],
+    ),
+    AgentProviderSpec(
+        id="openai",
+        label="OpenAI",
+        default_model="gpt-4o-mini",
+        models=["gpt-4o-mini", "gpt-4o", "gpt-5"],
+    ),
+    AgentProviderSpec(
+        id="openrouter",
+        label="OpenRouter",
+        default_model="google/gemini-2.5-flash-lite",
+        models=[
+            "google/gemini-2.5-flash-lite",
+            "anthropic/claude-haiku-4.5",
+            "deepseek/deepseek-chat",
+            "x-ai/grok-3",
+        ],
+    ),
+    AgentProviderSpec(
+        id="deepseek",
+        label="DeepSeek",
+        default_model="deepseek-chat",
+        models=["deepseek-chat", "deepseek-reasoner"],
+    ),
+    AgentProviderSpec(
+        id="qwen",
+        label="Qwen",
+        default_model="qwen-plus",
+        models=["qwen-plus", "qwen-max", "qwen-flash"],
+    ),
+    AgentProviderSpec(
+        id="kimi",
+        label="Kimi",
+        default_model="kimi-k2-0905-preview",
+        models=["kimi-k2-0905-preview", "moonshot-v1-128k"],
+    ),
+    AgentProviderSpec(
+        id="xai",
+        label="xAI Grok",
+        default_model="grok-3-mini",
+        models=["grok-3-mini", "grok-3", "grok-4-latest"],
+    ),
+    AgentProviderSpec(
+        id="minimax",
+        label="MiniMax",
+        default_model="MiniMax-M2",
+        models=["MiniMax-M2"],
+    ),
+    AgentProviderSpec(
+        id="ollama",
+        label="Ollama (local)",
+        default_model="llama3.1:8b",
+        models=["llama3.1:8b", "llama3.3:70b-instruct", "qwen2.5:7b", "deepseek-r1:8b"],
+    ),
+]
+
+_PROVIDER_DEFAULT_MODELS = {spec.id: spec.default_model for spec in _PROVIDER_CATALOG}
+
+
+def _default_model(provider: str) -> str:
+    return os.environ.get("CLIPER_LLM_MODEL", _PROVIDER_DEFAULT_MODELS.get(provider, ""))
+
+
+def _provider_catalog() -> list[AgentProviderSpec]:
+    from pipeline.llm_providers import available
+
+    registered = set(available())
+    specs = [
+        AgentProviderSpec(
+            id="auto",
+            label="Auto",
+            default_model=_default_model(_default_provider()),
+            models=[],
+        )
+    ]
+    for spec in _PROVIDER_CATALOG:
+        if spec.id not in registered:
+            continue
+        specs.append(
+            AgentProviderSpec(
+                id=spec.id,
+                label=spec.label,
+                default_model=_default_model(spec.id),
+                models=list(spec.models),
+            )
+        )
+
+    known = {spec.id for spec in _PROVIDER_CATALOG}
+    for provider in sorted(registered - known):
+        specs.append(
+            AgentProviderSpec(
+                id=provider,
+                label=provider,
+                default_model=_default_model(provider),
+                models=[],
+            )
+        )
+    return specs
 
 
 def _default_provider() -> str:

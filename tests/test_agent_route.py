@@ -27,6 +27,7 @@ from backend.job_store import JobStore
 from backend.routes.agent import (
     _default_provider,
     _event_payload,
+    _provider_catalog,
     _serialize_message,
     _serialize_session,
     _stream_session_loop,
@@ -174,6 +175,36 @@ def test_list_sessions(client):
     r = c.get("/agent/sessions")
     assert r.status_code == 200
     assert len(r.json()["sessions"]) == 2
+
+
+def test_list_providers_returns_server_catalog(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("CLIPER_LLM_PROVIDER", "gemini")
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+
+    r = c.get("/agent/providers")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["default_provider"] == "gemini"
+    assert body["default_model"] == "gemini-2.5-flash-lite"
+
+    providers = {p["id"]: p for p in body["providers"]}
+    assert providers["auto"]["default_model"] == "gemini-2.5-flash-lite"
+    assert providers["claude_oauth"]["models"] == [
+        "claude-haiku-4-5",
+        "claude-sonnet-4-6",
+        "claude-opus-4-7",
+    ]
+    assert providers["ollama"]["default_model"] == "llama3.1:8b"
+
+
+def test_provider_catalog_honors_model_env(monkeypatch):
+    monkeypatch.setenv("CLIPER_LLM_PROVIDER", "gemini")
+    monkeypatch.setenv("CLIPER_LLM_MODEL", "custom-model")
+
+    providers = {p.id: p for p in _provider_catalog()}
+    assert providers["auto"].default_model == "custom-model"
+    assert providers["gemini"].default_model == "custom-model"
 
 
 # ── route: send message ────────────────────────────────────────────────────────

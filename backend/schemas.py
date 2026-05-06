@@ -154,6 +154,19 @@ class CreateAgentSessionRequest(BaseModel):
     title: str | None = Field(None, max_length=120)
 
 
+class AgentProviderSpec(BaseModel):
+    id: str = Field(..., min_length=1, max_length=40)
+    label: str = Field(..., min_length=1, max_length=80)
+    default_model: str = Field("", max_length=120)
+    models: list[str] = Field(default_factory=list)
+
+
+class AgentProviderCatalogResponse(BaseModel):
+    default_provider: str = Field(..., min_length=1, max_length=40)
+    default_model: str = Field("", max_length=120)
+    providers: list[AgentProviderSpec]
+
+
 class AgentMessageRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
     allow_tools: bool = Field(

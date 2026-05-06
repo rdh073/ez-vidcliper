@@ -6,6 +6,19 @@ import type { AgentEvent, AgentSession, Message } from "../components/agent/type
 
 const BASE = import.meta.env.VITE_API_URL ?? "/api";
 
+export interface AgentProviderSpec {
+  id: string;
+  label: string;
+  default_model: string;
+  models: string[];
+}
+
+export interface AgentProviderCatalog {
+  default_provider: string;
+  default_model: string;
+  providers: AgentProviderSpec[];
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`${BASE}${path}`, {
     headers: { "Content-Type": "application/json" },
@@ -20,6 +33,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export const agentApi = {
+  getProviderCatalog: () =>
+    request<AgentProviderCatalog>("/agent/providers"),
+
   /** Create a new conversation session, optionally bound to a job for context. */
   createSession: (params: { jobId?: string | null; provider?: string; model?: string }) =>
     request<AgentSession>("/agent/sessions", {

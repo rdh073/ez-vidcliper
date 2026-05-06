@@ -254,6 +254,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agent/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Providers */
+        get: operations["list_providers_agent_providers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agent/sessions/{session_id}/messages": {
         parameters: {
             query?: never;
@@ -396,6 +413,32 @@ export interface components {
              * @default false
              */
             allow_tools: boolean;
+        };
+        /** AgentProviderCatalogResponse */
+        AgentProviderCatalogResponse: {
+            /** Default Provider */
+            default_provider: string;
+            /**
+             * Default Model
+             * @default
+             */
+            default_model: string;
+            /** Providers */
+            providers: components["schemas"]["AgentProviderSpec"][];
+        };
+        /** AgentProviderSpec */
+        AgentProviderSpec: {
+            /** Id */
+            id: string;
+            /** Label */
+            label: string;
+            /**
+             * Default Model
+             * @default
+             */
+            default_model: string;
+            /** Models */
+            models?: string[];
         };
         /** Body_upload_broll_broll_upload_post */
         Body_upload_broll_broll_upload_post: {
@@ -1316,6 +1359,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_providers_agent_providers_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentProviderCatalogResponse"];
                 };
             };
         };

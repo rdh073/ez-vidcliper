@@ -4,10 +4,12 @@
  * session. Changing either re-creates the session via the parent's
  * key-based remount in App.tsx.
  *
- * Provider choices mirror backend `CreateAgentSessionRequest`. "auto"
- * lets the backend pick (claude_oauth if logged in, else gemini).
+ * Provider choices come from the backend catalog. "auto" lets the backend
+ * pick (claude_oauth if logged in, else gemini).
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
+
+import { agentApi, type AgentProviderSpec } from "../../lib/agent-api";
 
 interface Props {
   provider: string;
@@ -15,45 +17,34 @@ interface Props {
   onChange: (provider: string, model: string) => void;
 }
 
-interface ProviderSpec {
-  id: string;
-  label: string;
-  /** Default model id for this provider; empty = let provider pick its own default. */
-  defaultModel: string;
-  /** A few common model alternatives the user can override to. */
-  models: string[];
-}
-
-const PROVIDERS: ProviderSpec[] = [
-  { id: "auto",           label: "Auto",                  defaultModel: "",
-    models: [] },
-  { id: "claude_oauth",   label: "Claude (Pro/Max)",      defaultModel: "claude-sonnet-4-6",
-    models: ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-7"] },
-  { id: "anthropic_api",  label: "Claude (API key)",      defaultModel: "claude-haiku-4-5",
-    models: ["claude-haiku-4-5", "claude-sonnet-4-6", "claude-opus-4-7"] },
-  { id: "gemini",         label: "Gemini",                defaultModel: "gemini-2.5-flash-lite",
-    models: ["gemini-2.5-flash-lite", "gemini-2.5-flash", "gemini-2.5-pro"] },
-  { id: "openai",         label: "OpenAI",                defaultModel: "gpt-4o-mini",
-    models: ["gpt-4o-mini", "gpt-4o", "gpt-5"] },
-  { id: "openrouter",     label: "OpenRouter",            defaultModel: "google/gemini-2.5-flash-lite",
-    models: ["google/gemini-2.5-flash-lite", "anthropic/claude-haiku-4.5", "deepseek/deepseek-chat", "x-ai/grok-3"] },
-  { id: "deepseek",       label: "DeepSeek",              defaultModel: "deepseek-chat",
-    models: ["deepseek-chat", "deepseek-reasoner"] },
-  { id: "qwen",           label: "Qwen",                  defaultModel: "qwen-plus",
-    models: ["qwen-plus", "qwen-max", "qwen-flash"] },
-  { id: "kimi",           label: "Kimi",                  defaultModel: "kimi-k2-0905-preview",
-    models: ["kimi-k2-0905-preview", "moonshot-v1-128k"] },
-  { id: "xai",            label: "xAI Grok",              defaultModel: "grok-3-mini",
-    models: ["grok-3-mini", "grok-3", "grok-4-latest"] },
-  { id: "minimax",        label: "MiniMax",               defaultModel: "MiniMax-M2",
-    models: ["MiniMax-M2"] },
-  { id: "ollama",         label: "Ollama (local)",        defaultModel: "",
-    models: ["llama3.1:8b", "llama3.3:70b-instruct", "qwen2.5:7b", "deepseek-r1:8b"] },
+const FALLBACK_PROVIDERS: AgentProviderSpec[] = [
+  { id: "auto", label: "Auto", default_model: "", models: [] },
 ];
 
 export function AgentProviderSwitch({ provider, model, onChange }: Props) {
   const [open, setOpen] = useState(false);
-  const current = PROVIDERS.find((p) => p.id === provider) ?? PROVIDERS[0];
+  const [providers, setProviders] = useState<AgentProviderSpec[]>(FALLBACK_PROVIDERS);
+  const [defaultModel, setDefaultModel] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const current = providers.find((p) => p.id === provider) ?? providers[0];
+  const displayedModel = model || (provider === "auto" ? defaultModel : current.default_model);
+
+  useEffect(() => {
+    let ignore = false;
+    agentApi.getProviderCatalog()
+      .then((catalog) => {
+        if (ignore) return;
+        setProviders(catalog.providers.length > 0 ? catalog.providers : FALLBACK_PROVIDERS);
+        setDefaultModel(catalog.default_model);
+        setLoadError(null);
+      })
+      .catch((error) => {
+        if (!ignore) setLoadError(String(error));
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   return (
     <div className="relative">
@@ -66,7 +57,7 @@ export function AgentProviderSwitch({ provider, model, onChange }: Props) {
         className="flex items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-2 py-1 font-mono text-[0.6rem] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
       >
         <span className="normal-case">{current.label}</span>
-        {model && <span className="text-vc-faint">/ {shortModel(model)}</span>}
+        {displayedModel && <span className="text-vc-faint">/ {shortModel(displayedModel)}</span>}
         <span className="text-vc-faint">Change</span>
       </button>
 
@@ -83,13 +74,18 @@ export function AgentProviderSwitch({ provider, model, onChange }: Props) {
             role="menu"
             className="absolute right-0 top-full z-40 mt-1 w-60 max-h-[60vh] overflow-auto rounded-md border border-vc-borderStrong bg-vc-panel p-1 shadow-vc"
           >
-            {PROVIDERS.map((p) => (
+            {loadError && (
+              <div className="mb-1 rounded-sm border border-vc-warn/40 bg-vc-warn/10 px-2 py-1.5 text-[0.65rem] text-vc-warn">
+                Model catalog unavailable
+              </div>
+            )}
+            {providers.map((p) => (
               <div key={p.id} className="px-1">
                 <button
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    onChange(p.id, p.defaultModel);
+                    onChange(p.id, p.id === "auto" ? "" : p.default_model);
                     if (p.models.length === 0) setOpen(false);
                   }}
                   className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs transition ${
