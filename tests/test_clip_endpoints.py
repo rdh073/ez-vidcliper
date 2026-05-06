@@ -152,6 +152,7 @@ def test_rerender_returns_202_and_updates_clip(client):
 
     def fake_render(**kwargs):
         h = kwargs["highlight"]
+        opts = kwargs["options"]
         return {
             "index": kwargs["index"],
             "title": h["title"], "hook": h["hook"], "reason": h.get("reason", ""),
@@ -159,7 +160,7 @@ def test_rerender_returns_202_and_updates_clip(client):
             "overall_score": h.get("overall_score", 0),
             "start": kwargs["start"], "end": kwargs["end"],
             "duration": kwargs["end"] - kwargs["start"],
-            "format": "9:16", "reframe": kwargs["reframe"],
+            "format": "9:16", "reframe": opts.reframe,
             "clip_path": "/tmp/rerender.mp4",
             "srt_path": "/tmp/rerender.srt",
         }

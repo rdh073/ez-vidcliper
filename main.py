@@ -9,7 +9,7 @@ from pipeline.audio_extractor import extract_audio
 from pipeline.transcriber import transcribe
 from pipeline.highlight_detector import detect_highlights
 from pipeline.scene_detector import detect_scenes, snap_to_scene
-from pipeline.clip_renderer import render_clip
+from pipeline.clip_renderer import RenderOptions, render_clip
 from pipeline.clipper import probe_resolution
 
 load_dotenv()
@@ -117,6 +117,16 @@ def run_pipeline_with_context(
     }.get(reframe, reframe)
     emit("render", 62, f"Rendering clips [{fmt_label}]")
 
+    render_opts = RenderOptions(
+        reframe=reframe,
+        karaoke=karaoke,
+        hook_overlay=hook_overlay,
+        tracker=tracker,
+        template=template,
+        output_dir=output_dir,
+        temp_dir=temp_dir,
+    )
+
     results = []
     for i, h in enumerate(highlights, 1):
         start, end = snap_to_scene(h["start"], h["end"], scenes)
@@ -127,13 +137,7 @@ def run_pipeline_with_context(
             index=i,
             in_w=in_w, in_h=in_h,
             segments=segments, words=words,
-            reframe=reframe,
-            karaoke=karaoke,
-            hook_overlay=hook_overlay,
-            tracker=tracker,
-            template=template,
-            output_dir=output_dir,
-            temp_dir=temp_dir,
+            options=render_opts,
         )
         results.append(clip_info)
         clip_pct = 62 + int((i / len(highlights)) * 36)

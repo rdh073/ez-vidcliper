@@ -1,13 +1,36 @@
 """Single-clip render entrypoint.
 
 Used by run_pipeline (loop) and by the rerender endpoint (one clip at a time).
+
+Render policy and I/O knobs are bundled into :class:`RenderOptions` so adding
+a new render-side flag is a one-line dataclass change instead of touching every
+call site.
 """
+from __future__ import annotations
+
 import os
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from pipeline.face_tracker import track_face_centers
 from pipeline.subtitle_styler import generate_karaoke_ass
 from pipeline.clipper import cut_clip, export_srt, sanitize_filename
+
+
+@dataclass(frozen=True)
+class RenderOptions:
+    """Render-side knobs grouped together so the per-clip call site stays small."""
+    reframe: str = "face"          # "face" | "blur" | "center" | "none"
+    karaoke: bool = True
+    hook_overlay: bool = True
+    tracker: str = "auto"          # "auto" | "mediapipe" | "haar"
+    template: dict[str, Any] | None = None
+    output_dir: str = "output"
+    temp_dir: str = "temp"
+
+    def replace(self, **kw: Any) -> "RenderOptions":
+        """Convenience wrapper around dataclasses.replace."""
+        return replace(self, **kw)
 
 
 def render_clip(
@@ -21,52 +44,52 @@ def render_clip(
     in_h: int,
     segments: list[dict],
     words: list[dict],
-    reframe: str = "face",
-    karaoke: bool = True,
-    hook_overlay: bool = True,
-    tracker: str = "auto",
-    template: Optional[dict[str, Any]] = None,
-    output_dir: str = "output",
-    temp_dir: str = "temp",
+    options: RenderOptions = RenderOptions(),
 ) -> dict[str, Any]:
     """Render one clip end-to-end and return its metadata dict.
 
-    The highlight dict's title/hook/reason/scores/social-metadata flow into the result.
+    The highlight dict's title/hook/reason/scores/social-metadata flow into the
+    result. Render policy (reframe / karaoke / hook overlay / tracker / template /
+    paths) is supplied via ``options``.
     """
     title = str(highlight.get("title", f"Clip {index:02d}"))
     safe_title = sanitize_filename(title) or f"clip_{index:02d}"
     clip_filename = f"clip_{index:02d}_{safe_title}.mp4"
-    clip_path = os.path.join(output_dir, clip_filename)
+    clip_path = os.path.join(options.output_dir, clip_filename)
 
-    is_vert = reframe in ("face", "blur", "center")
+    is_vert = options.reframe in ("face", "blur", "center")
     target_w, target_h = (1080, 1920) if is_vert else (in_w, in_h)
 
     face_centers = None
-    if reframe == "face":
+    if options.reframe == "face":
         face_centers = track_face_centers(
-            video_path, start, end, sample_fps=2.0, tracker=tracker,
+            video_path, start, end,
+            sample_fps=2.0,
+            tracker=options.tracker,
         )
 
     karaoke_path: Optional[str] = None
-    if karaoke and words:
-        karaoke_path = os.path.join(temp_dir, f"_kara_{index:02d}_{safe_title}.ass")
+    if options.karaoke and words:
+        karaoke_path = os.path.join(
+            options.temp_dir, f"_kara_{index:02d}_{safe_title}.ass"
+        )
         generate_karaoke_ass(
             words, karaoke_path,
             clip_start=start, clip_end=end,
             width=target_w, height=target_h,
-            template=template,
+            template=options.template,
         )
 
     hook = str(highlight.get("hook", ""))
     cut_clip(
         video_path, start, end, clip_path,
-        reframe=reframe,
+        reframe=options.reframe,
         karaoke_ass_path=karaoke_path,
-        hook_text=hook if hook_overlay else None,
+        hook_text=hook if options.hook_overlay else None,
         face_centers=face_centers,
-        template=template,
+        template=options.template,
         in_w=in_w, in_h=in_h,
-        temp_dir=temp_dir,
+        temp_dir=options.temp_dir,
     )
 
     clip_segments = [s for s in segments if s["end"] > start and s["start"] < end]
@@ -80,14 +103,14 @@ def render_clip(
         "title": title,
         "hook": hook,
         "reason": str(highlight.get("reason", "")),
-        # Sub-scores (Phase 5)
+        # Sub-scores
         "hook_score": int(highlight.get("hook_score", 0) or 0),
         "flow_score": int(highlight.get("flow_score", 0) or 0),
         "value_score": int(highlight.get("value_score", 0) or 0),
         "trend_score": int(highlight.get("trend_score", 0) or 0),
         "overall_score": overall,
         "virality_score": overall,  # back-compat alias
-        # Platform metadata (Phase 5)
+        # Platform metadata
         "caption": str(highlight.get("caption", "")),
         "hashtags": list(highlight.get("hashtags") or []),
         "cta": str(highlight.get("cta", "")),
@@ -96,7 +119,7 @@ def render_clip(
         "end": end,
         "duration": round(end - start, 2),
         "format": "9:16" if is_vert else "16:9",
-        "reframe": reframe,
+        "reframe": options.reframe,
         "clip_path": clip_path,
         "srt_path": srt_path,
     }

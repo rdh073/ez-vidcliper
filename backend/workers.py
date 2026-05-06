@@ -77,7 +77,7 @@ def run_job(store: JobStore, job_id: str, settings: dict[str, Any]) -> None:
 
 def rerender_clip(store: JobStore, clip_id: int) -> None:
     """Re-render a single clip using persisted job context."""
-    from pipeline.clip_renderer import render_clip
+    from pipeline.clip_renderer import RenderOptions, render_clip
 
     clip = store.get_clip(clip_id)
     if clip is None:
@@ -95,6 +95,15 @@ def rerender_clip(store: JobStore, clip_id: int) -> None:
         template = store.get_template(int(template_id))
 
     highlight = _hydrate_highlight(clip)
+    options = RenderOptions(
+        reframe=str(clip.get("reframe") or settings.get("reframe", "face")),
+        karaoke=bool(settings.get("karaoke", True)),
+        hook_overlay=bool(settings.get("hook_overlay", True)),
+        tracker=str(settings.get("tracker", "auto")),
+        template=template,
+        output_dir=str(settings.get("output_dir", "output")),
+        temp_dir=str(settings.get("temp_dir", "temp")),
+    )
 
     try:
         new_info = render_clip(
@@ -107,13 +116,7 @@ def rerender_clip(store: JobStore, clip_id: int) -> None:
             in_h=int(job["in_h"] or 1080),
             segments=transcript.get("segments", []),
             words=transcript.get("words", []),
-            reframe=str(clip.get("reframe") or settings.get("reframe", "face")),
-            tracker=str(settings.get("tracker", "auto")),
-            template=template,
-            karaoke=bool(settings.get("karaoke", True)),
-            hook_overlay=bool(settings.get("hook_overlay", True)),
-            output_dir=str(settings.get("output_dir", "output")),
-            temp_dir=str(settings.get("temp_dir", "temp")),
+            options=options,
         )
     except Exception as exc:
         store.update_clip(clip_id, metadata_json=json.dumps({"error": str(exc)}))
