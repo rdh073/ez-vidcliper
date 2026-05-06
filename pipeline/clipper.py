@@ -19,6 +19,7 @@ def cut_clip(
     karaoke_ass_path: str | None = None,
     hook_text: str | None = None,
     face_centers: list[tuple[float, float]] | None = None,
+    template: dict | None = None,
     in_w: int | None = None,
     in_h: int | None = None,
     temp_dir: str = "temp",
@@ -47,6 +48,7 @@ def cut_clip(
         in_h=in_h,
         karaoke_ass_path=karaoke_ass_path,
         hook_text=hook_text,
+        template=template,
         output_path=output_path,
         temp_dir=temp_dir,
     )
@@ -126,6 +128,7 @@ def _build_filter_graph(
     in_h: int,
     karaoke_ass_path: str | None,
     hook_text: str | None,
+    template: dict | None = None,
     output_path: str,
     temp_dir: str,
 ) -> tuple[str, bool]:
@@ -175,7 +178,13 @@ def _build_filter_graph(
         font = _find_bold_font()
         if font is not None:
             hook_file = _write_hook_file(hook_text, output_path, temp_dir)
-            font_size = int(target_h * (0.055 if is_vert else 0.07))
+            tpl = template or {}
+            default_size_pct = 0.055 if is_vert else 0.07
+            size_pct = float(tpl.get("hook_font_size_pct") or default_size_pct)
+            box_alpha = float(tpl.get("hook_box_alpha") if tpl.get("hook_box_alpha") is not None else 0.55)
+            box_alpha = max(0.0, min(1.0, box_alpha))
+
+            font_size = max(16, int(round(target_h * size_pct)))
             box_pad = int(font_size * 0.35)
             border_w = max(3, font_size // 18)
             y_pos = f"h*{0.07 if is_vert else 0.06}"
@@ -187,7 +196,7 @@ def _build_filter_graph(
                 f"fontsize={font_size}:"
                 f"fontcolor=white:"
                 f"borderw={border_w}:bordercolor=black:"
-                f"box=1:boxcolor=black@0.55:boxborderw={box_pad}:"
+                f"box=1:boxcolor=black@{box_alpha:.2f}:boxborderw={box_pad}:"
                 f"x=(w-text_w)/2:y={y_pos}:"
                 f"enable='between(t,0,2.5)'"
             )

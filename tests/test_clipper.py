@@ -184,6 +184,39 @@ def test_filter_graph_with_karaoke_appends_ass_filter(tmp_path):
     )
     assert "ass=" in fc
 
+def test_filter_graph_hook_uses_template_font_size_and_alpha(tmp_path):
+    fc, _ = _build_filter_graph(
+        reframe="face",
+        face_centers=[(0.0, 0.5)],
+        in_w=1920, in_h=1080,
+        karaoke_ass_path=None,
+        hook_text="WATCH THIS",
+        template={"hook_font_size_pct": 0.10, "hook_box_alpha": 0.9},
+        output_path=str(tmp_path / "out.mp4"),
+        temp_dir=str(tmp_path),
+    )
+    # 0.10 * 1920 = 192 (vertical target_h)
+    assert "fontsize=192" in fc
+    # box alpha at 2dp
+    assert "boxcolor=black@0.90" in fc
+
+
+def test_filter_graph_hook_falls_back_to_defaults_without_template(tmp_path):
+    fc, _ = _build_filter_graph(
+        reframe="face",
+        face_centers=[(0.0, 0.5)],
+        in_w=1920, in_h=1080,
+        karaoke_ass_path=None,
+        hook_text="WATCH THIS",
+        template=None,
+        output_path=str(tmp_path / "out.mp4"),
+        temp_dir=str(tmp_path),
+    )
+    # default 0.055 * 1920 = 105.6 → 106
+    assert "fontsize=106" in fc
+    assert "boxcolor=black@0.55" in fc
+
+
 def test_filter_graph_terminates_on_vout():
     """Every branch must produce a [vout] sink so -map [vout] resolves."""
     for mode in ("face", "blur", "center", "none"):

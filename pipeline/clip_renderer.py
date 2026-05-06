@@ -64,6 +64,7 @@ def render_clip(
         karaoke_ass_path=karaoke_path,
         hook_text=hook if hook_overlay else None,
         face_centers=face_centers,
+        template=template,
         in_w=in_w, in_h=in_h,
         temp_dir=temp_dir,
     )
