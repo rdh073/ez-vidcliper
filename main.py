@@ -236,10 +236,15 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--llm-provider", default=None,
-        choices=[None, "claude_oauth", "gemini", "openai", "openrouter", "ollama"],
+        choices=[
+            None, "claude_oauth", "anthropic_api", "gemini", "openai",
+            "openrouter", "ollama", "deepseek", "qwen", "kimi", "xai",
+            "minimax",
+        ],
         help="LLM provider for highlight selection. Default = $CLIPER_LLM_PROVIDER or auto. "
              "'claude_oauth' is FREE for Claude Pro/Max subscribers (uses ~/.claude). "
-             "'ollama' is FREE local; needs Ollama running + CLIPER_LLM_MODEL set.",
+             "'ollama' is FREE local; needs Ollama running + CLIPER_LLM_MODEL set. "
+             "Other providers each take their own *_API_KEY env var.",
     )
     parser.add_argument(
         "--llm-model", default=None,

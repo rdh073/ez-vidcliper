@@ -7,7 +7,8 @@ export type Transcriber =
   | "groq" | "faster_whisper" | "openai_whisper"
   | "openai_gpt4o" | "openai_gpt4o_mini";
 export type LlmProvider =
-  | "claude_oauth" | "gemini" | "openai" | "openrouter" | "ollama";
+  | "claude_oauth" | "anthropic_api" | "gemini" | "openai" | "openrouter"
+  | "ollama" | "deepseek" | "qwen" | "kimi" | "xai" | "minimax";
 export type LogoPosition =
   | "top-left" | "top-right" | "bottom-left" | "bottom-right";
 

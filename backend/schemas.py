@@ -37,7 +37,8 @@ class CreateJobRequest(BaseModel):
         description="Transcription provider. None = use CLIPER_TRANSCRIBER env or default 'groq'.",
     )
     llm_provider: Literal[
-        "claude_oauth", "gemini", "openai", "openrouter", "ollama"
+        "claude_oauth", "anthropic_api", "gemini", "openai", "openrouter",
+        "ollama", "deepseek", "qwen", "kimi", "xai", "minimax",
     ] | None = Field(
         None,
         description="LLM provider for highlight scoring. None = use CLIPER_LLM_PROVIDER env or auto-pick.",

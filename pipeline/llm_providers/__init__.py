@@ -2,16 +2,23 @@
 
 Built-in providers, ordered by user budget tier:
 
-- ``claude_oauth`` — FREE for Claude Code subscribers (Pro/Max). Reads
+- ``claude_oauth``  — FREE for Claude Code subscribers (Pro/Max). Reads
   ``~/.claude/.credentials.json`` from the existing ``claude`` CLI login;
   calls Anthropic Messages API on the user's behalf. Default when those
   credentials exist.
-- ``ollama``       — FREE local. Needs ``CLIPER_LLM_MODEL`` set to a pulled
+- ``ollama``        — FREE local. Needs ``CLIPER_LLM_MODEL`` set to a pulled
   model (e.g. ``llama3.1:8b``). Requires Ollama running on the host.
-- ``gemini``       — Free dev tier + cheap paid (~$0.10/$0.40 per 1M tokens
+- ``gemini``        — Free dev tier + cheap paid (~$0.10/$0.40 per 1M tokens
   for Flash-Lite). Default fallback when no Claude credentials.
-- ``openai``       — gpt-4o-mini at $0.15/$0.60 per 1M.
-- ``openrouter``   — One key, 300+ models, automatic fallback.
+- ``deepseek``      — DeepSeek V3/R1, very cheap (~$0.27/$1.10 per 1M).
+- ``qwen``          — Alibaba Qwen via Dashscope OpenAI-compat mode.
+- ``kimi``          — Moonshot Kimi K2 (200k context).
+- ``xai``           — xAI Grok models.
+- ``minimax``       — Minimax M2 / abab.
+- ``anthropic_api`` — Direct Anthropic Messages API (uses ANTHROPIC_API_KEY,
+  bills per-token). Prefer ``claude_oauth`` if you have a Pro/Max sub.
+- ``openai``        — gpt-4o-mini at $0.15/$0.60 per 1M.
+- ``openrouter``    — One key, 300+ models, automatic fallback.
 
 Selection precedence:
 
@@ -85,8 +92,44 @@ def _claude_oauth():
     return fn
 
 
+def _anthropic_api():
+    from .anthropic_api import call as fn
+    return fn
+
+
+def _deepseek():
+    from .deepseek import call as fn
+    return fn
+
+
+def _qwen():
+    from .qwen import call as fn
+    return fn
+
+
+def _kimi():
+    from .kimi import call as fn
+    return fn
+
+
+def _xai():
+    from .xai import call as fn
+    return fn
+
+
+def _minimax():
+    from .minimax import call as fn
+    return fn
+
+
 register("gemini", _gemini)
 register("openai", _openai)
 register("openrouter", _openrouter)
 register("ollama", _ollama)
 register("claude_oauth", _claude_oauth)
+register("anthropic_api", _anthropic_api)
+register("deepseek", _deepseek)
+register("qwen", _qwen)
+register("kimi", _kimi)
+register("xai", _xai)
+register("minimax", _minimax)

@@ -27,7 +27,11 @@ _VALID_JSON = json.dumps([
 
 def test_built_in_providers_registered():
     names = available()
-    for expected in ("gemini", "openai", "openrouter", "ollama"):
+    for expected in (
+        "gemini", "openai", "openrouter", "ollama",
+        "claude_oauth", "anthropic_api",
+        "deepseek", "qwen", "kimi", "xai", "minimax",
+    ):
         assert expected in names
 
 
@@ -200,6 +204,124 @@ def test_ollama_honors_custom_host(monkeypatch):
         provider="ollama",
     )
     assert captured["url"].startswith("http://insta:11434")
+
+
+# ── OpenAI-compatible providers (Phase: extra direct providers) ──────────────
+
+def _capture_openai_init(monkeypatch, *, env: dict[str, str]):
+    """Set up env + a fake `openai` SDK that captures (api_key, base_url)."""
+    for k, v in env.items():
+        monkeypatch.setenv(k, v)
+
+    captured: dict = {}
+
+    def fake_init(*args, **kwargs):
+        captured["api_key"] = kwargs.get("api_key")
+        captured["base_url"] = kwargs.get("base_url")
+        instance = MagicMock()
+        instance.chat.completions.create.return_value = SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content=_VALID_JSON))]
+        )
+        return instance
+
+    fake_module = MagicMock()
+    fake_module.OpenAI.side_effect = fake_init
+    import sys
+    monkeypatch.setitem(sys.modules, "openai", fake_module)
+    return captured
+
+
+@pytest.mark.parametrize("provider,env_var,base_url,default_model", [
+    ("deepseek", "DEEPSEEK_API_KEY",  "https://api.deepseek.com/v1",                                  "deepseek-chat"),
+    ("qwen",     "DASHSCOPE_API_KEY", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",       "qwen-plus"),
+    ("kimi",     "MOONSHOT_API_KEY",  "https://api.moonshot.ai/v1",                                   "kimi-k2-0905-preview"),
+    ("xai",      "XAI_API_KEY",       "https://api.x.ai/v1",                                          "grok-2-latest"),
+    ("minimax",  "MINIMAX_API_KEY",   "https://api.minimaxi.chat/v1",                                 "MiniMax-M2"),
+])
+def test_direct_provider_uses_correct_base_url_and_key(
+    provider, env_var, base_url, default_model, monkeypatch,
+):
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    captured = _capture_openai_init(monkeypatch, env={env_var: f"key-for-{provider}"})
+
+    detect_highlights(
+        _segments(), num_clips=1, min_dur=30, max_dur=60,
+        provider=provider,
+    )
+    assert captured["api_key"] == f"key-for-{provider}"
+    assert captured["base_url"] == base_url
+
+
+def test_qwen_accepts_qwen_api_key_alias(monkeypatch):
+    monkeypatch.delenv("DASHSCOPE_API_KEY", raising=False)
+    captured = _capture_openai_init(monkeypatch, env={"QWEN_API_KEY": "qkey"})
+    detect_highlights(_segments(), num_clips=1, min_dur=30, max_dur=60, provider="qwen")
+    assert captured["api_key"] == "qkey"
+
+
+def test_kimi_accepts_kimi_api_key_alias(monkeypatch):
+    monkeypatch.delenv("MOONSHOT_API_KEY", raising=False)
+    captured = _capture_openai_init(monkeypatch, env={"KIMI_API_KEY": "kkey"})
+    detect_highlights(_segments(), num_clips=1, min_dur=30, max_dur=60, provider="kimi")
+    assert captured["api_key"] == "kkey"
+
+
+def test_minimax_honors_base_url_override(monkeypatch):
+    captured = _capture_openai_init(monkeypatch, env={
+        "MINIMAX_API_KEY": "mk",
+        "CLIPER_MINIMAX_BASE_URL": "https://api.minimax.chat/v1",  # CN region
+    })
+    detect_highlights(_segments(), num_clips=1, min_dur=30, max_dur=60, provider="minimax")
+    assert captured["base_url"] == "https://api.minimax.chat/v1"
+
+
+# ── Anthropic direct API ─────────────────────────────────────────────────────
+
+def test_anthropic_api_provider_uses_x_api_key_header(monkeypatch):
+    """Direct Anthropic API uses x-api-key (no OAuth bearer, no betas)."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-fake")
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+
+    captured: dict = {}
+
+    class _Resp:
+        status = 200
+        def read(self):
+            return json.dumps({"content": [{"type": "text", "text": _VALID_JSON}]}).encode()
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def fake_open(req, timeout=None):
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        captured["body"] = req.data
+        return _Resp()
+
+    with patch("urllib.request.urlopen", side_effect=fake_open):
+        out = detect_highlights(
+            _segments(), num_clips=1, min_dur=30, max_dur=60,
+            provider="anthropic_api",
+        )
+    assert len(out) == 1
+
+    # Hits the Messages API
+    assert captured["url"].endswith("/v1/messages")
+    headers = {k.lower(): v for k, v in captured["headers"].items()}
+    assert headers["x-api-key"] == "sk-ant-fake"
+    assert headers["anthropic-version"] == "2023-06-01"
+    # NO oauth bearer, NO claude-code beta — those are claude_oauth-only
+    assert "authorization" not in headers
+    assert "anthropic-beta" not in headers
+
+    body = json.loads(captured["body"].decode("utf-8"))
+    assert body["model"] == "claude-haiku-4-5"
+
+
+def test_anthropic_api_raises_without_key(monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    from pipeline.llm_providers.anthropic_api import call
+    with pytest.raises(RuntimeError, match="ANTHROPIC_API_KEY"):
+        call("hello")
 
 
 # ── Provider switch via env var ───────────────────────────────────────────────

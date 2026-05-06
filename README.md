@@ -66,7 +66,7 @@ Useful flags:
 | `--reframe` | `face`, `blur`, `center`, or `none` |
 | `--tracker` | `auto`, `mediapipe`, `haar`, `scrfd` (face backend) |
 | `--transcriber` | `groq`, `faster_whisper`, `openai_whisper`, `openai_gpt4o`, `openai_gpt4o_mini` |
-| `--llm-provider` | `claude_oauth`, `gemini`, `openai`, `openrouter`, `ollama` |
+| `--llm-provider` | `claude_oauth`, `anthropic_api`, `gemini`, `openai`, `openrouter`, `ollama`, `deepseek`, `qwen`, `kimi`, `xai`, `minimax` |
 | `--llm-model` | Model override, e.g. `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `llama3.1:8b` |
 | `--prompt` | Natural-language guidance for highlight selection |
 | `--no-karaoke` | Disable burned word-pop captions |
@@ -94,10 +94,16 @@ Auto-selection: when `CLIPER_LLM_PROVIDER` is unset, picks `claude_oauth` if `~/
 | Provider | Default model | Cost | Setup |
 | --- | --- | --- | --- |
 | `claude_oauth` | `claude-haiku-4-5` | **Free for Pro/Max subscribers** | run `claude` CLI once to log in; uses your existing subscription |
+| `anthropic_api` | `claude-haiku-4-5` | $1/$5 per 1M (Haiku 4.5) | `ANTHROPIC_API_KEY` from console.anthropic.com |
 | `gemini` | `gemini-2.5-flash-lite` | Free tier + $0.10/$0.40 per 1M | `GEMINI_API_KEY` |
 | `ollama` | (you choose) | **Free local** | install Ollama, `ollama pull llama3.1:8b`, set `CLIPER_LLM_MODEL` |
 | `openai` | `gpt-4o-mini` | $0.15/$0.60 per 1M | `OPENAI_API_KEY` |
 | `openrouter` | `google/gemini-2.5-flash-lite` | provider rate + 5.5% | `OPENROUTER_API_KEY`; one key for 300+ models |
+| `deepseek` | `deepseek-chat` | $0.27/$1.10 per 1M (V3) | `DEEPSEEK_API_KEY` |
+| `qwen` | `qwen-plus` | varies by model | `DASHSCOPE_API_KEY` (alias `QWEN_API_KEY`); override base via `CLIPER_DASHSCOPE_BASE_URL` |
+| `kimi` | `kimi-k2-0905-preview` | varies by model | `MOONSHOT_API_KEY` (alias `KIMI_API_KEY`); override base via `CLIPER_MOONSHOT_BASE_URL` |
+| `xai` | `grok-2-latest` | varies by model | `XAI_API_KEY` |
+| `minimax` | `MiniMax-M2` | varies by model | `MINIMAX_API_KEY`; override base via `CLIPER_MINIMAX_BASE_URL` |
 
 ### Dashboard agent runtime (`CLIPER_AGENT_RUNTIME`)
 
