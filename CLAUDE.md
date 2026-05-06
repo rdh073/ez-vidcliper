@@ -47,13 +47,13 @@ React dashboard (`frontend/`).
 
 | Module | Responsibility |
 |---|---|
-| `pipeline/contracts.py` | `PipelineRunner` Protocol — DIP boundary so backend doesn't depend on `main` directly |
+| `pipeline/contracts.py` | `PipelineRunner` / `Transcriber` / `HighlightDetector` Protocols — DIP boundaries |
 | `pipeline/downloader.py` | yt-dlp download or local file validation; ffprobe corruption check |
 | `pipeline/audio_extractor.py` | ffmpeg → 16 kHz mono MP3 |
-| `pipeline/transcriber.py` | Groq Whisper Large V3 Turbo with **word-level** + segment timestamps; returns `{"segments", "words"}` |
-| `pipeline/highlight_detector.py` | Gemini 2.5 Flash Lite returns JSON list with sub-scores (`hook`/`flow`/`value`/`trend`) → weighted `overall_score`, plus `caption`/`hashtags`/`cta`/`hook`. Sorted desc by `overall_score` |
+| `pipeline/transcriber.py` | Back-compat shim. Real impls in `pipeline/transcribers/` (groq default, faster_whisper local, openai_whisper, openai_gpt4o[_mini]). Selected via `--transcriber` / `CLIPER_TRANSCRIBER`. Returns `{"segments", "words"}` |
+| `pipeline/highlight_detector.py` | Back-compat shim. Real impls in `pipeline/llm_providers/` (gemini default, openai, openrouter, ollama) sharing `_validation.py` (prompt + JSON validator). Selected via `--llm-provider` / `CLIPER_LLM_PROVIDER` |
 | `pipeline/scene_detector.py` | PySceneDetect ContentDetector (threshold 27.0); snaps clip boundaries within ±2s |
-| `pipeline/face_tracker.py` | Multi-backend face center sampler: `auto` → MediaPipe BlazeFace if available, else OpenCV Haar. EMA + deadzone smoothing |
+| `pipeline/face_tracker.py` | Multi-backend face center sampler: `auto` → SCRFD → MediaPipe → Haar. EMA + deadzone smoothing |
 | `pipeline/subtitle_styler.py` | Word-pop ASS karaoke generator. Honors brand-template overrides (font name, sizes, colors, margin) |
 | `pipeline/clipper.py` | Public render API: `cut_clip` orchestrates Stage A AV1-safe trim → Stage B render |
 | `pipeline/_filter_graph.py` | Pure ffmpeg filter_complex graph construction (reframe + hook drawtext + ass karaoke); no shell calls |

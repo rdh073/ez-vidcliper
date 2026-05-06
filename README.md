@@ -64,9 +64,69 @@ Useful flags:
 | `--min-dur` | Minimum clip duration in seconds |
 | `--max-dur` | Maximum clip duration in seconds |
 | `--reframe` | `face`, `blur`, `center`, or `none` |
+| `--tracker` | `auto`, `mediapipe`, `haar`, `scrfd` (face backend) |
+| `--transcriber` | `groq`, `faster_whisper`, `openai_whisper`, `openai_gpt4o`, `openai_gpt4o_mini` |
+| `--llm-provider` | `gemini`, `openai`, `openrouter`, `ollama` |
+| `--llm-model` | Model override, e.g. `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `llama3.1:8b` |
+| `--prompt` | Natural-language guidance for highlight selection |
 | `--no-karaoke` | Disable burned word-pop captions |
 | `--no-hook` | Disable the opening hook overlay |
 | `--output` | Output directory |
+
+## Provider matrix — pick by budget
+
+Every pluggable slot has multiple backends. Default is the cheapest *managed* path; swap to a free local one if you have the hardware, or a paid one if you want better quality.
+
+### Transcription (`--transcriber` / `CLIPER_TRANSCRIBER`)
+
+| Provider | Cost | Word timestamps | Setup |
+| --- | --- | --- | --- |
+| `groq` (default) | Free tier + $0.04/hr | ✅ | `GROQ_API_KEY` |
+| `faster_whisper` | **Free local** | ✅ | `pip install faster-whisper`; CPU or any CUDA GPU |
+| `openai_whisper` | $0.006/min | ✅ | `pip install openai`; `OPENAI_API_KEY` |
+| `openai_gpt4o_mini` | $0.003/min | ❌ (karaoke auto-disabled) | same as above |
+| `openai_gpt4o` | $0.006/min | ❌ (karaoke auto-disabled) | same as above |
+
+### Highlight LLM (`--llm-provider` + `--llm-model` / `CLIPER_LLM_PROVIDER` + `CLIPER_LLM_MODEL`)
+
+| Provider | Default model | Cost | Setup |
+| --- | --- | --- | --- |
+| `gemini` (default) | `gemini-2.5-flash-lite` | Free tier + $0.10/$0.40 per 1M | `GEMINI_API_KEY` |
+| `ollama` | (you choose) | **Free local** | install Ollama, `ollama pull llama3.1:8b`, set `CLIPER_LLM_MODEL` |
+| `openai` | `gpt-4o-mini` | $0.15/$0.60 per 1M | `OPENAI_API_KEY` |
+| `openrouter` | `google/gemini-2.5-flash-lite` | provider rate + 5.5% | `OPENROUTER_API_KEY`; one key for 300+ models |
+
+### Face tracker (`--tracker`)
+
+| Backend | License | Speed / accuracy | Install |
+| --- | --- | --- | --- |
+| `haar` | BSD (bundled) | ~18 FPS / 70% mAP | always available |
+| `mediapipe` | Apache-2.0 | ~200 FPS / 85% mAP | `pip install mediapipe` |
+| `scrfd` | Apache-2.0 | ~5ms / 95% mAP (Easy) | `pip install insightface onnxruntime` |
+| `auto` | — | picks `scrfd → mediapipe → haar` | — |
+
+### Example: fully free local stack
+
+```bash
+pip install faster-whisper insightface onnxruntime
+ollama pull llama3.1:8b
+
+CLIPER_TRANSCRIBER=faster_whisper \
+CLIPER_LLM_PROVIDER=ollama \
+CLIPER_LLM_MODEL=llama3.1:8b \
+python main.py video.mp4 --tracker scrfd
+```
+
+### Example: budget paid via OpenRouter
+
+```bash
+pip install openai
+export OPENROUTER_API_KEY=sk-or-...
+
+python main.py video.mp4 \
+  --llm-provider openrouter \
+  --llm-model anthropic/claude-haiku-4.5
+```
 
 ## Output
 
