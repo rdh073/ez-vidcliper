@@ -46,7 +46,7 @@ export function MessageStream({ messages, isStreaming }: Props) {
       <div
         ref={containerRef}
         onScroll={handleScroll}
-        className="h-full space-y-5 overflow-auto px-5 py-5"
+        className="h-full space-y-4 overflow-auto px-4 py-5"
       >
         {messages.map((m) =>
           m.role === "user"

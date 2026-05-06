@@ -1,8 +1,9 @@
 """Agent runtime adapter — see docs/agent-runtime.md.
 
-Default runtime is StubAgentRuntime (zero deps, scripted SSE event sequence)
-so the frontend can be developed without API keys. Set environment variable
-``CLIPER_AGENT_RUNTIME=langgraph`` to enable the production agent graph.
+Default runtime is ``auto``: Claude Code OAuth credentials select the
+LangGraph production agent, otherwise the zero-dependency stub keeps the
+frontend usable without API keys. Set ``CLIPER_AGENT_RUNTIME`` explicitly to
+``langgraph`` or ``stub`` to force either path.
 """
 from .runtime import (
     AgentEvent,

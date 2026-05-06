@@ -128,9 +128,9 @@ The React dashboard ships with a sidebar agent (⌘K). Pick the runtime that bac
 
 | Runtime | Cost | Setup |
 | --- | --- | --- |
-| `stub` (default) | Free | none — emits a scripted demo stream so the UI works without an LLM |
+| `auto` (default) | — | picks `langgraph` when Claude Code credentials exist, else `stub` |
+| `stub` | Free | none — emits a scripted demo stream so the UI works without an LLM |
 | `langgraph` | **Free for Pro/Max subscribers** | run `claude` CLI to log in — reuses `~/.claude/.credentials.json`; supports streaming + native tool calls |
-| `auto` | — | picks `langgraph` when credentials exist, else `stub` |
 
 The LangGraph runtime sends Anthropic's required gate headers automatically: the
 Claude Code + OAuth `anthropic-beta` betas, the `x-anthropic-billing-header` for

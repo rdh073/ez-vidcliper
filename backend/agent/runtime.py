@@ -11,7 +11,7 @@ events. The production runtime uses LangGraph to own the agent loop:
 Selection precedence:
 
 1. ``set_runtime(...)`` - programmatic injection for tests / DI
-2. ``CLIPER_AGENT_RUNTIME`` - ``stub`` (default) | ``langgraph`` | ``auto``
+2. ``CLIPER_AGENT_RUNTIME`` - ``auto`` (default) | ``langgraph`` | ``stub``
 3. ``auto`` - picks ``langgraph`` if Claude Code credentials exist, else ``stub``
 """
 from __future__ import annotations
@@ -736,7 +736,7 @@ def get_runtime() -> AgentRuntime:
     """Resolve and cache the runtime per ``CLIPER_AGENT_RUNTIME``."""
     global _runtime
     if _runtime is None:
-        kind = os.environ.get("CLIPER_AGENT_RUNTIME", "stub").lower()
+        kind = os.environ.get("CLIPER_AGENT_RUNTIME", "auto").lower()
         if kind == "auto":
             from pipeline._claude_oauth_auth import is_available
             kind = "langgraph" if is_available() else "stub"
