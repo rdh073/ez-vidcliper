@@ -7,7 +7,10 @@ goes through :class:`JobStore`.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
+import time
+import urllib.request
 from dataclasses import asdict, is_dataclass
 from typing import AsyncIterable
 from uuid import uuid4
@@ -329,6 +332,9 @@ _PROVIDER_CATALOG = [
 ]
 
 _PROVIDER_DEFAULT_MODELS = {spec.id: spec.default_model for spec in _PROVIDER_CATALOG}
+_MODEL_CATALOG_CACHE_TTL_S = 300
+_MODEL_CATALOG_TIMEOUT_S = 8
+_model_catalog_cache: dict[str, tuple[float, list[str]]] = {}
 
 
 def _default_model(provider: str) -> str:
@@ -366,7 +372,7 @@ def _provider_catalog() -> list[AgentProviderSpec]:
                 id=spec.id,
                 label=spec.label,
                 default_model=_default_model(spec.id),
-                models=list(spec.models),
+                models=_models_for_provider(spec),
             )
         )
 
@@ -381,6 +387,124 @@ def _provider_catalog() -> list[AgentProviderSpec]:
             )
         )
     return specs
+
+
+def _models_for_provider(spec: AgentProviderSpec) -> list[str]:
+    fallback = list(spec.models)
+    fetcher = {
+        "openai": _fetch_openai_models,
+        "openrouter": _fetch_openrouter_models,
+    }.get(spec.id)
+    if fetcher is None:
+        return fallback
+
+    now = time.monotonic()
+    cached = _model_catalog_cache.get(spec.id)
+    if cached and now - cached[0] < _MODEL_CATALOG_CACHE_TTL_S:
+        return cached[1]
+
+    try:
+        models = fetcher()
+    except Exception:
+        return fallback
+
+    if not models:
+        return fallback
+
+    models = _with_default_first(_default_model(spec.id), models)
+    _model_catalog_cache[spec.id] = (now, models)
+    return models
+
+
+def _fetch_openai_models() -> list[str]:
+    api_key = os.environ.get("OPENAI_API_KEY")
+    if not api_key:
+        return []
+
+    payload = _fetch_json(
+        "https://api.openai.com/v1/models",
+        {"Authorization": f"Bearer {api_key}"},
+    )
+    return sorted({
+        model_id
+        for model_id in _model_ids_from_payload(payload)
+        if _is_openai_text_model(model_id)
+    })
+
+
+def _fetch_openrouter_models() -> list[str]:
+    api_key = os.environ.get("OPENROUTER_API_KEY")
+    if not api_key:
+        return []
+
+    payload = _fetch_json(
+        "https://openrouter.ai/api/v1/models",
+        {"Authorization": f"Bearer {api_key}"},
+    )
+    models: list[str] = []
+    for item in payload.get("data", []):
+        if not isinstance(item, dict):
+            continue
+        model_id = str(item.get("id") or "").strip()
+        if not model_id:
+            continue
+        output_modalities = item.get("output_modalities")
+        if isinstance(output_modalities, list) and "text" not in output_modalities:
+            continue
+        models.append(model_id)
+    return sorted(set(models))
+
+
+def _fetch_json(url: str, headers: dict[str, str]) -> dict:
+    req = urllib.request.Request(url, headers=headers, method="GET")
+    with urllib.request.urlopen(req, timeout=_MODEL_CATALOG_TIMEOUT_S) as resp:
+        payload = json.loads(resp.read().decode("utf-8"))
+    return payload if isinstance(payload, dict) else {}
+
+
+def _model_ids_from_payload(payload: dict) -> list[str]:
+    ids: list[str] = []
+    for item in payload.get("data", []):
+        if not isinstance(item, dict):
+            continue
+        model_id = str(item.get("id") or "").strip()
+        if model_id:
+            ids.append(model_id)
+    return ids
+
+
+def _is_openai_text_model(model_id: str) -> bool:
+    excluded = (
+        "audio",
+        "babbage",
+        "computer-use",
+        "dall-e",
+        "davinci",
+        "embedding",
+        "image",
+        "moderation",
+        "realtime",
+        "sora",
+        "transcribe",
+        "tts",
+        "whisper",
+    )
+    if any(part in model_id for part in excluded):
+        return False
+    return model_id == "chat-latest" or model_id.startswith(("gpt-", "o"))
+
+
+def _with_default_first(default_model: str, models: list[str]) -> list[str]:
+    seen: set[str] = set()
+    ordered: list[str] = []
+    if default_model:
+        ordered.append(default_model)
+        seen.add(default_model)
+    for model in models:
+        if model not in seen:
+            ordered.append(model)
+            seen.add(model)
+    return ordered
 
 
 def _default_provider() -> str:

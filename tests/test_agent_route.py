@@ -27,6 +27,7 @@ from backend.job_store import JobStore
 from backend.routes.agent import (
     _default_provider,
     _event_payload,
+    _model_catalog_cache,
     _provider_catalog,
     _serialize_message,
     _serialize_session,
@@ -218,8 +219,10 @@ def test_list_sessions(client):
 
 def test_list_providers_returns_server_catalog(client, monkeypatch):
     c, _ = client
+    _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("CLIPER_LLM_PROVIDER", "gemini")
     monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    _model_catalog_cache.clear()
 
     r = c.get("/agent/providers")
     assert r.status_code == 200
@@ -238,12 +241,114 @@ def test_list_providers_returns_server_catalog(client, monkeypatch):
 
 
 def test_provider_catalog_honors_model_env(monkeypatch):
+    _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("CLIPER_LLM_PROVIDER", "gemini")
     monkeypatch.setenv("CLIPER_LLM_MODEL", "custom-model")
+    _model_catalog_cache.clear()
 
     providers = {p.id: p for p in _provider_catalog()}
     assert providers["auto"].default_model == "custom-model"
     assert providers["gemini"].default_model == "custom-model"
+
+
+def test_provider_catalog_fetches_openai_models(monkeypatch):
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    _model_catalog_cache.clear()
+    captured = {}
+
+    class _Resp:
+        def read(self):
+            return json.dumps({
+                "data": [
+                    {"id": "gpt-4o-mini"},
+                    {"id": "gpt-4o"},
+                    {"id": "gpt-5.5"},
+                    {"id": "o4-mini"},
+                    {"id": "text-embedding-3-small"},
+                    {"id": "whisper-1"},
+                ],
+            }).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        captured["timeout"] = timeout
+        return _Resp()
+
+    monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
+
+    providers = {p.id: p for p in _provider_catalog()}
+    assert captured["url"] == "https://api.openai.com/v1/models"
+    assert captured["headers"]["Authorization"] == "Bearer fake-openai"
+    assert providers["openai"].models == [
+        "gpt-4o-mini",
+        "gpt-4o",
+        "gpt-5.5",
+        "o4-mini",
+    ]
+
+
+def test_provider_catalog_fetches_openrouter_models(monkeypatch):
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENROUTER_API_KEY", "fake-openrouter")
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    _model_catalog_cache.clear()
+    captured = {}
+
+    class _Resp:
+        def read(self):
+            return json.dumps({
+                "data": [
+                    {"id": "anthropic/claude-haiku-4.5", "output_modalities": ["text"]},
+                    {"id": "google/gemini-2.5-flash-lite", "output_modalities": ["text"]},
+                    {"id": "openai/gpt-image-1", "output_modalities": ["image"]},
+                    {"id": "deepseek/deepseek-chat"},
+                ],
+            }).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        return _Resp()
+
+    monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
+
+    providers = {p.id: p for p in _provider_catalog()}
+    assert captured["url"] == "https://openrouter.ai/api/v1/models"
+    assert captured["headers"]["Authorization"] == "Bearer fake-openrouter"
+    assert providers["openrouter"].models == [
+        "google/gemini-2.5-flash-lite",
+        "anthropic/claude-haiku-4.5",
+        "deepseek/deepseek-chat",
+    ]
+
+
+def test_provider_catalog_falls_back_when_model_fetch_fails(monkeypatch):
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+    _model_catalog_cache.clear()
+
+    def fake_urlopen(req, timeout=None):
+        raise OSError("network down")
+
+    monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
+
+    providers = {p.id: p for p in _provider_catalog()}
+    assert providers["openai"].models == ["gpt-4o-mini", "gpt-4o", "gpt-5"]
 
 
 # ── route: send message ────────────────────────────────────────────────────────
