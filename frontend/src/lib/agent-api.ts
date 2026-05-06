@@ -3,21 +3,12 @@
  * Mirrors the existing `api.ts` pattern (Vite proxies `/api/*` → :8000).
  */
 import type { AgentEvent, AgentSession, Message } from "../components/agent/types";
+import type { components } from "./api-schema";
 
 const BASE = import.meta.env.VITE_API_URL ?? "/api";
 
-export interface AgentProviderSpec {
-  id: string;
-  label: string;
-  default_model: string;
-  models: string[];
-}
-
-export interface AgentProviderCatalog {
-  default_provider: string;
-  default_model: string;
-  providers: AgentProviderSpec[];
-}
+export type AgentProviderSpec = components["schemas"]["AgentProviderSpec"];
+export type AgentProviderCatalog = components["schemas"]["AgentProviderCatalogResponse"];
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`${BASE}${path}`, {

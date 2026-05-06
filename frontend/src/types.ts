@@ -10,18 +10,27 @@
  * The types below are kept as ergonomic aliases / extras the dashboard uses
  * outside the wire shape. Migrate them to api-schema.ts when convenient.
  */
+import type { components } from "./lib/api-schema";
 
-export type ReframeMode =
-  | "face" | "blur" | "center" | "split" | "multi" | "none";
-export type AspectRatio = "9:16" | "1:1" | "16:9";
-export type Tracker = "auto" | "mediapipe" | "haar" | "scrfd";
+type Schemas = components["schemas"];
+
+export type CreateJobRequest = Schemas["CreateJobRequest"];
+export type CreateJobResponse = Schemas["CreateJobResponse"];
+export type PromptRefineRequest = Schemas["AgentPromptRefineRequest"];
+export type PromptRefineResponse = Schemas["AgentPromptRefineResponse"];
+export type ClipPatchRequest = Schemas["ClipPatchRequest"];
+export type ClipReactionRequest = Schemas["ClipReactionRequest"];
+export type BrandTemplateRequest = Schemas["BrandTemplateRequest"];
+export type BrandTemplatePatch = Schemas["BrandTemplatePatch"];
+export type BrollAssetRegister = Schemas["BrollAssetRegister"];
+export type PexelsSearchRequest = Schemas["PexelsSearchRequest"];
+
+export type ReframeMode = CreateJobRequest["reframe"];
+export type AspectRatio = CreateJobRequest["aspect_ratio"];
+export type Tracker = CreateJobRequest["tracker"];
 export type SortMode = "chrono" | "score";
-export type Transcriber =
-  | "groq" | "faster_whisper" | "openai_whisper"
-  | "openai_gpt4o" | "openai_gpt4o_mini";
-export type LlmProvider =
-  | "claude_oauth" | "anthropic_api" | "gemini" | "openai" | "openrouter"
-  | "ollama" | "deepseek" | "qwen" | "kimi" | "xai" | "minimax";
+export type Transcriber = NonNullable<CreateJobRequest["transcriber"]>;
+export type LlmProvider = NonNullable<CreateJobRequest["llm_provider"]>;
 export type LogoPosition =
   | "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
@@ -51,49 +60,14 @@ export interface BrandTemplate {
   updated_at: string;
 }
 
-export interface CreateJobRequest {
-  source: string;
+export type JobSettings = Partial<CreateJobRequest> & {
   num_clips: number;
   min_dur: number;
   max_dur: number;
   reframe: ReframeMode;
-  aspect_ratio: AspectRatio;
-  tracker: Tracker;
   karaoke: boolean;
   hook_overlay: boolean;
-  user_prompt?: string | null;
-  template_id?: number | null;
-  llm_provider?: LlmProvider | null;
-  llm_model?: string | null;
-}
-
-export interface PromptRefineRequest {
-  draft: string;
-  audience?: string | null;
-  vibe?: string | null;
-  language?: string;
-}
-
-export interface PromptRefineResponse {
-  refined: string;
-  bullets: string[];
-  reasoning: string;
-}
-
-export interface JobSettings {
-  num_clips: number;
-  min_dur: number;
-  max_dur: number;
-  reframe: ReframeMode;
-  aspect_ratio?: AspectRatio;
-  tracker?: Tracker;
-  karaoke: boolean;
-  hook_overlay: boolean;
-  user_prompt?: string | null;
-  template_id?: number | null;
-  llm_provider?: LlmProvider | null;
-  llm_model?: string | null;
-}
+};
 
 export interface Job {
   id: string;

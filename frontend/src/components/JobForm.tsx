@@ -121,7 +121,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
     setPromptRefineError(null);
     setRefiningPrompt(true);
     try {
-      const refined = await api.refinePrompt({ draft });
+      const refined = await api.refinePrompt({ draft, language: "en" });
       setUserPrompt(refined.refined.trim() || draft);
     } catch (err) {
       setPromptRefineError(String(err));

@@ -3,13 +3,20 @@
  * Override with VITE_API_URL for production builds.
  */
 import type {
+  BrandTemplatePatch,
+  BrandTemplateRequest,
   BrandTemplate,
   BrollAsset,
+  BrollAssetRegister,
   Clip,
+  ClipPatchRequest,
+  ClipReactionRequest,
   CreateJobRequest,
+  CreateJobResponse,
   Job,
   JobDetail,
   PexelsResult,
+  PexelsSearchRequest,
   PromptRefineRequest,
   PromptRefineResponse,
   ProgressEvent,
@@ -39,7 +46,7 @@ export const api = {
   health: () => request<{ status: string }>("/health"),
 
   createJob: (body: CreateJobRequest) =>
-    request<{ job_id: string; status_url: string; events_url: string }>(
+    request<CreateJobResponse>(
       "/jobs",
       { method: "POST", body: JSON.stringify(body) },
     ),
@@ -87,13 +94,13 @@ export const api = {
   getJob: (id: string, sort: SortMode = "score") =>
     request<JobDetail>(`/jobs/${id}?sort=${sort}`),
 
-  patchClip: (id: number, body: Partial<Clip>) =>
+  patchClip: (id: number, body: ClipPatchRequest) =>
     request<Clip>(`/clips/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
     }),
 
-  reactToClip: (id: number, liked: boolean | null) =>
+  reactToClip: (id: number, liked: ClipReactionRequest["liked"]) =>
     request<Clip>(`/clips/${id}/reaction`, {
       method: "POST",
       body: JSON.stringify({ liked }),
@@ -113,13 +120,13 @@ export const api = {
   listTemplates: () =>
     request<{ templates: BrandTemplate[] }>("/brand-templates"),
 
-  createTemplate: (body: Partial<BrandTemplate> & { name: string }) =>
+  createTemplate: (body: BrandTemplateRequest) =>
     request<BrandTemplate>("/brand-templates", {
       method: "POST",
       body: JSON.stringify(body),
     }),
 
-  patchTemplate: (id: number, body: Partial<BrandTemplate>) =>
+  patchTemplate: (id: number, body: BrandTemplatePatch) =>
     request<BrandTemplate>(`/brand-templates/${id}`, {
       method: "PATCH",
       body: JSON.stringify(body),
@@ -134,16 +141,7 @@ export const api = {
 
   listBroll: () => request<{ assets: BrollAsset[] }>("/broll"),
 
-  registerBroll: (body: {
-    name: string;
-    source_type?: "upload" | "url" | "pexels";
-    source_path?: string;
-    source_url?: string;
-    duration?: number;
-    width?: number;
-    height?: number;
-    keywords?: string;
-  }) =>
+  registerBroll: (body: BrollAssetRegister) =>
     request<BrollAsset>("/broll", {
       method: "POST",
       body: JSON.stringify(body),
@@ -164,8 +162,8 @@ export const api = {
     ),
 
   searchPexels: (query: string, opts?: {
-    per_page?: number;
-    orientation?: "portrait" | "landscape" | "square";
+    per_page?: PexelsSearchRequest["per_page"];
+    orientation?: PexelsSearchRequest["orientation"];
   }) =>
     request<{ query: string; results: PexelsResult[] }>("/broll/search/pexels", {
       method: "POST",

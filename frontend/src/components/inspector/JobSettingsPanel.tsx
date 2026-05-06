@@ -24,9 +24,9 @@ export function JobSettingsPanel() {
     { label: "Duration", value: `${settings.min_dur}-${settings.max_dur}s` },
     { label: "Reframe", value: settings.reframe },
     { label: "Tracker", value: settings.tracker ?? "auto" },
-    { label: "Transcriber", value: (settings as any).transcriber ?? "groq" },
-    { label: "LLM", value: ((settings as any).llm_provider ?? "gemini") +
-        ((settings as any).llm_model ? `, ${(settings as any).llm_model}` : "") },
+    { label: "Transcriber", value: settings.transcriber ?? "groq" },
+    { label: "LLM", value: (settings.llm_provider ?? "gemini") +
+        (settings.llm_model ? `, ${settings.llm_model}` : "") },
     { label: "Karaoke", value: settings.karaoke ? "on" : "off" },
     { label: "Hook", value: settings.hook_overlay ? "on" : "off" },
   ];
@@ -56,13 +56,13 @@ export function JobSettingsPanel() {
         ))}
       </dl>
 
-      {(settings as any).user_prompt && (
+      {settings.user_prompt && (
         <div className="rounded-md border border-vc-border bg-vc-soft p-3">
           <p className="font-mono text-[0.6rem] uppercase text-vc-faint">
             Prompt
           </p>
           <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-vc-muted">
-            {(settings as any).user_prompt}
+            {settings.user_prompt}
           </p>
         </div>
       )}
