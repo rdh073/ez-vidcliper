@@ -1,10 +1,14 @@
 export type ReframeMode = "face" | "blur" | "center" | "none";
+export type AspectRatio = "9:16" | "1:1" | "16:9";
 export type Tracker = "auto" | "mediapipe" | "haar" | "scrfd";
 export type SortMode = "chrono" | "score";
 export type Transcriber =
   | "groq" | "faster_whisper" | "openai_whisper"
   | "openai_gpt4o" | "openai_gpt4o_mini";
-export type LlmProvider = "gemini" | "openai" | "openrouter" | "ollama";
+export type LlmProvider =
+  | "claude_oauth" | "gemini" | "openai" | "openrouter" | "ollama";
+export type LogoPosition =
+  | "top-left" | "top-right" | "bottom-left" | "bottom-right";
 
 export interface BrandTemplate {
   id: number;
@@ -19,6 +23,15 @@ export interface BrandTemplate {
   caption_margin_v_pct: number;
   hook_font_size_pct: number;
   hook_box_alpha: number;
+  // Phase 4 — logo / CTA / intro / outro
+  logo_path: string;
+  logo_position: LogoPosition;
+  logo_scale_pct: number;
+  logo_opacity: number;
+  cta_text: string;
+  cta_duration_s: number;
+  intro_path: string;
+  outro_path: string;
   created_at: string;
   updated_at: string;
 }
@@ -29,10 +42,12 @@ export interface CreateJobRequest {
   min_dur: number;
   max_dur: number;
   reframe: ReframeMode;
+  aspect_ratio: AspectRatio;
   tracker: Tracker;
   karaoke: boolean;
   hook_overlay: boolean;
   user_prompt?: string | null;
+  template_id?: number | null;
 }
 
 export interface JobSettings {
@@ -40,10 +55,12 @@ export interface JobSettings {
   min_dur: number;
   max_dur: number;
   reframe: ReframeMode;
+  aspect_ratio?: AspectRatio;
   tracker?: Tracker;
   karaoke: boolean;
   hook_overlay: boolean;
   user_prompt?: string | null;
+  template_id?: number | null;
 }
 
 export interface Job {

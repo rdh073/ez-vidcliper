@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { CreateJobRequest, ReframeMode, Tracker } from "../types";
+import type { AspectRatio, CreateJobRequest, ReframeMode, Tracker } from "../types";
 
 interface JobFormProps {
   onSubmit: (req: CreateJobRequest) => void;
@@ -7,16 +7,23 @@ interface JobFormProps {
 }
 
 const REFRAME_LABELS: Record<ReframeMode, string> = {
-  face: "Face-tracked 9:16",
-  blur: "Blur background 9:16",
-  center: "Center crop 9:16",
-  none: "Landscape 16:9",
+  face: "Face-tracked",
+  blur: "Blur background",
+  center: "Center crop",
+  none: "Source (no reframe)",
+};
+
+const ASPECT_LABELS: Record<AspectRatio, string> = {
+  "9:16": "9:16 vertical (TikTok / Reels / Shorts)",
+  "1:1": "1:1 square (Feed)",
+  "16:9": "16:9 horizontal (YouTube)",
 };
 
 const TRACKER_LABELS: Record<Tracker, string> = {
   auto: "Auto (MediaPipe → Haar)",
   mediapipe: "MediaPipe BlazeFace",
   haar: "OpenCV Haar (fallback)",
+  scrfd: "InsightFace SCRFD",
 };
 
 export function JobForm({ onSubmit, disabled }: JobFormProps) {
@@ -25,6 +32,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [minDur, setMinDur] = useState(30);
   const [maxDur, setMaxDur] = useState(90);
   const [reframe, setReframe] = useState<ReframeMode>("face");
+  const [aspectRatio, setAspectRatio] = useState<AspectRatio>("9:16");
   const [tracker, setTracker] = useState<Tracker>("auto");
   const [karaoke, setKaraoke] = useState(true);
   const [hookOverlay, setHookOverlay] = useState(true);
@@ -41,6 +49,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
       min_dur: minDur,
       max_dur: maxDur,
       reframe,
+      aspect_ratio: aspectRatio,
       tracker,
       karaoke,
       hook_overlay: hookOverlay,
@@ -71,12 +80,19 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         <NumberInput label="Max dur (s)" value={maxDur} min={5} max={600} onChange={setMaxDur} />
       </div>
 
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <SelectInput<ReframeMode>
           label="Reframe"
           value={reframe}
           options={REFRAME_LABELS}
           onChange={setReframe}
+        />
+        <SelectInput<AspectRatio>
+          label="Aspect ratio"
+          value={aspectRatio}
+          options={ASPECT_LABELS}
+          onChange={setAspectRatio}
+          disabled={reframe === "none"}
         />
         <SelectInput<Tracker>
           label="Tracker"

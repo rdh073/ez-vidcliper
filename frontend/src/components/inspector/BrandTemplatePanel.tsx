@@ -139,6 +139,15 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
   const [outline, setOutline] = useState(ass2css(template?.caption_outline_color ?? "&H00000000"));
   const [fontPct, setFontPct] = useState((template?.caption_font_size_pct ?? 0.05).toFixed(3));
   const [outlineW, setOutlineW] = useState(String(template?.caption_outline_width ?? 6));
+  // Phase 4 fields
+  const [logoPath, setLogoPath] = useState(template?.logo_path ?? "");
+  const [logoPos, setLogoPos] = useState(template?.logo_position ?? "top-right");
+  const [logoScale, setLogoScale] = useState(String(template?.logo_scale_pct ?? 0.08));
+  const [logoOpacity, setLogoOpacity] = useState(String(template?.logo_opacity ?? 0.85));
+  const [ctaText, setCtaText] = useState(template?.cta_text ?? "");
+  const [ctaDur, setCtaDur] = useState(String(template?.cta_duration_s ?? 3));
+  const [introPath, setIntroPath] = useState(template?.intro_path ?? "");
+  const [outroPath, setOutroPath] = useState(template?.outro_path ?? "");
   const [busy, setBusy] = useState(false);
 
   async function save() {
@@ -155,6 +164,15 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
         caption_outline_color: css2ass(outline),
         caption_font_size_pct: parseFloat(fontPct),
         caption_outline_width: parseInt(outlineW, 10),
+        // Phase 4 — empty strings tell the renderer to skip the overlay
+        logo_path: logoPath.trim(),
+        logo_position: logoPos,
+        logo_scale_pct: parseFloat(logoScale) || 0.08,
+        logo_opacity: parseFloat(logoOpacity) || 0.85,
+        cta_text: ctaText.trim(),
+        cta_duration_s: parseFloat(ctaDur) || 3,
+        intro_path: introPath.trim(),
+        outro_path: outroPath.trim(),
       };
       if (template) {
         await api.patchTemplate(template.id, payload);
@@ -240,6 +258,93 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           PREVIEW
         </p>
       </div>
+
+      {/* Phase 4 — Branding overlays */}
+      <details className="rounded-xl border border-vc-border bg-vc-bg p-3 text-xs">
+        <summary className="cursor-pointer select-none font-mono text-[0.65rem] uppercase tracking-[0.18em] text-vc-faint">
+          Logo + CTA + intro/outro
+        </summary>
+        <div className="mt-3 space-y-3">
+          <Field label="Logo path (PNG with transparency works best)">
+            <input
+              value={logoPath}
+              onChange={(e) => setLogoPath(e.target.value)}
+              placeholder="/abs/path/to/logo.png  (leave blank to disable)"
+              className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            />
+          </Field>
+
+          <div className="grid grid-cols-3 gap-2">
+            <Field label="Position">
+              <select
+                value={logoPos}
+                onChange={(e) =>
+                  setLogoPos(e.target.value as BrandTemplate["logo_position"])
+                }
+                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-2 py-2 text-xs outline-none focus:border-vc-accent"
+              >
+                <option value="top-left">Top-left</option>
+                <option value="top-right">Top-right</option>
+                <option value="bottom-left">Bottom-left</option>
+                <option value="bottom-right">Bottom-right</option>
+              </select>
+            </Field>
+            <Field label="Scale %">
+              <input
+                type="number" step="0.01" min="0.01" max="0.49"
+                value={logoScale}
+                onChange={(e) => setLogoScale(e.target.value)}
+                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+              />
+            </Field>
+            <Field label="Opacity">
+              <input
+                type="number" step="0.05" min="0" max="1"
+                value={logoOpacity}
+                onChange={(e) => setLogoOpacity(e.target.value)}
+                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+              />
+            </Field>
+          </div>
+
+          <div className="grid grid-cols-[1fr_auto] gap-2">
+            <Field label="CTA text (last N seconds)">
+              <input
+                value={ctaText}
+                onChange={(e) => setCtaText(e.target.value)}
+                placeholder="e.g. FOLLOW @CLIPER"
+                maxLength={120}
+                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              />
+            </Field>
+            <Field label="Duration (s)">
+              <input
+                type="number" step="0.5" min="0" max="15"
+                value={ctaDur}
+                onChange={(e) => setCtaDur(e.target.value)}
+                className="block w-20 rounded-lg border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+              />
+            </Field>
+          </div>
+
+          <Field label="Intro file (mp4, optional)">
+            <input
+              value={introPath}
+              onChange={(e) => setIntroPath(e.target.value)}
+              placeholder="/abs/path/to/intro.mp4"
+              className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            />
+          </Field>
+          <Field label="Outro file (mp4, optional)">
+            <input
+              value={outroPath}
+              onChange={(e) => setOutroPath(e.target.value)}
+              placeholder="/abs/path/to/outro.mp4"
+              className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            />
+          </Field>
+        </div>
+      </details>
 
       <div className="flex gap-2 pt-1">
         <button
