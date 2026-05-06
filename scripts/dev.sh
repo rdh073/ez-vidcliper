@@ -118,7 +118,7 @@ log "Starting backend on http://localhost:$BACKEND_PORT"
 backend_pid=$!
 
 log "Starting frontend on http://localhost:$FRONTEND_PORT"
-(cd frontend && npm run dev -- --port "$FRONTEND_PORT") \
+(cd frontend && CLIPER_BACKEND_PORT="$BACKEND_PORT" npm run dev -- --port "$FRONTEND_PORT") \
     2>&1 | sed -u "s/^/${C_GREEN}[frontend]${C_RESET} /" &
 frontend_pid=$!
 
