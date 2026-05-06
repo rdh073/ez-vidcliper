@@ -3,12 +3,8 @@ import os
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
-from pipeline.transcriber import (
-    _fmt_time,
-    _norm,
-    segments_to_text,
-    transcribe,
-)
+from pipeline.transcriber import _fmt_time, segments_to_text, transcribe
+from pipeline.transcribers.groq import _norm
 
 
 # ── _fmt_time ──────────────────────────────────────────────────────────────────
@@ -81,7 +77,7 @@ def test_transcribe_returns_segments_and_words(tmp_path, monkeypatch):
     fake_client = MagicMock()
     fake_client.audio.transcriptions.create.return_value = _fake_response_with_words()
 
-    with patch("pipeline.transcriber.Groq", return_value=fake_client):
+    with patch("pipeline.transcribers.groq.Groq", return_value=fake_client):
         out = transcribe(str(audio))
 
     assert "segments" in out and "words" in out
@@ -104,7 +100,7 @@ def test_transcribe_passes_word_granularity(tmp_path, monkeypatch):
         segments=[], words=[]
     )
 
-    with patch("pipeline.transcriber.Groq", return_value=fake_client):
+    with patch("pipeline.transcribers.groq.Groq", return_value=fake_client):
         transcribe(str(audio))
 
     call = fake_client.audio.transcriptions.create.call_args
@@ -123,7 +119,7 @@ def test_transcribe_handles_missing_words_attr(tmp_path, monkeypatch):
         segments=[{"start": 0.0, "end": 1.0, "text": "hi"}],
     )
 
-    with patch("pipeline.transcriber.Groq", return_value=fake_client):
+    with patch("pipeline.transcribers.groq.Groq", return_value=fake_client):
         out = transcribe(str(audio))
 
     assert out["words"] == []

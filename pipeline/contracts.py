@@ -15,6 +15,46 @@ ProgressCallback = Callable[[str, int, str], None]
 
 
 @runtime_checkable
+class Transcriber(Protocol):
+    """Anything that turns an audio file into segments + word-level timestamps.
+
+    Returned shape::
+
+        {
+            "segments": [{"start": float, "end": float, "text": str}, ...],
+            "words":    [{"start": float, "end": float, "word": str}, ...],
+        }
+
+    Word timestamps are required for karaoke captions; a transcriber that can't
+    provide them should return ``"words": []`` and accept that karaoke will be
+    silently disabled.
+    """
+
+    def __call__(self, audio_path: str) -> dict[str, list[dict]]:
+        ...
+
+
+@runtime_checkable
+class HighlightDetector(Protocol):
+    """Anything that picks N highlights from a transcript.
+
+    Must return a list of highlight dicts sorted by ``overall_score`` desc, with
+    at minimum ``start, end, title, hook, reason, overall_score, virality_score``.
+    See ``pipeline/highlight_detector.py`` for the full output schema.
+    """
+
+    def __call__(
+        self,
+        segments: list[dict],
+        num_clips: int = 5,
+        min_dur: int = 30,
+        max_dur: int = 60,
+        user_prompt: str | None = None,
+    ) -> list[dict[str, Any]]:
+        ...
+
+
+@runtime_checkable
 class PipelineRunner(Protocol):
     """Anything callable like ``main.run_pipeline_with_context``.
 

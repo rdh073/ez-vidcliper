@@ -64,6 +64,7 @@ def run_job(store: JobStore, job_id: str, settings: dict[str, Any]) -> None:
             output_dir=str(settings["output_dir"]),
             temp_dir=str(settings["temp_dir"]),
             user_prompt=settings.get("user_prompt"),
+            transcriber=settings.get("transcriber"),
             on_progress=progress_sink,
         )
     except Exception as exc:

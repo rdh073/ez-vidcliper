@@ -1,50 +1,21 @@
-import os
-from groq import Groq
-from dotenv import load_dotenv
+"""Back-compat shim — `from pipeline.transcriber import transcribe` still works.
 
-load_dotenv()
+Real implementations live in :mod:`pipeline.transcribers.*` and are selected
+by the ``CLIPER_TRANSCRIBER`` env var (default ``groq``) or the ``transcriber``
+argument on ``run_pipeline_with_context``.
+"""
+from __future__ import annotations
 
-
-def transcribe(audio_path: str) -> dict:
-    """
-    Transcribe audio pake Groq Whisper dengan word-level timestamps.
-    Return dict:
-      {
-        "segments": [{"start", "end", "text"}, ...],
-        "words":    [{"start", "end", "word"}, ...]
-      }
-    """
-    client = Groq(api_key=os.environ["GROQ_API_KEY"])
-
-    with open(audio_path, "rb") as f:
-        response = client.audio.transcriptions.create(
-            file=(os.path.basename(audio_path), f),
-            model="whisper-large-v3-turbo",
-            response_format="verbose_json",
-            timestamp_granularities=["segment", "word"],
-        )
-
-    segments = [_norm(seg, text_key="text") for seg in (getattr(response, "segments", None) or [])]
-    words_raw = getattr(response, "words", None) or []
-    words = [_norm(w, text_key="word") for w in words_raw]
-
-    return {"segments": segments, "words": words}
+from pipeline.transcribers import get_transcriber, supports_word_timestamps
 
 
-def _norm(item, text_key: str) -> dict:
-    """Groq SDK kadang return dict, kadang object — normalisasi."""
-    if isinstance(item, dict):
-        return {
-            "start": float(item["start"]),
-            "end": float(item["end"]),
-            text_key: str(item[text_key]).strip(),
-        }
-    return {
-        "start": float(item.start),
-        "end": float(item.end),
-        text_key: str(getattr(item, text_key)).strip(),
-    }
+def transcribe(audio_path: str, provider: str | None = None) -> dict[str, list[dict]]:
+    """Run the configured transcriber. Returns ``{"segments", "words"}``."""
+    fn = get_transcriber(provider)
+    return fn(audio_path)
 
+
+# ── Legacy helpers (kept for tests + Streamlit + main.py CLI) ──────────────────
 
 def segments_to_text(segments: list[dict]) -> str:
     """Gabungin semua segment jadi plain text dengan timestamp."""
@@ -60,3 +31,7 @@ def _fmt_time(seconds: float) -> str:
     m, s = divmod(int(seconds), 60)
     h, m = divmod(m, 60)
     return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+# Re-export for older test imports
+__all__ = ["transcribe", "segments_to_text", "supports_word_timestamps"]

@@ -31,6 +31,7 @@ def run_pipeline(
     output_dir: str = "output",
     temp_dir: str = "temp",
     user_prompt: Optional[str] = None,
+    transcriber: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
 ) -> list[dict]:
     """OpusClip-style pipeline. Returns just the clip metadata list."""
@@ -41,6 +42,7 @@ def run_pipeline(
         tracker=tracker, template=template,
         output_dir=output_dir, temp_dir=temp_dir,
         user_prompt=user_prompt,
+        transcriber=transcriber,
         on_progress=on_progress,
     )["clips"]
 
@@ -58,6 +60,7 @@ def run_pipeline_with_context(
     output_dir: str = "output",
     temp_dir: str = "temp",
     user_prompt: Optional[str] = None,
+    transcriber: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
 ) -> dict:
     """Same as run_pipeline but also returns video_path, transcript, scenes, in_w, in_h.
@@ -91,9 +94,15 @@ def run_pipeline_with_context(
     audio_path = extract_audio(video_path, temp_dir)
 
     # 3. Transcribe (segment + word level)
-    emit("transcribe", 20, "Transcribing with Groq Whisper")
-    tx = transcribe(audio_path)
+    from pipeline.transcribers import supports_word_timestamps as _supports_words
+    import os as _os
+    tx_name = transcriber or _os.environ.get("CLIPER_TRANSCRIBER", "groq")
+    emit("transcribe", 20, f"Transcribing with {tx_name}")
+    tx = transcribe(audio_path, provider=tx_name)
     segments, words = tx["segments"], tx["words"]
+    if karaoke and not _supports_words(tx_name):
+        emit("transcribe", 38, f"{tx_name} has no word timestamps — disabling karaoke")
+        karaoke = False
     emit("transcribe", 40, f"{len(segments)} segments, {len(words)} words")
 
     # 4. Detect highlights with virality score + hook
@@ -179,8 +188,14 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--tracker", default="auto",
-        choices=["auto", "mediapipe", "haar"],
-        help="Face tracker backend (default: auto = mediapipe if installed, else haar).",
+        choices=["auto", "mediapipe", "haar", "scrfd"],
+        help="Face tracker backend (default: auto). 'scrfd' = InsightFace, Apache-2.0.",
+    )
+    parser.add_argument(
+        "--transcriber", default=None,
+        choices=[None, "groq", "faster_whisper", "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini"],
+        help="Transcription provider. Default = $CLIPER_TRANSCRIBER or 'groq'. "
+             "'faster_whisper' is FREE local but needs `pip install faster-whisper`.",
     )
     parser.add_argument(
         "--prompt", default=None,
@@ -202,5 +217,6 @@ if __name__ == "__main__":
         hook_overlay=not args.no_hook,
         tracker=args.tracker,
         user_prompt=args.prompt,
+        transcriber=args.transcriber,
         output_dir=args.output,
     )
