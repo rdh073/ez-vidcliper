@@ -30,6 +30,13 @@ const TRACKER_LABELS: Record<Tracker, string> = {
   scrfd: "InsightFace SCRFD",
 };
 
+const BEAT_MAP = [
+  { label: "Hook", range: "0-3s", tone: "bg-vc-accent" },
+  { label: "Proof", range: "3-25s", tone: "bg-vc-progress" },
+  { label: "Steps", range: "25-50s", tone: "bg-vc-score" },
+  { label: "CTA", range: "50-60s", tone: "bg-vc-success" },
+];
+
 export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [source, setSource] = useState("");
   const [numClips, setNumClips] = useState(5);
@@ -240,6 +247,27 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               <SummaryRow label="Captions" value={karaoke ? "enabled" : "off"} />
               <SummaryRow label="Hook" value={hookOverlay ? "enabled" : "off"} />
             </dl>
+
+            <div className="mt-4">
+              <p className="mb-2 font-mono text-[0.6rem] uppercase text-vc-faint">
+                Beat map
+              </p>
+              <div className="overflow-hidden rounded-md border border-vc-border bg-vc-bg/55">
+                <div className="grid grid-cols-[0.8fr_2.2fr_2.5fr_1fr]">
+                  {BEAT_MAP.map((beat) => (
+                    <div key={beat.label} className={`${beat.tone} h-1.5`} />
+                  ))}
+                </div>
+                <div className="divide-y divide-vc-divider">
+                  {BEAT_MAP.map((beat) => (
+                    <div key={beat.label} className="flex items-center justify-between gap-2 px-2.5 py-2">
+                      <span className="text-xs text-vc-text">{beat.label}</span>
+                      <span className="font-mono text-[0.62rem] text-vc-faint">{beat.range}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
           </div>
 
           <button

@@ -8,6 +8,9 @@ export interface SlashCommand {
 }
 
 const DEFAULT_COMMANDS: SlashCommand[] = [
+  { command: "/beatmap", description: "Review hook, proof, steps, and CTA structure", prompt: "Review the active job against a Hook -> Proof -> Steps -> CTA beat map. Point out weak sections and suggest edits.", allowTools: true },
+  { command: "/broll", description: "Suggest transcript-aware B-roll moments", prompt: "Find transcript-aware B-roll opportunities for the active clips and explain what visuals would fit each moment.", allowTools: true },
+  { command: "/captions", description: "Audit caption timing and emphasis", prompt: "Audit caption timing, highlighted words, and readability for the selected or highest-scoring clip.", allowTools: true },
   { command: "/extend", description: "Extend the selected clip's end time", prompt: "Extend the selected clip by 3 seconds.", allowTools: true },
   { command: "/shorten", description: "Shorten the selected clip", prompt: "Shorten the selected clip by 3 seconds.", allowTools: true },
   { command: "/rerender", description: "Re-render the selected clip", prompt: "Re-render the selected clip with the same settings.", allowTools: true },

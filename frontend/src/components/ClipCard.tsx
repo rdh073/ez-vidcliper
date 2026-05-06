@@ -34,6 +34,11 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
     ["Value", meta.value_score],
     ["Trend", meta.trend_score],
   ] as const;
+  const reviewChecks = [
+    { label: "Setup", ready: score >= 55 || (typeof meta.value_score === "number" && meta.value_score >= 60) },
+    { label: "Flow", ready: typeof meta.flow_score === "number" ? meta.flow_score >= 60 : clip.duration >= 18 },
+    { label: "Payoff", ready: score >= 70 || (typeof meta.hook_score === "number" && meta.hook_score >= 70) },
+  ];
 
   async function react(liked: boolean | null) {
     setBusy(true);
@@ -110,6 +115,26 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
           ))}
         </div>
       )}
+
+      <div className="mt-3 rounded-md border border-vc-border bg-vc-soft/75 p-2">
+        <p className="mb-2 font-mono text-[0.6rem] uppercase text-vc-faint">
+          Narrative check
+        </p>
+        <div className="grid grid-cols-3 gap-1.5">
+          {reviewChecks.map((check) => (
+            <span
+              key={check.label}
+              className={`rounded border px-2 py-1 text-center text-[0.62rem] ${
+                check.ready
+                  ? "border-vc-success/40 bg-vc-success/10 text-vc-success"
+                  : "border-vc-border bg-vc-bg/50 text-vc-faint"
+              }`}
+            >
+              {check.label}
+            </span>
+          ))}
+        </div>
+      </div>
 
       {meta.caption && (
         <p className="mt-3 border-l-2 border-vc-border pl-3 text-xs text-vc-muted">

@@ -29,10 +29,11 @@ export function AgentPanel({ jobId, provider, model }: Props) {
   const suggestions: Suggestion[] = useMemo(() => {
     if (jobId) {
       return [
+        { label: "/beat map", prompt: "Review this job against a Hook -> Proof -> Steps -> CTA beat map and suggest fixes.", allowTools: true },
+        { label: "/b-roll pass", prompt: "Find transcript-aware B-roll opportunities for the active clips.", allowTools: true },
         { label: "/explain low score", prompt: "Why did the lowest-scoring clip score that way?", allowTools: true },
         { label: "/extend +3s", prompt: "Extend the selected clip by 3 seconds and re-render it.", allowTools: true },
-        { label: "/hashtags",  prompt: "Suggest 8 viral hashtags for the highest-scoring clip.", allowTools: true },
-        { label: "/title",     prompt: "Suggest 3 alternative titles for the highest-scoring clip.", allowTools: true },
+        { label: "/captions",  prompt: "Audit captions and highlighted words for the selected or highest-scoring clip.", allowTools: true },
       ];
     }
     return [
@@ -72,6 +73,12 @@ export function AgentPanel({ jobId, provider, model }: Props) {
             <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
               tools visible in timeline
             </span>
+          </div>
+          <div className="mt-2 grid grid-cols-4 overflow-hidden rounded-md border border-vc-border bg-vc-bg/50 text-center font-mono text-[0.58rem] uppercase">
+            <span className="border-r border-vc-divider px-2 py-1 text-vc-accent">Brief</span>
+            <span className="border-r border-vc-divider px-2 py-1 text-vc-progress">Plan</span>
+            <span className="border-r border-vc-divider px-2 py-1 text-vc-score">Edit</span>
+            <span className="px-2 py-1 text-vc-success">Review</span>
           </div>
         </div>
 
