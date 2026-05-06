@@ -1,0 +1,318 @@
+"""Claude Code OAuth integration — credentials adapter, highlight provider, runtime headers.
+
+Pinned behaviors verified here (these are the load-bearing details of Anthropic's
+OAuth gate; misses cause silent 401s in production):
+
+  - Refresh-token flow POSTs to platform.claude.com/v1/oauth/token with the
+    Claude Code client_id and persists fresh tokens atomically.
+  - ``auth_headers()`` carries BOTH required betas comma-joined
+    (``claude-code-20250219,oauth-2025-04-20``) and the billing header
+    in ``cc_version=...; cc_entrypoint=...;`` shape.
+  - System prompts pass through ``system_with_prefix()`` so the first line
+    is ``AGENT_SDK_SYSTEM_PREFIX`` verbatim.
+  - The highlight provider posts to ``api.anthropic.com/v1/messages`` with
+    those headers and that system prefix.
+  - Auto-selection picks ``claude_oauth`` when credentials exist.
+"""
+from __future__ import annotations
+
+import io
+import json
+import time
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from pipeline import _claude_oauth_auth as oauth
+
+
+# ── Fixtures ───────────────────────────────────────────────────────────────────
+
+@pytest.fixture
+def fake_creds_file(tmp_path, monkeypatch):
+    """Point CLIPER_CLAUDE_CREDS at a writable JSON file with a non-expired token."""
+    path = tmp_path / "credentials.json"
+    payload = {
+        "claudeAiOauth": {
+            "accessToken": "live-access",
+            "refreshToken": "live-refresh",
+            "expiresAt": int((time.time() + 3600) * 1000),
+            "scopes": list(oauth._DEFAULT_SCOPES),
+            "subscriptionType": "max",
+        },
+        "organizationUuid": "org-1",
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(path))
+    return path
+
+
+@pytest.fixture
+def expired_creds_file(tmp_path, monkeypatch):
+    """Same shape but with an already-expired access token."""
+    path = tmp_path / "credentials.json"
+    payload = {
+        "claudeAiOauth": {
+            "accessToken": "stale-access",
+            "refreshToken": "stale-refresh",
+            "expiresAt": int((time.time() - 60) * 1000),  # expired 1 min ago
+            "scopes": list(oauth._DEFAULT_SCOPES),
+            "subscriptionType": "max",
+        },
+        "organizationUuid": "org-1",
+    }
+    path.write_text(json.dumps(payload), encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(path))
+    return path
+
+
+def _fake_urlopen_returning(payload: dict, captured: dict | None = None):
+    """Build a urllib.request.urlopen replacement that returns ``payload`` as JSON."""
+    body = json.dumps(payload).encode("utf-8")
+
+    class _Resp:
+        status = 200
+        def read(self): return body
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def _open(req, timeout=None):
+        if captured is not None:
+            captured["url"] = req.full_url
+            captured["headers"] = dict(req.header_items())
+            captured["body"] = req.data
+        return _Resp()
+
+    return _open
+
+
+# ── credentials_path / is_available ───────────────────────────────────────────
+
+def test_credentials_path_honors_env_override(tmp_path, monkeypatch):
+    target = tmp_path / "creds.json"
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(target))
+    assert oauth.credentials_path() == target
+
+
+def test_is_available_true_when_file_exists(fake_creds_file):
+    assert oauth.is_available() is True
+
+
+def test_is_available_false_when_file_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    assert oauth.is_available() is False
+
+
+# ── system_with_prefix ────────────────────────────────────────────────────────
+
+def test_system_with_prefix_starts_with_agent_sdk_marker():
+    out = oauth.system_with_prefix("Be concise.")
+    assert out.startswith(oauth.AGENT_SDK_SYSTEM_PREFIX)
+    assert "Be concise." in out
+
+
+def test_system_with_prefix_skips_blank_extras():
+    out = oauth.system_with_prefix("", "   ", "real line")
+    assert out.count("\n\n") == 1  # only one blank-separator before "real line"
+    assert out.endswith("real line")
+
+
+# ── billing_header ────────────────────────────────────────────────────────────
+
+def test_billing_header_default_shape():
+    h = oauth.billing_header()
+    assert h.startswith("cc_version=")
+    assert "cc_entrypoint=vidcliper;" in h
+    assert h.endswith(";")
+
+
+def test_billing_header_honors_app_id_override(monkeypatch):
+    monkeypatch.setenv("CLIPER_BILLING_APP_ID", "vidcliper-test-1.2.3")
+    h = oauth.billing_header(entrypoint="agent_panel")
+    assert "cc_version=vidcliper-test-1.2.3" in h
+    assert "cc_entrypoint=agent_panel;" in h
+
+
+# ── auth_headers — load-bearing OAuth gate shape ──────────────────────────────
+
+def test_auth_headers_bundle_oauth_gate_requirements(fake_creds_file):
+    h = oauth.auth_headers(entrypoint="agent_panel")
+    assert h["Authorization"] == "Bearer live-access"
+    # Both betas comma-joined — the gate rejects requests missing either one.
+    assert h["anthropic-beta"] == "claude-code-20250219,oauth-2025-04-20"
+    assert h["anthropic-version"] == "2023-06-01"
+    assert h["content-type"] == "application/json"
+    assert "cc_entrypoint=agent_panel;" in h["x-anthropic-billing-header"]
+
+
+# ── Refresh flow ──────────────────────────────────────────────────────────────
+
+def test_get_valid_access_token_returns_live_when_not_expired(fake_creds_file):
+    # No urlopen patch — must NOT hit the network for a still-valid token.
+    with patch("urllib.request.urlopen", side_effect=AssertionError("must not refresh")):
+        assert oauth.get_valid_access_token() == "live-access"
+
+
+def test_get_valid_access_token_refreshes_when_expired(expired_creds_file):
+    captured: dict = {}
+    fresh = {
+        "access_token": "new-access-xyz",
+        "refresh_token": "new-refresh-abc",
+        "expires_in": 3600,
+        "scope": " ".join(oauth._DEFAULT_SCOPES),
+    }
+    with patch("urllib.request.urlopen", _fake_urlopen_returning(fresh, captured)):
+        token = oauth.get_valid_access_token()
+
+    assert token == "new-access-xyz"
+    assert captured["url"] == oauth.CLAUDE_OAUTH_TOKEN_URL
+    body = json.loads(captured["body"].decode("utf-8"))
+    assert body["grant_type"] == "refresh_token"
+    assert body["refresh_token"] == "stale-refresh"
+    assert body["client_id"] == oauth.CLAUDE_OAUTH_CLIENT_ID
+
+    # Persisted back to disk
+    on_disk = json.loads(expired_creds_file.read_text())
+    assert on_disk["claudeAiOauth"]["accessToken"] == "new-access-xyz"
+    assert on_disk["claudeAiOauth"]["refreshToken"] == "new-refresh-abc"
+
+
+def test_load_credentials_raises_when_missing(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "nope.json"))
+    with pytest.raises(FileNotFoundError):
+        oauth.load_credentials()
+
+
+def test_get_valid_access_token_raises_on_malformed_block(tmp_path, monkeypatch):
+    path = tmp_path / "broken.json"
+    path.write_text(json.dumps({"claudeAiOauth": "not-a-dict"}))
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(path))
+    with pytest.raises(RuntimeError, match="claudeAiOauth"):
+        oauth.get_valid_access_token()
+
+
+# ── Highlight provider — claude_oauth ─────────────────────────────────────────
+
+_VALID_JSON = json.dumps([
+    {"start": 10.0, "end": 70.0, "title": "X", "hook": "h",
+     "reason": "r", "overall_score": 80}
+])
+
+
+def _segments():
+    return [
+        {"start": 0.0, "end": 50.0, "text": "intro"},
+        {"start": 50.0, "end": 150.0, "text": "middle"},
+        {"start": 150.0, "end": 200.0, "text": "outro"},
+    ]
+
+
+def test_claude_oauth_provider_sends_required_headers_and_prefix(fake_creds_file, monkeypatch):
+    """The highlight provider must hit api.anthropic.com with both betas, the
+    billing header, and a system prompt that begins with AGENT_SDK_SYSTEM_PREFIX."""
+    monkeypatch.setenv("CLIPER_LLM_PROVIDER", "claude_oauth")
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+
+    captured: dict = {}
+    api_payload = {"content": [{"type": "text", "text": _VALID_JSON}]}
+
+    from pipeline.highlight_detector import detect_highlights
+
+    with patch("urllib.request.urlopen", _fake_urlopen_returning(api_payload, captured)):
+        out = detect_highlights(
+            _segments(), num_clips=1, min_dur=30, max_dur=60,
+            provider="claude_oauth",
+        )
+
+    assert len(out) == 1
+    assert out[0]["overall_score"] == 80
+
+    # URL points at the Messages API
+    assert captured["url"].endswith("/v1/messages")
+    assert "api.anthropic.com" in captured["url"]
+
+    # Header keys are stored lowercased by urllib's add_header
+    headers = {k.lower(): v for k, v in captured["headers"].items()}
+    assert headers["authorization"] == "Bearer live-access"
+    assert headers["anthropic-beta"] == "claude-code-20250219,oauth-2025-04-20"
+    assert "cc_entrypoint=highlight_detector" in headers["x-anthropic-billing-header"]
+
+    # System prompt must start with the AGENT_SDK prefix
+    body = json.loads(captured["body"].decode("utf-8"))
+    assert body["system"].startswith(oauth.AGENT_SDK_SYSTEM_PREFIX)
+    # Default model is haiku-4-5 unless overridden
+    assert body["model"] == "claude-haiku-4-5"
+
+
+def test_claude_oauth_provider_honors_explicit_model(fake_creds_file, monkeypatch):
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    captured: dict = {}
+    api_payload = {"content": [{"type": "text", "text": _VALID_JSON}]}
+
+    from pipeline.highlight_detector import detect_highlights
+
+    with patch("urllib.request.urlopen", _fake_urlopen_returning(api_payload, captured)):
+        detect_highlights(
+            _segments(), num_clips=1, min_dur=30, max_dur=60,
+            provider="claude_oauth", model="claude-sonnet-4-6",
+        )
+
+    body = json.loads(captured["body"].decode("utf-8"))
+    assert body["model"] == "claude-sonnet-4-6"
+
+
+def test_claude_oauth_provider_raises_without_credentials(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    from pipeline.llm_providers.claude_oauth import call
+
+    with pytest.raises(RuntimeError, match="Claude Code credentials"):
+        call("hello")
+
+
+# ── Auto-selection: claude_oauth when creds exist ────────────────────────────
+
+def test_provider_auto_select_picks_claude_oauth_when_logged_in(fake_creds_file, monkeypatch):
+    """With credentials present and no explicit provider env, get_provider()
+    should prefer claude_oauth over gemini."""
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+
+    from pipeline import llm_providers
+
+    # We don't actually call the provider — just verify which factory it returns.
+    fn = llm_providers.get_provider()
+    # Lazy-loaded module path — claude_oauth.call lives in pipeline.llm_providers.claude_oauth
+    assert fn.__module__ == "pipeline.llm_providers.claude_oauth"
+
+
+def test_provider_auto_select_falls_back_to_gemini_without_creds(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+
+    from pipeline import llm_providers
+
+    fn = llm_providers.get_provider()
+    assert fn.__module__ == "pipeline.llm_providers.gemini"
+
+
+# ── Agent runtime selection ──────────────────────────────────────────────────
+
+def test_agent_runtime_auto_picks_claude_oauth_when_logged_in(fake_creds_file, monkeypatch):
+    monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
+    from backend.agent import runtime as runtime_mod
+
+    runtime_mod.reset_runtime()
+    rt = runtime_mod.get_runtime()
+    assert isinstance(rt, runtime_mod.ClaudeOAuthAgentRuntime)
+    runtime_mod.reset_runtime()
+
+
+def test_agent_runtime_auto_falls_back_to_stub_without_creds(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
+    from backend.agent import runtime as runtime_mod
+
+    runtime_mod.reset_runtime()
+    rt = runtime_mod.get_runtime()
+    assert isinstance(rt, runtime_mod.StubAgentRuntime)
+    runtime_mod.reset_runtime()

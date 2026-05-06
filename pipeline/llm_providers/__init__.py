@@ -2,18 +2,22 @@
 
 Built-in providers, ordered by user budget tier:
 
-- ``ollama``     — FREE local. Needs ``CLIPER_LLM_MODEL`` set to a pulled model
-  (e.g. ``llama3.1:8b``, ``qwen2.5:7b``). Requires Ollama running on the host.
-- ``gemini``     — Free dev tier + cheap paid (~$0.10/$0.40 per 1M tokens for
-  Flash-Lite). Default. Requires ``GEMINI_API_KEY``.
-- ``openai``     — gpt-4o-mini at $0.15/$0.60 per 1M. Requires ``OPENAI_API_KEY``.
-- ``openrouter`` — One key, 300+ models, automatic fallback. Requires
-  ``OPENROUTER_API_KEY``. Set ``CLIPER_LLM_MODEL`` to e.g.
-  ``anthropic/claude-haiku-4.5`` or ``meta-llama/llama-3.3-70b-instruct``.
+- ``claude_oauth`` — FREE for Claude Code subscribers (Pro/Max). Reads
+  ``~/.claude/.credentials.json`` from the existing ``claude`` CLI login;
+  calls Anthropic Messages API on the user's behalf. Default when those
+  credentials exist.
+- ``ollama``       — FREE local. Needs ``CLIPER_LLM_MODEL`` set to a pulled
+  model (e.g. ``llama3.1:8b``). Requires Ollama running on the host.
+- ``gemini``       — Free dev tier + cheap paid (~$0.10/$0.40 per 1M tokens
+  for Flash-Lite). Default fallback when no Claude credentials.
+- ``openai``       — gpt-4o-mini at $0.15/$0.60 per 1M.
+- ``openrouter``   — One key, 300+ models, automatic fallback.
 
 Selection precedence:
 
-    detect_highlights(provider=...) > CLIPER_LLM_PROVIDER env > default "gemini"
+    detect_highlights(provider=...) > CLIPER_LLM_PROVIDER env > auto
+
+"auto" picks claude_oauth if credentials exist, else gemini.
 
 Model override: ``CLIPER_LLM_MODEL`` env or ``model=`` arg.
 """
@@ -35,8 +39,18 @@ def available() -> list[str]:
 
 
 def get_provider(name: str | None = None) -> Callable:
-    """Return a callable ``(prompt: str, model: str | None) -> raw_text: str``."""
-    name = name or os.environ.get("CLIPER_LLM_PROVIDER", "gemini")
+    """Return a callable ``(prompt: str, model: str | None) -> raw_text: str``.
+
+    When ``name`` is None (and CLIPER_LLM_PROVIDER is unset), prefer Claude
+    Code OAuth credentials if they exist locally, otherwise fall back to
+    Gemini. Pass an explicit name to override.
+    """
+    if name is None:
+        name = os.environ.get("CLIPER_LLM_PROVIDER")
+    if not name:
+        # Auto-select: free Claude OAuth if logged in, else Gemini
+        from .._claude_oauth_auth import is_available as _claude_logged_in
+        name = "claude_oauth" if _claude_logged_in() else "gemini"
     if name not in _FACTORIES:
         raise ValueError(
             f"Unknown LLM provider {name!r}. Available: {', '.join(available())}"
@@ -66,7 +80,13 @@ def _ollama():
     return fn
 
 
+def _claude_oauth():
+    from .claude_oauth import call as fn
+    return fn
+
+
 register("gemini", _gemini)
 register("openai", _openai)
 register("openrouter", _openrouter)
 register("ollama", _ollama)
+register("claude_oauth", _claude_oauth)

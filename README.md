@@ -66,7 +66,7 @@ Useful flags:
 | `--reframe` | `face`, `blur`, `center`, or `none` |
 | `--tracker` | `auto`, `mediapipe`, `haar`, `scrfd` (face backend) |
 | `--transcriber` | `groq`, `faster_whisper`, `openai_whisper`, `openai_gpt4o`, `openai_gpt4o_mini` |
-| `--llm-provider` | `gemini`, `openai`, `openrouter`, `ollama` |
+| `--llm-provider` | `claude_oauth`, `gemini`, `openai`, `openrouter`, `ollama` |
 | `--llm-model` | Model override, e.g. `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `llama3.1:8b` |
 | `--prompt` | Natural-language guidance for highlight selection |
 | `--no-karaoke` | Disable burned word-pop captions |
@@ -89,12 +89,32 @@ Every pluggable slot has multiple backends. Default is the cheapest *managed* pa
 
 ### Highlight LLM (`--llm-provider` + `--llm-model` / `CLIPER_LLM_PROVIDER` + `CLIPER_LLM_MODEL`)
 
+Auto-selection: when `CLIPER_LLM_PROVIDER` is unset, picks `claude_oauth` if `~/.claude/.credentials.json` exists, otherwise `gemini`.
+
 | Provider | Default model | Cost | Setup |
 | --- | --- | --- | --- |
-| `gemini` (default) | `gemini-2.5-flash-lite` | Free tier + $0.10/$0.40 per 1M | `GEMINI_API_KEY` |
+| `claude_oauth` | `claude-haiku-4-5` | **Free for Pro/Max subscribers** | run `claude` CLI once to log in; uses your existing subscription |
+| `gemini` | `gemini-2.5-flash-lite` | Free tier + $0.10/$0.40 per 1M | `GEMINI_API_KEY` |
 | `ollama` | (you choose) | **Free local** | install Ollama, `ollama pull llama3.1:8b`, set `CLIPER_LLM_MODEL` |
 | `openai` | `gpt-4o-mini` | $0.15/$0.60 per 1M | `OPENAI_API_KEY` |
 | `openrouter` | `google/gemini-2.5-flash-lite` | provider rate + 5.5% | `OPENROUTER_API_KEY`; one key for 300+ models |
+
+### Dashboard agent runtime (`CLIPER_AGENT_RUNTIME`)
+
+The React dashboard ships with a sidebar agent (⌘K). Pick the runtime that backs it:
+
+| Runtime | Cost | Setup |
+| --- | --- | --- |
+| `stub` (default) | Free | none — emits a scripted demo stream so the UI works without an LLM |
+| `claude_oauth` | **Free for Pro/Max subscribers** | run `claude` CLI to log in — reuses `~/.claude/.credentials.json`; supports streaming + native tool calls |
+| `pydantic_ai` | depends on chosen model | `pip install pydantic-ai`; documented shell — wire your own `Agent` instance |
+| `auto` | — | picks `claude_oauth` when credentials exist, else `stub` |
+
+The OAuth runtime sends Anthropic's required gate headers automatically: the
+Claude Code + OAuth `anthropic-beta` betas, the `x-anthropic-billing-header` for
+attribution, and prepends the Agent SDK system-prompt prefix. Override the
+billing app id with `CLIPER_BILLING_APP_ID` and the credentials path with
+`CLIPER_CLAUDE_CREDS`.
 
 ### Face tracker (`--tracker`)
 
