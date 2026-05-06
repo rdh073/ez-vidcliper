@@ -14,7 +14,7 @@ This roadmap prioritizes turning the current working pipeline into an OpusClip-l
 | Bonus | Sidebar Agent Assistant | ✅ Frontend tree + backend routes + StubAgentRuntime + ClaudeOAuthAgentRuntime (streaming + tool-use loop, free for Claude Code subscribers); PydanticAIAgentRuntime is a documented shell |
 | 5 | Better Scoring and Metadata | ✅ Done (hook/flow/value/trend sub-scores, caption/hashtags/cta, user_prompt) |
 | 6 | Smarter Reframe | ✅ Done (face/blur/center + split podcast layout + multi-speaker stacked layout; SCRFD/MediaPipe/Haar dispatch + deadzone smoothing) |
-| 7 | B-Roll and Export | ⏳ Not started |
+| 7 | B-Roll and Export | ✅ Done (per-clip thumbnails, B-roll asset library + upload/Pexels search, ffmpeg overlay+crossfade, FCPXML editor handoff) |
 | 8 | Social Scheduling | ⏳ Not started |
 
 ## Phase 0: Stabilize Current Engine
