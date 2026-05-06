@@ -25,22 +25,18 @@ def get_clip(clip_id: int) -> dict[str, object]:
 
 @router.patch("/clips/{clip_id}")
 def patch_clip(clip_id: int, payload: ClipPatchRequest) -> dict[str, object]:
-    clip = get_store().get_clip(clip_id)
-    if clip is None:
+    if get_store().get_clip(clip_id) is None:
         raise HTTPException(status_code=404, detail="clip not found")
 
     updates = {k: v for k, v in model_to_dict(payload).items() if v is not None}
     if not updates:
-        return clip
+        return get_store().get_clip(clip_id)
 
-    new_start = updates.get("start", clip["start"])
-    new_end = updates.get("end", clip["end"])
-    if new_end <= new_start:
-        raise HTTPException(status_code=422, detail="end must be greater than start")
-    if "start" in updates or "end" in updates:
-        updates["duration"] = round(new_end - new_start, 2)
-
-    return get_store().update_clip(clip_id, **updates)
+    # Store enforces start<end + recomputes duration; surface as 422 to caller.
+    try:
+        return get_store().update_clip(clip_id, **updates)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
 @router.post("/clips/{clip_id}/reaction")

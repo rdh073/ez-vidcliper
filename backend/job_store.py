@@ -270,7 +270,14 @@ class JobStore:
             completed_at=_now(),
         )
 
-    def update_job(self, job_id: str, **fields: Any) -> None:
+    def update_job(self, job_id: str, *, force: bool = False, **fields: Any) -> None:
+        """Patch a job row.
+
+        Status invariant: once a job reaches a terminal status (``completed``
+        or ``failed``), it can't transition out without ``force=True``. Stops
+        accidental regression if a stale background task lands a write after
+        the job already terminated.
+        """
         if not fields:
             return
 
@@ -281,6 +288,19 @@ class JobStore:
         updates = {key: value for key, value in fields.items() if key in allowed}
         if not updates:
             return
+
+        # Forward-only status guard. Read the current row once; if it's
+        # already terminal AND the caller is trying to change status (or any
+        # other field), refuse unless force=True.
+        if not force:
+            new_status = updates.get("status")
+            if new_status is not None and new_status != "completed" and new_status != "failed":
+                current = self.get_job(job_id)
+                if current and current.get("status") in TERMINAL_STATUSES:
+                    raise ValueError(
+                        f"job {job_id} is already {current['status']}; "
+                        f"refusing transition to {new_status!r} without force=True"
+                    )
 
         updates["updated_at"] = _now()
         assignments = ", ".join(f"{key} = ?" for key in updates)
@@ -314,6 +334,18 @@ class JobStore:
         return _decode_clip(row) if row else None
 
     def update_clip(self, clip_id: int, **fields: Any) -> dict[str, Any] | None:
+        """Patch one clip row.
+
+        Invariants enforced here so every caller (route, agent tool, future
+        worker / migration script) gets the same guarantees:
+
+          - ``start`` and ``end`` are joint — if either is touched, the new
+            window must satisfy ``start < end``. Raises :class:`ValueError`
+            on violation; callers should treat it as a 422-equivalent.
+          - ``duration`` is recomputed from the new (or persisted) start/end
+            whenever either bound moves, so callers never have to remember.
+          - Unknown fields are silently dropped (whitelist below).
+        """
         allowed = {
             "title", "hook", "reason", "start", "end", "duration",
             "virality_score", "format", "reframe",
@@ -322,6 +354,21 @@ class JobStore:
         updates = {k: v for k, v in fields.items() if k in allowed}
         if not updates:
             return self.get_clip(clip_id)
+
+        # Joint start/end check + duration recompute.
+        if "start" in updates or "end" in updates:
+            current = self.get_clip(clip_id)
+            if current is None:
+                return None
+            new_start = float(updates.get("start", current["start"]))
+            new_end = float(updates.get("end", current["end"]))
+            if new_end <= new_start:
+                raise ValueError(
+                    f"clip window invalid: end ({new_end}) must be greater "
+                    f"than start ({new_start})"
+                )
+            updates["duration"] = round(new_end - new_start, 2)
+
         updates["updated_at"] = _now()
         assignments = ", ".join(f"{k} = ?" for k in updates)
         values = list(updates.values()) + [clip_id]

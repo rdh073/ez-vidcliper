@@ -150,5 +150,109 @@ def test_list_jobs_respects_limit(store):
 
 # ── terminal statuses ──────────────────────────────────────────────────────────
 
+def _seed_clip(store: JobStore, **overrides):
+    store.create_job("j1", "x", {})
+    clip = {
+        "index": 1, "title": "T", "hook": "", "reason": "",
+        "start": 0.0, "end": 10.0, "duration": 10.0,
+        "virality_score": 50,
+    }
+    clip.update(overrides)
+    store.complete_job("j1", [clip])
+    return store.get_clips("j1")[0]["id"]
+
+
+# ── update_job status guard (no leaving terminal states without force) ────────
+
+def test_update_job_allows_normal_forward_transitions(store):
+    store.create_job("j1", "x", {})
+    store.update_job("j1", status="processing", progress=10)
+    assert store.get_job("j1")["status"] == "processing"
+
+
+def test_update_job_rejects_leaving_completed_status(store):
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [])
+    assert store.get_job("j1")["status"] == "completed"
+    with pytest.raises(ValueError, match="already completed"):
+        store.update_job("j1", status="processing")
+
+
+def test_update_job_rejects_leaving_failed_status(store):
+    store.create_job("j1", "x", {})
+    store.fail_job("j1", "boom")
+    with pytest.raises(ValueError, match="already failed"):
+        store.update_job("j1", status="queued")
+
+
+def test_update_job_force_overrides_terminal_guard(store):
+    """Recovery / migration flows can pass force=True to retrigger a job."""
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [])
+    store.update_job("j1", force=True, status="queued", progress=0)
+    assert store.get_job("j1")["status"] == "queued"
+
+
+def test_update_job_terminal_to_terminal_is_allowed(store):
+    """completed → failed (or vice versa) bypasses the guard — terminal IS
+    the destination, so we're not regressing."""
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [])
+    store.update_job("j1", status="failed", error="late discovery")
+    assert store.get_job("j1")["status"] == "failed"
+
+
+def test_update_job_non_status_changes_after_terminal_pass_through(store):
+    """Patching message/error after terminal is fine — only status transitions
+    are guarded. Lets late workers attach diagnostics without flipping state."""
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [])
+    store.update_job("j1", message="post-mortem note")
+    assert store.get_job("j1")["message"] == "post-mortem note"
+    assert store.get_job("j1")["status"] == "completed"
+
+
+# ── update_clip invariants (start < end, duration auto-recompute) ─────────────
+
+def test_update_clip_recomputes_duration_when_start_moves(store):
+    cid = _seed_clip(store)
+    out = store.update_clip(cid, start=2.0)
+    assert out["start"] == 2.0
+    assert out["end"] == 10.0
+    assert out["duration"] == 8.0
+
+
+def test_update_clip_recomputes_duration_when_end_moves(store):
+    cid = _seed_clip(store)
+    out = store.update_clip(cid, end=7.5)
+    assert out["duration"] == 7.5
+
+
+def test_update_clip_rejects_end_before_start(store):
+    cid = _seed_clip(store)
+    with pytest.raises(ValueError, match="end .* must be greater than start"):
+        store.update_clip(cid, start=5.0, end=3.0)
+
+
+def test_update_clip_rejects_end_equal_start(store):
+    cid = _seed_clip(store)
+    with pytest.raises(ValueError):
+        store.update_clip(cid, start=5.0, end=5.0)
+
+
+def test_update_clip_leaves_window_alone_when_only_metadata_changes(store):
+    cid = _seed_clip(store)
+    out = store.update_clip(cid, title="renamed", hook="new hook")
+    assert out["title"] == "renamed"
+    assert out["start"] == 0.0
+    assert out["duration"] == 10.0
+
+
+def test_update_clip_returns_none_for_missing_id(store):
+    # No matching row → no validation either.
+    out = store.update_clip(99999, start=1.0, end=2.0)
+    assert out is None
+
+
 def test_terminal_statuses_are_completed_and_failed():
     assert TERMINAL_STATUSES == {"completed", "failed"}
