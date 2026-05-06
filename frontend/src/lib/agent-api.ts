@@ -43,7 +43,7 @@ export const agentApi = {
 
   /** Submit a user turn. Returns immediately; tokens arrive via subscribeStream. */
   sendMessage: (sessionId: string, text: string, opts: { allowTools?: boolean } = {}) =>
-    request<{ message_id: string }>(`/agent/sessions/${sessionId}/messages`, {
+    request<{ message_id: number | string }>(`/agent/sessions/${sessionId}/messages`, {
       method: "POST",
       body: JSON.stringify({ text, allow_tools: Boolean(opts.allowTools) }),
     }),

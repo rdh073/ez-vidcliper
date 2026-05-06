@@ -43,6 +43,8 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
   const unsubRef = useRef<(() => void) | null>(null);
   const sessionRequestRef = useRef<Promise<AgentSession> | null>(null);
   const sessionRequestIdRef = useRef(0);
+  const activeSendIdRef = useRef(0);
+  const isStreamingRef = useRef(false);
 
   const createSession = useCallback(async () => {
     const requestId = ++sessionRequestIdRef.current;
@@ -81,6 +83,10 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     ensureSession().catch(() => undefined);
   }, [ensureSession]);
 
+  useEffect(() => {
+    isStreamingRef.current = isStreaming;
+  }, [isStreaming]);
+
   // Keep the SSE subscription keyed by ID. Token usage updates mutate the
   // session object; using the full object here would reconnect after turns.
   const sessionId = session?.id ?? null;
@@ -102,6 +108,7 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     if (!session) return;
     if (!text.trim()) return;
 
+    const sendId = ++activeSendIdRef.current;
     const userTurn: UserTurn = {
       id: `u_${Date.now()}`,
       role: "user",
@@ -113,12 +120,42 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     setError(null);
 
     try {
-      await agentApi.sendMessage(session.id, text.trim(), opts);
+      const response = await agentApi.sendMessage(session.id, text.trim(), opts);
+      const persistedUserId = Number(response.message_id);
+      if (Number.isFinite(persistedUserId)) {
+        void reconcilePersistedReply(session.id, persistedUserId, sendId);
+      }
     } catch (e) {
       setError(String(e));
       setIsStreaming(false);
     }
   }, [session]);
+
+  async function reconcilePersistedReply(
+    sessionId: string,
+    userMessageId: number,
+    sendId: number,
+  ) {
+    const deadline = Date.now() + 30_000;
+
+    while (Date.now() < deadline) {
+      await sleep(700);
+      if (sendId !== activeSendIdRef.current || !isStreamingRef.current) return;
+
+      try {
+        const snapshot = await agentApi.getSession(sessionId);
+        if (!hasAssistantAfter(snapshot.messages, userMessageId)) continue;
+
+        setSession(snapshot.session);
+        setMessages(snapshot.messages);
+        setError(null);
+        setIsStreaming(false);
+        return;
+      } catch {
+        // SSE is still the primary path. Polling is only a recovery path.
+      }
+    }
+  }
 
   return { session, messages, isStreaming, error, send, newSession: createSession };
 }
@@ -257,6 +294,22 @@ function asString(value: unknown): string {
 
 function asOptionalString(value: unknown): string | undefined {
   return typeof value === "string" ? value : undefined;
+}
+
+function hasAssistantAfter(messages: Message[], userMessageId: number): boolean {
+  return messages.some((message) =>
+    message.role === "assistant" && numericMessageId(message.id) > userMessageId
+  );
+}
+
+function numericMessageId(id: string): number {
+  const match = /^[au]_(\d+)$/.exec(id);
+  if (!match) return 0;
+  return Number(match[1]) || 0;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => window.setTimeout(resolve, ms));
 }
 
 function asOptionalNumber(value: unknown): number | undefined {
