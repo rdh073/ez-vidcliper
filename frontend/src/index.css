@@ -1,0 +1,29 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html, body, #root {
+    height: 100%;
+    background: #080810;
+    color: #F5F3FF;
+  }
+  ::selection {
+    background: rgba(139, 92, 246, 0.4);
+  }
+  /* thin scrollbar in dark theme */
+  ::-webkit-scrollbar {
+    width: 8px;
+    height: 8px;
+  }
+  ::-webkit-scrollbar-track {
+    background: #0D0D18;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: #25253A;
+    border-radius: 8px;
+  }
+  ::-webkit-scrollbar-thumb:hover {
+    background: #3B3B5A;
+  }
+}

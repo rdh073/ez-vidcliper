@@ -211,3 +211,65 @@ def test_get_job_sort_invalid_value_422(client):
     _seed_completed_job(store)
     r = c.get("/jobs/job1?sort=banana")
     assert r.status_code == 422
+
+
+# ── GET /clips/{id}/file ───────────────────────────────────────────────────────
+
+def test_stream_clip_file_404_for_unknown_clip(client):
+    c, _ = client
+    assert c.get("/clips/9999/file").status_code == 404
+
+
+def test_stream_clip_mp4_streams_bytes(client, tmp_path):
+    c, store = client
+    mp4 = tmp_path / "test.mp4"
+    mp4.write_bytes(b"\x00\x00\x00 ftyp" + b"x" * 64)
+
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [{
+        "index": 1, "title": "T", "start": 0, "end": 5, "duration": 5,
+        "clip_path": str(mp4), "srt_path": "",
+    }])
+    cid = store.get_clips("j1")[0]["id"]
+
+    r = c.get(f"/clips/{cid}/file?kind=mp4")
+    assert r.status_code == 200
+    assert r.headers["content-type"] == "video/mp4"
+    assert b"ftyp" in r.content
+
+
+def test_stream_clip_srt_streams_text(client, tmp_path):
+    c, store = client
+    srt = tmp_path / "t.srt"
+    srt.write_text("1\n00:00:00,000 --> 00:00:01,000\nhello\n")
+
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [{
+        "index": 1, "title": "T", "start": 0, "end": 5, "duration": 5,
+        "clip_path": "", "srt_path": str(srt),
+    }])
+    cid = store.get_clips("j1")[0]["id"]
+
+    r = c.get(f"/clips/{cid}/file?kind=srt")
+    assert r.status_code == 200
+    assert b"hello" in r.content
+
+
+def test_stream_clip_404_when_path_missing_on_disk(client):
+    c, store = client
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [{
+        "index": 1, "title": "T", "start": 0, "end": 5, "duration": 5,
+        "clip_path": "/does/not/exist.mp4", "srt_path": "",
+    }])
+    cid = store.get_clips("j1")[0]["id"]
+    r = c.get(f"/clips/{cid}/file?kind=mp4")
+    assert r.status_code == 404
+
+
+def test_stream_clip_invalid_kind_422(client):
+    c, store = client
+    _seed_completed_job(store)
+    cid = store.get_clips("job1")[0]["id"]
+    r = c.get(f"/clips/{cid}/file?kind=avi")
+    assert r.status_code == 422

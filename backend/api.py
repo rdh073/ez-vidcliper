@@ -7,7 +7,8 @@ from typing import Literal
 from uuid import uuid4
 
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
-from fastapi.responses import StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
 from main import run_pipeline_with_context
@@ -29,6 +30,20 @@ app = FastAPI(
     description="Local-first job API for the VidCliper video pipeline.",
     version="0.1.0",
     lifespan=lifespan,
+)
+
+# CORS — local-first dashboard runs on the same machine; allow common Vite ports.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "http://localhost:3000",
+        "http://127.0.0.1:3000",
+    ],
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 
@@ -150,6 +165,25 @@ def react_clip(clip_id: int, payload: ClipReactionRequest) -> dict[str, object]:
     if clip is None:
         raise HTTPException(status_code=404, detail="clip not found")
     return store.set_clip_reaction(clip_id, payload.liked)
+
+
+@app.get("/clips/{clip_id}/file")
+def stream_clip_file(
+    clip_id: int,
+    kind: Literal["mp4", "srt"] = Query("mp4"),
+):
+    """Stream the rendered MP4 or SRT for a clip."""
+    clip = store.get_clip(clip_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="clip not found")
+    path = clip["clip_path"] if kind == "mp4" else clip["srt_path"]
+    if not path:
+        raise HTTPException(status_code=404, detail=f"{kind} not available")
+    import os as _os
+    if not _os.path.exists(path):
+        raise HTTPException(status_code=404, detail=f"{kind} file missing on disk")
+    media = "video/mp4" if kind == "mp4" else "application/x-subrip"
+    return FileResponse(path, media_type=media, filename=_os.path.basename(path))
 
 
 @app.post("/clips/{clip_id}/rerender", status_code=202)
