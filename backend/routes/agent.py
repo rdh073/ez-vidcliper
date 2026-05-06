@@ -392,6 +392,7 @@ def _provider_catalog() -> list[AgentProviderSpec]:
 def _models_for_provider(spec: AgentProviderSpec) -> list[str]:
     fallback = list(spec.models)
     fetcher = {
+        "gemini": _fetch_gemini_models,
         "openai": _fetch_openai_models,
         "openrouter": _fetch_openrouter_models,
     }.get(spec.id)
@@ -429,6 +430,22 @@ def _fetch_openai_models() -> list[str]:
         model_id
         for model_id in _model_ids_from_payload(payload)
         if _is_openai_text_model(model_id)
+    })
+
+
+def _fetch_gemini_models() -> list[str]:
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return []
+
+    payload = _fetch_json(
+        "https://generativelanguage.googleapis.com/v1beta/openai/models",
+        {"Authorization": f"Bearer {api_key}"},
+    )
+    return sorted({
+        _strip_gemini_model_prefix(model_id)
+        for model_id in _model_ids_from_payload(payload)
+        if _is_gemini_text_model(_strip_gemini_model_prefix(model_id))
     })
 
 
@@ -492,6 +509,31 @@ def _is_openai_text_model(model_id: str) -> bool:
     if any(part in model_id for part in excluded):
         return False
     return model_id == "chat-latest" or model_id.startswith(("gpt-", "o"))
+
+
+def _strip_gemini_model_prefix(model_id: str) -> str:
+    return model_id.removeprefix("models/")
+
+
+def _is_gemini_text_model(model_id: str) -> bool:
+    excluded = (
+        "aqa",
+        "audio",
+        "computer-use",
+        "deep-research",
+        "embedding",
+        "image",
+        "imagen",
+        "live",
+        "lyria",
+        "nano-banana",
+        "robotics",
+        "tts",
+        "veo",
+    )
+    if any(part in model_id for part in excluded):
+        return False
+    return model_id.startswith(("gemini-", "gemma-"))
 
 
 def _with_default_first(default_model: str, models: list[str]) -> list[str]:

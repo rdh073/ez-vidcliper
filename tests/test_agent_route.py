@@ -296,6 +296,48 @@ def test_provider_catalog_fetches_openai_models(monkeypatch):
     ]
 
 
+def test_provider_catalog_fetches_gemini_models(monkeypatch):
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    _model_catalog_cache.clear()
+    captured = {}
+
+    class _Resp:
+        def read(self):
+            return json.dumps({
+                "data": [
+                    {"id": "models/gemini-2.5-flash-lite"},
+                    {"id": "models/gemini-3-pro-preview"},
+                    {"id": "models/gemma-4-31b-it"},
+                    {"id": "models/gemini-2.5-flash-image"},
+                    {"id": "models/gemini-embedding-001"},
+                ],
+            }).encode("utf-8")
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=None):
+        captured["url"] = req.full_url
+        captured["headers"] = dict(req.header_items())
+        return _Resp()
+
+    monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
+
+    providers = {p.id: p for p in _provider_catalog()}
+    assert captured["url"] == "https://generativelanguage.googleapis.com/v1beta/openai/models"
+    assert captured["headers"]["Authorization"] == "Bearer fake-gemini"
+    assert providers["gemini"].models == [
+        "gemini-2.5-flash-lite",
+        "gemini-3-pro-preview",
+        "gemma-4-31b-it",
+    ]
+
+
 def test_provider_catalog_fetches_openrouter_models(monkeypatch):
     _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("OPENROUTER_API_KEY", "fake-openrouter")
