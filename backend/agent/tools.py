@@ -123,7 +123,7 @@ def _create_job_schema() -> dict[str, Any]:
 
 def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs bound to a concrete JobStore."""
-    return [
+    specs = [
         # ── Jobs ──────────────────────────────────────────────────────────────
         {
             "name": "list_jobs",
@@ -145,7 +145,9 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "name": "get_job",
             "description": (
                 "Get a single job's full details — settings, status, progress, "
-                "error, persisted context, and its clips."
+                "error, persisted context, and its clips. Use this when the user "
+                "asks for a complete job review or when both job settings and clip "
+                "rows are needed for the next answer."
             ),
             "parameters": {
                 "type": "object",
@@ -210,7 +212,12 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
         # ── Clips ─────────────────────────────────────────────────────────────
         {
             "name": "list_clips",
-            "description": "List the clips of one job sorted by score (default) or chronological.",
+            "description": (
+                "List persisted clips for one job, including timing, titles, hooks, "
+                "scores, and render paths. Use this when the user asks what clips were "
+                "generated, wants the best clip, or needs a clip_id for a follow-up edit. "
+                "Do not use this for job-level status; use get_job_status instead."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -230,7 +237,10 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "name": "get_clip",
             "description": (
                 "Fetch one clip by id — title, hook, scores, timing, paths, "
-                "sub-scores, hashtags."
+                "sub-scores, hashtags, and metadata. Use this when the user references "
+                "a specific clip_id or when a precise edit/rerender needs the current "
+                "clip state first. Do not pass clip_index; look up the numeric clip id "
+                "with list_clips if needed."
             ),
             "parameters": {
                 "type": "object",
@@ -243,7 +253,10 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "name": "patch_clip",
             "description": (
                 "Update a clip's editable fields. Use this to rename, rewrite the hook, "
-                "or extend/shrink the start/end window. Duration is recomputed automatically."
+                "change the explanation, adjust score, or extend/shrink the start/end window. "
+                "Use only after identifying the numeric clip_id and when the user explicitly "
+                "wants the saved clip changed. Duration is recomputed automatically; invalid "
+                "start/end windows return a structured error."
             ),
             "parameters": {
                 "type": "object",
@@ -262,7 +275,12 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
         },
         {
             "name": "set_clip_reaction",
-            "description": "Like, dislike, or clear the reaction on a clip.",
+            "description": (
+                "Set lightweight user feedback on a clip: liked, disliked, or cleared. "
+                "Use this only when the user explicitly rates a clip or asks to remove a "
+                "previous reaction. Returns the updated clip row so the assistant can confirm "
+                "the saved reaction."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
@@ -280,7 +298,9 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "name": "rerender_clip",
             "description": (
                 "Schedule a single-clip re-render using the parent job's persisted "
-                "context. Returns the queued clip id; render runs asynchronously."
+                "context. Use this after patch_clip or when the user asks to export the "
+                "same clip again with current job/template settings. Returns queued status; "
+                "rendering runs asynchronously and progress should be checked later."
             ),
             "parameters": {
                 "type": "object",
@@ -302,7 +322,12 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
         },
         {
             "name": "get_brand_template",
-            "description": "Fetch one brand template's full settings.",
+            "description": (
+                "Fetch one saved brand template's full caption, logo, CTA, intro, and outro "
+                "settings. Use this before explaining a template or before applying/editing "
+                "a specific template id. Do not use this to list available templates; call "
+                "list_brand_templates first."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {"template_id": {"type": "integer"}},
@@ -369,13 +394,22 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
         # ── B-roll ────────────────────────────────────────────────────────────
         {
             "name": "list_broll_assets",
-            "description": "List registered B-roll assets (uploads, URLs, Pexels picks).",
+            "description": (
+                "List registered B-roll assets, including uploads, remote URLs, and Pexels "
+                "picks. Use this when the user asks what supplemental visuals are available "
+                "or before choosing an asset_id for a clip edit. Returns saved asset metadata, "
+                "not a live web search."
+            ),
             "parameters": {"type": "object", "properties": {}, "required": []},
             "fn": lambda _a: store.list_broll_assets(),
         },
         {
             "name": "get_broll_asset",
-            "description": "Fetch one registered B-roll asset by id.",
+            "description": (
+                "Fetch one registered B-roll asset by numeric asset_id. Use this when the "
+                "user references a specific B-roll item or before explaining/deleting that "
+                "asset. Do not use this for Pexels discovery; use search_pexels for live search."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {"asset_id": {"type": "integer"}},
@@ -463,6 +497,98 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "fn": _refine_user_prompt(),
         },
     ]
+    return [_polish_tool_spec(spec) for spec in specs]
+
+
+_PARAMETER_DESCRIPTION_DEFAULTS = {
+    # Shared identifiers and pagination
+    "job_id": "Stable job id returned by create_job, list_jobs, or get_job. Do not invent this value.",
+    "clip_id": "Numeric clip id returned by list_clips, get_clip, or get_job. Do not use clip_index here.",
+    "asset_id": "Numeric B-roll asset id returned by list_broll_assets or register_broll_asset.",
+    "limit": "Maximum number of records to return. Use a small value unless the user asks for a full list.",
+    "offset": "Zero-based transcript segment offset for paging through long transcripts.",
+    "sort": "Clip ordering. Use score for best-first review, or chrono for source timeline order.",
+
+    # Job creation
+    "source": "YouTube URL or local video path to process into clips.",
+    "num_clips": "Target number of clips to generate from the source video.",
+    "min_dur": "Minimum clip duration in seconds. Must be lower than or equal to max_dur.",
+    "max_dur": "Maximum clip duration in seconds. Must be greater than or equal to min_dur.",
+    "reframe": "Video reframing strategy for rendered clips.",
+    "aspect_ratio": "Output aspect ratio for rendered clips.",
+    "tracker": "Face/object tracking implementation to use for reframing.",
+    "karaoke": "Whether to render word-highlight karaoke captions.",
+    "hook_overlay": "Whether to render a hook text overlay at the start of each clip.",
+    "user_prompt": "Natural-language highlight selection brief. Describe moments to find, not render effects.",
+    "template_id": "Numeric brand template id to apply, or null where supported to clear it.",
+    "transcriber": "Optional transcription provider override. Omit to use the backend default.",
+    "llm_provider": "Optional highlight-scoring LLM provider override. Omit to use the backend default.",
+    "llm_model": "Optional model id override for the selected LLM provider.",
+    "force_new": "Set true only when the user explicitly wants a duplicate job with identical settings.",
+
+    # Clip edits
+    "title": "New human-readable clip title.",
+    "hook": "Short on-screen hook overlay text for the clip.",
+    "reason": "Short explanation for why this clip is valuable or why the edit is being made.",
+    "start": "Absolute start time in seconds from the source video. Must be less than end.",
+    "end": "Absolute end time in seconds from the source video. Must be greater than start.",
+    "virality_score": "Manual 0-100 score used for ranking clips.",
+    "liked": "true to like, false to dislike, or null to clear the clip reaction.",
+
+    # Brand templates
+    "name": "User-facing name for the saved template or asset.",
+    "caption_font_name": "Caption font family name to use when rendering subtitles.",
+    "caption_font_size_pct": "Caption font size as a fraction of output video height.",
+    "caption_primary_color": "Primary ASS/SSA caption color value.",
+    "caption_secondary_color": "Secondary ASS/SSA caption color value for highlighted words.",
+    "caption_outline_color": "ASS/SSA outline color value for caption stroke.",
+    "caption_outline_width": "Caption outline/stroke width in pixels.",
+    "caption_shadow_color": "ASS/SSA shadow color value for captions.",
+    "caption_margin_v_pct": "Vertical caption margin as a fraction of output video height.",
+    "hook_font_size_pct": "Hook overlay font size as a fraction of output video height.",
+    "hook_box_alpha": "Hook background opacity from 0 to 1.",
+    "logo_path": "Local path to a logo image. Empty string disables the logo.",
+    "logo_position": "Logo placement corner on the output video.",
+    "logo_scale_pct": "Logo width as a fraction of output width.",
+    "logo_opacity": "Logo opacity from 0 to 1.",
+    "cta_text": "Short call-to-action text shown near the end of the clip.",
+    "cta_duration_s": "How many seconds the CTA remains visible at the end of the clip.",
+    "intro_path": "Local path to an intro video/image asset. Empty string disables the intro.",
+    "outro_path": "Local path to an outro video/image asset. Empty string disables the outro.",
+
+    # B-roll and search
+    "source_type": "Where the B-roll asset came from: upload, url, or pexels.",
+    "source_path": "Existing local file path for an uploaded or local B-roll asset.",
+    "source_url": "Remote URL for a URL or Pexels B-roll asset.",
+    "duration": "Asset duration in seconds, if known.",
+    "width": "Asset pixel width, if known.",
+    "height": "Asset pixel height, if known.",
+    "keywords": "Comma-separated search or classification terms for the asset.",
+    "query": "Search phrase for finding B-roll videos.",
+    "per_page": "Number of Pexels results to return.",
+    "orientation": "Desired video orientation for B-roll search results.",
+
+    # Prompt refinement
+    "draft": "The user's rough creative brief to improve before creating a job.",
+    "audience": "Optional target audience or platform framing.",
+    "vibe": "Optional tone or editorial style to preserve in the refined brief.",
+    "language": "BCP-47 language hint for the refined output.",
+}
+
+
+def _polish_tool_spec(spec: dict[str, Any]) -> dict[str, Any]:
+    """Fill schema descriptions so the registry is useful to both LLMs and humans."""
+    parameters = spec.get("parameters")
+    if not isinstance(parameters, dict):
+        return spec
+    props = parameters.get("properties") or {}
+    for name, prop in props.items():
+        if not isinstance(prop, dict) or prop.get("description"):
+            continue
+        description = _PARAMETER_DESCRIPTION_DEFAULTS.get(name)
+        if description:
+            prop["description"] = description
+    return spec
 
 
 # ── Adapters ──────────────────────────────────────────────────────────────────

@@ -323,6 +323,22 @@ def test_build_tool_specs_returns_expected_set(client):
         assert callable(spec["fn"])
 
 
+def test_tool_specs_have_agent_facing_descriptions(client):
+    _, store = client
+    specs = build_tool_specs(store)
+
+    for spec in specs:
+        description = spec.get("description", "")
+        assert len(description.split()) >= 12, spec["name"]
+        assert any(
+            word in description.lower()
+            for word in ("use", "when", "only", "returns", "return")
+        ), spec["name"]
+
+        for param_name, param_spec in (spec["parameters"].get("properties") or {}).items():
+            assert param_spec.get("description"), f"{spec['name']}.{param_name}"
+
+
 def test_tool_get_clip_calls_through_to_store(client):
     _, store = client
     store.create_job("j1", "x", {})
