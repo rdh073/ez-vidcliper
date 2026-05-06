@@ -1,57 +1,158 @@
-"""Tool specs for the agent runtime.
+"""Tool registry for the agent runtime.
 
-Each tool is a small spec dict the runtime adapter can register with
-Pydantic AI (or any other framework that accepts JSON-schema-described
-tools). Implementations call into the existing :class:`JobStore` — no
-new business logic.
+Every entry is a JSON-schema spec dict with a bound ``fn(args: dict) -> Any``.
+The agent runtimes (`PydanticAIAgentRuntime`, `ClaudeOAuthAgentRuntime`) read
+``parameters`` to teach the LLM, then invoke ``fn`` when the model emits a
+tool call.
 
-Keeping the specs declarative lets us swap runtimes without rewriting
-tool plumbing.
+The registry is split into three layers so the LLM can drive the dashboard
+end-to-end without UI interaction:
+
+  Job lifecycle
+    list_jobs, get_job, create_job
+  Clip operations
+    list_clips, get_clip, patch_clip, set_clip_reaction, rerender_clip
+  Brand templates / B-roll
+    list_brand_templates, get_brand_template, set_job_template,
+    list_broll_assets, search_pexels
+  Prompt engineering
+    refine_user_prompt — calls the configured LLM provider to upgrade the
+    user's draft prompt into an OpusClip-quality brief.
+
+The shape stays declarative on purpose: swapping runtimes (Claude OAuth →
+Pydantic AI → custom) doesn't touch tool implementations.
 """
 from __future__ import annotations
 
+import threading
 from typing import Any, Callable
+from uuid import uuid4
+
+from pydantic import BaseModel
 
 from ..job_store import JobStore
+from ..schemas import CreateJobRequest
 
+
+# ── Pydantic → tool-schema adapter ────────────────────────────────────────────
+
+def schema_from_model(
+    model_cls: type[BaseModel],
+    *,
+    omit: tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Derive a JSON-schema tool spec ``parameters`` block from a Pydantic model.
+
+    Lets a single source of truth — the Pydantic request model — drive both
+    HTTP route validation AND the agent's tool surface. Drops fields listed
+    in ``omit`` from properties/required (typical use: hide internal-only
+    fields the LLM shouldn't be choosing, like ``output_dir`` / ``temp_dir``).
+
+    Pydantic's ``title`` keys add no value for an LLM and inflate the prompt;
+    we strip them. Other annotations (description, enum, default, min/max)
+    survive and the LLM uses them.
+    """
+    raw = model_cls.model_json_schema()
+    props = {k: v for k, v in (raw.get("properties") or {}).items() if k not in omit}
+    for spec in props.values():
+        spec.pop("title", None)
+    required = [r for r in (raw.get("required") or []) if r not in omit]
+    return {
+        "type": "object",
+        "properties": props,
+        "required": required,
+    }
+
+
+# ── Public entry point ────────────────────────────────────────────────────────
 
 def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs bound to a concrete JobStore."""
     return [
+        # ── Jobs ──────────────────────────────────────────────────────────────
         {
             "name": "list_jobs",
-            "description": "List recent VidCliper jobs with their status, source, and clip count.",
+            "description": (
+                "List recent VidCliper jobs (newest first) with status, source, "
+                "progress, and clip count. Use this to find a job_id when the user "
+                "refers to 'my last job', 'the running job', etc."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20}
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 20},
                 },
                 "required": [],
             },
-            "fn": _bind(store.list_jobs, lambda args: {"limit": int(args.get("limit", 20))}),
+            "fn": _bind(store.list_jobs, lambda a: {"limit": int(a.get("limit", 20))}),
         },
         {
             "name": "get_job",
-            "description": "Get a job's details — settings, status, progress, error, and clips.",
+            "description": (
+                "Get a single job's full details — settings, status, progress, "
+                "error, persisted context, and its clips."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {
                     "job_id": {"type": "string"},
-                    "sort": {"type": "string", "enum": ["chrono", "score"], "default": "score"},
+                    "sort": {
+                        "type": "string", "enum": ["chrono", "score"], "default": "score",
+                    },
                 },
                 "required": ["job_id"],
             },
             "fn": _job_detail(store),
         },
         {
+            "name": "create_job",
+            "description": (
+                "Submit a new clip-extraction job from chat. Use this when the user "
+                "says 'make clips from <url>' / 'process this video' / 'cliperin video <url>'. "
+                "Returns the new job_id; ask the user to follow progress in the Pipeline pane "
+                "or call get_job(job_id) periodically. The LLM provider for highlight scoring "
+                "defaults to the same one the agent is using when omitted."
+            ),
+            # Schema derived from the same Pydantic model the HTTP route
+            # validates against — one source of truth. output_dir/temp_dir
+            # are backend-managed; we omit them from the LLM's surface.
+            "parameters": schema_from_model(
+                CreateJobRequest, omit=("output_dir", "temp_dir"),
+            ),
+            "fn": _create_job(store),
+        },
+
+        # ── Clips ─────────────────────────────────────────────────────────────
+        {
+            "name": "list_clips",
+            "description": "List the clips of one job sorted by score (default) or chronological.",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "string"},
+                    "sort": {
+                        "type": "string", "enum": ["chrono", "score"], "default": "score",
+                    },
+                },
+                "required": ["job_id"],
+            },
+            "fn": _bind(
+                store.get_clips,
+                lambda a: {"job_id": str(a["job_id"]), "sort": str(a.get("sort", "score"))},
+            ),
+        },
+        {
             "name": "get_clip",
-            "description": "Fetch one clip by id — title, hook, scores, timing, paths, sub-scores, hashtags.",
+            "description": (
+                "Fetch one clip by id — title, hook, scores, timing, paths, "
+                "sub-scores, hashtags."
+            ),
             "parameters": {
                 "type": "object",
                 "properties": {"clip_id": {"type": "integer"}},
                 "required": ["clip_id"],
             },
-            "fn": _bind(store.get_clip, lambda args: {"clip_id": int(args["clip_id"])}),
+            "fn": _bind(store.get_clip, lambda a: {"clip_id": int(a["clip_id"])}),
         },
         {
             "name": "patch_clip",
@@ -87,21 +188,124 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             },
             "fn": _bind(
                 store.set_clip_reaction,
-                lambda args: {"clip_id": int(args["clip_id"]), "liked": args.get("liked")},
+                lambda a: {"clip_id": int(a["clip_id"]), "liked": a.get("liked")},
             ),
         },
         {
             "name": "rerender_clip",
             "description": (
                 "Schedule a single-clip re-render using the parent job's persisted "
-                "context. Returns the queued job id; actual render happens asynchronously."
+                "context. Returns the queued clip id; render runs asynchronously."
             ),
             "parameters": {
                 "type": "object",
                 "properties": {"clip_id": {"type": "integer"}},
                 "required": ["clip_id"],
             },
-            "fn": _rerender(store),
+            "fn": _rerender_clip(store),
+        },
+
+        # ── Brand templates ───────────────────────────────────────────────────
+        {
+            "name": "list_brand_templates",
+            "description": (
+                "List saved brand/caption templates (name, fonts, colors, logo, CTA). "
+                "Use the returned id with set_job_template or create_job(template_id=...)."
+            ),
+            "parameters": {"type": "object", "properties": {}, "required": []},
+            "fn": lambda _a: store.list_templates(),
+        },
+        {
+            "name": "get_brand_template",
+            "description": "Fetch one brand template's full settings.",
+            "parameters": {
+                "type": "object",
+                "properties": {"template_id": {"type": "integer"}},
+                "required": ["template_id"],
+            },
+            "fn": _bind(store.get_template, lambda a: {"template_id": int(a["template_id"])}),
+        },
+        {
+            "name": "set_job_template",
+            "description": (
+                "Assign a brand template to an existing job. Future re-renders will "
+                "use the template's caption + logo + CTA settings."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "string"},
+                    "template_id": {
+                        "type": ["integer", "null"],
+                        "description": "Pass null to clear the template.",
+                    },
+                },
+                "required": ["job_id"],
+            },
+            "fn": _set_job_template(store),
+        },
+
+        # ── B-roll ────────────────────────────────────────────────────────────
+        {
+            "name": "list_broll_assets",
+            "description": "List registered B-roll assets (uploads, URLs, Pexels picks).",
+            "parameters": {"type": "object", "properties": {}, "required": []},
+            "fn": lambda _a: store.list_broll_assets(),
+        },
+        {
+            "name": "search_pexels",
+            "description": (
+                "Proxy to the Pexels Videos API for B-roll candidates. Requires "
+                "PEXELS_API_KEY in the environment. Returns lightweight result dicts; "
+                "pick one and register it via the dashboard or list_broll_assets/create."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {"type": "string", "minLength": 1, "maxLength": 120},
+                    "per_page": {"type": "integer", "minimum": 1, "maximum": 24, "default": 8},
+                    "orientation": {
+                        "type": "string", "enum": ["portrait", "landscape", "square"],
+                    },
+                },
+                "required": ["query"],
+            },
+            "fn": _search_pexels(),
+        },
+
+        # ── Prompt engineering ────────────────────────────────────────────────
+        {
+            "name": "refine_user_prompt",
+            "description": (
+                "Take the user's rough creative brief for a clip job and return a "
+                "tightened, more directive version that scores better with the highlight "
+                "detector. Returns {refined, bullets, reasoning}. Keep the user's intent — "
+                "don't invent constraints they didn't ask for. Use this before create_job "
+                "when the user hasn't already given a polished prompt."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "draft": {
+                        "type": "string", "minLength": 1, "maxLength": 4000,
+                        "description": "The user's rough prompt.",
+                    },
+                    "audience": {
+                        "type": "string", "maxLength": 240,
+                        "description": "Optional: target audience or platform (e.g. 'TikTok founders').",
+                    },
+                    "vibe": {
+                        "type": "string", "maxLength": 240,
+                        "description": "Optional: tone/vibe (e.g. 'punchy', 'educational', 'controversial').",
+                    },
+                    "language": {
+                        "type": "string", "maxLength": 40, "default": "en",
+                        "description": "BCP-47 hint for output language. The detector itself is bilingual.",
+                    },
+                },
+                "required": ["draft"],
+            },
+            "fn": _refine_user_prompt(),
         },
     ]
 
@@ -128,28 +332,21 @@ def _job_detail(store: JobStore) -> Callable:
 def _patch_clip(store: JobStore) -> Callable:
     def call(args: dict[str, Any]) -> dict[str, Any]:
         clip_id = int(args.pop("clip_id"))
-        clip = store.get_clip(clip_id)
-        if clip is None:
+        if store.get_clip(clip_id) is None:
             return {"error": f"clip not found: {clip_id}"}
 
-        # Filter out None / unrecognized
         edits = {k: v for k, v in args.items() if v is not None}
-
-        new_start = edits.get("start", clip["start"])
-        new_end = edits.get("end", clip["end"])
-        if new_end <= new_start:
-            return {"error": "end must be greater than start"}
-        if "start" in edits or "end" in edits:
-            edits["duration"] = round(new_end - new_start, 2)
-
-        return store.update_clip(clip_id, **edits) or {}
+        # Store enforces start<end + recomputes duration; surface its message.
+        try:
+            return store.update_clip(clip_id, **edits) or {}
+        except ValueError as exc:
+            return {"error": str(exc)}
     return call
 
 
-def _rerender(store: JobStore) -> Callable:
+def _rerender_clip(store: JobStore) -> Callable:
     def call(args: dict[str, Any]) -> dict[str, Any]:
-        import threading
-        from .. import workers  # local to avoid circular import at module load
+        from .. import workers  # local to avoid import cycle at module load
         clip_id = int(args["clip_id"])
         clip = store.get_clip(clip_id)
         if clip is None:
@@ -157,10 +354,6 @@ def _rerender(store: JobStore) -> Callable:
         job = store.get_job(clip["job_id"])
         if job is None or not job.get("video_path"):
             return {"error": "parent job missing or context not persisted"}
-        # Fire-and-forget — ffmpeg can run for tens of seconds; we don't want
-        # to block the agent thread on it. The real route handler uses
-        # FastAPI BackgroundTasks; tools don't have that context, so a daemon
-        # thread is the simplest equivalent.
         threading.Thread(
             target=workers.rerender_clip,
             args=(store, clip_id),
@@ -168,3 +361,223 @@ def _rerender(store: JobStore) -> Callable:
         ).start()
         return {"clip_id": clip_id, "status": "queued"}
     return call
+
+
+def _create_job(store: JobStore) -> Callable:
+    """Submit a new job. Mirrors POST /jobs but skips Pydantic validation —
+    the JSON schema in the tool spec already constrains the inputs.
+
+    A daemon thread runs the pipeline so we don't block the agent stream. The
+    real route uses FastAPI BackgroundTasks; tools don't have that handle, so
+    a background thread is the equivalent.
+    """
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from .. import workers  # local — avoid circular import with worker/store
+
+        # Normalize through Pydantic to enforce ranges + defaults.
+        try:
+            payload = CreateJobRequest(**{
+                k: v for k, v in args.items() if v is not None
+            })
+        except Exception as exc:  # pydantic.ValidationError
+            return {"error": f"invalid arguments: {exc}"}
+
+        job_id = uuid4().hex
+        settings = payload.model_dump()
+        settings["output_dir"] = payload.output_dir or f"output/jobs/{job_id}"
+        settings["temp_dir"] = payload.temp_dir or f"temp/jobs/{job_id}"
+        store.create_job(job_id, payload.source, settings)
+
+        threading.Thread(
+            target=workers.run_job,
+            args=(store, job_id, settings),
+            daemon=True,
+        ).start()
+
+        return {
+            "job_id": job_id,
+            "status": "queued",
+            "status_url": f"/jobs/{job_id}",
+            "events_url": f"/jobs/{job_id}/events",
+            "settings": settings,
+        }
+    return call
+
+
+def _set_job_template(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        import json
+        job_id = str(args["job_id"])
+        template_id = args.get("template_id")
+        job = store.get_job(job_id)
+        if job is None:
+            return {"error": f"job not found: {job_id}"}
+
+        if template_id is not None:
+            tpl = store.get_template(int(template_id))
+            if tpl is None:
+                return {"error": f"template not found: {template_id}"}
+
+        settings = dict(job.get("settings") or {})
+        settings["template_id"] = (
+            None if template_id is None else int(template_id)
+        )
+        # update_job whitelists fields, so write the JSON back via the raw
+        # settings_json column using the same connection helper used elsewhere.
+        with store._connect() as db:  # noqa: SLF001 — internal cross-method call
+            db.execute(
+                "UPDATE jobs SET settings_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(settings, ensure_ascii=False), _now(), job_id),
+            )
+        return {"job_id": job_id, "template_id": settings["template_id"]}
+    return call
+
+
+def _search_pexels() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from pipeline.broll_search import search_pexels_videos
+
+        try:
+            results = search_pexels_videos(
+                str(args["query"]),
+                per_page=int(args.get("per_page", 8)),
+                orientation=args.get("orientation"),
+            )
+        except RuntimeError as exc:
+            return {"error": str(exc)}
+        return {"query": args["query"], "results": results}
+    return call
+
+
+def _refine_user_prompt() -> Callable:
+    """Use the configured highlight LLM to upgrade a user's draft.
+
+    We deliberately reuse the highlight-detector provider registry (Gemini
+    default, override with CLIPER_LLM_PROVIDER) so the user pays in the same
+    tier they're already paying for highlight scoring.
+    """
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        import json
+        import os
+        from pipeline.llm_providers import get_provider
+
+        draft = str(args["draft"]).strip()
+        if not draft:
+            return {"error": "draft is empty"}
+
+        audience = str(args.get("audience") or "").strip()
+        vibe = str(args.get("vibe") or "").strip()
+        language = str(args.get("language") or "en").strip() or "en"
+
+        system_prompt = _PROMPT_ENGINEER_SYSTEM.format(
+            language=language,
+            audience=audience or "(unspecified — pick a sensible default)",
+            vibe=vibe or "(unspecified — match the draft's energy)",
+            draft=draft,
+        )
+
+        provider_name = (
+            os.environ.get("CLIPER_PROMPT_REFINER_PROVIDER")
+            or os.environ.get("CLIPER_LLM_PROVIDER")
+        )
+        model_id = (
+            os.environ.get("CLIPER_PROMPT_REFINER_MODEL")
+            or os.environ.get("CLIPER_LLM_MODEL")
+        )
+
+        try:
+            provider = get_provider(provider_name)
+        except Exception as exc:  # noqa: BLE001 — surface upstream config errors
+            return {"error": f"prompt-refiner provider unavailable: {exc}"}
+
+        try:
+            raw = provider(system_prompt, model_id)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"refine call failed: {exc}"}
+
+        return _parse_refined_prompt(raw, draft)
+    return call
+
+
+_PROMPT_ENGINEER_SYSTEM = (
+    "You are a senior viral-clip editor. Rewrite the user's draft brief so "
+    "VidCliper's highlight detector picks better clips.\n"
+    "\n"
+    "Hard rules:\n"
+    "  - Stay faithful to the user's intent. Do NOT invent constraints they "
+    "didn't ask for.\n"
+    "  - Keep it under 6 sentences. Concrete > vague.\n"
+    "  - Output language: {language}.\n"
+    "  - Mention the desired audience and vibe ONLY if they fit naturally.\n"
+    "  - Return STRICT JSON, no prose, no markdown fences.\n"
+    "\n"
+    "Schema: {{\"refined\": string, \"bullets\": string[], \"reasoning\": string}}\n"
+    "  refined  — the upgraded prompt the user should paste into VidCliper.\n"
+    "  bullets  — 3 to 5 bullet phrases the detector should look for "
+    "(hook lines, emotion, payoff moments).\n"
+    "  reasoning — one short paragraph (≤ 240 chars) explaining what you "
+    "changed and why.\n"
+    "\n"
+    "Inputs:\n"
+    "  audience: {audience}\n"
+    "  vibe:     {vibe}\n"
+    "  draft:    \"\"\"{draft}\"\"\"\n"
+)
+
+
+def _parse_refined_prompt(raw: str, draft: str) -> dict[str, Any]:
+    """Best-effort extraction of the JSON object the model is asked to return.
+
+    Falls back to {refined: <raw text>} so the agent can still ship something
+    useful to the user even if the model chatted instead of producing JSON.
+    """
+    import json
+    import re
+
+    text = (raw or "").strip()
+    # Strip ```json ... ``` fencing if the model added it.
+    fence = re.search(r"```(?:json)?\s*(.*?)```", text, re.DOTALL)
+    if fence:
+        text = fence.group(1).strip()
+
+    # Locate the first balanced { ... } block.
+    if not text.startswith("{"):
+        match = re.search(r"\{.*\}", text, re.DOTALL)
+        if match:
+            text = match.group(0)
+
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        return {
+            "refined": text or draft,
+            "bullets": [],
+            "reasoning": "Model did not return valid JSON; passing raw text through.",
+            "raw": raw,
+        }
+
+    if not isinstance(parsed, dict):
+        return {
+            "refined": str(parsed),
+            "bullets": [],
+            "reasoning": "Model returned non-object JSON; coerced to string.",
+            "raw": raw,
+        }
+
+    refined = str(parsed.get("refined") or draft).strip()
+    bullets = parsed.get("bullets") or []
+    if not isinstance(bullets, list):
+        bullets = [str(bullets)]
+    bullets = [str(b).strip() for b in bullets if str(b).strip()]
+    reasoning = str(parsed.get("reasoning") or "").strip()
+
+    return {
+        "refined": refined,
+        "bullets": bullets[:5],
+        "reasoning": reasoning,
+    }
+
+
+def _now() -> str:
+    from datetime import datetime, timezone
+    return datetime.now(timezone.utc).isoformat(timespec="microseconds")

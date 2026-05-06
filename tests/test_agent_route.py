@@ -188,8 +188,17 @@ def test_build_tool_specs_returns_expected_set(client):
     specs = build_tool_specs(store)
     names = {t["name"] for t in specs}
     assert names == {
-        "list_jobs", "get_job", "get_clip",
-        "patch_clip", "set_clip_reaction", "rerender_clip",
+        # jobs
+        "list_jobs", "get_job", "create_job",
+        # clips
+        "list_clips", "get_clip", "patch_clip",
+        "set_clip_reaction", "rerender_clip",
+        # brand templates
+        "list_brand_templates", "get_brand_template", "set_job_template",
+        # b-roll
+        "list_broll_assets", "search_pexels",
+        # prompt engineering
+        "refine_user_prompt",
     }
     for spec in specs:
         assert "description" in spec
@@ -302,6 +311,280 @@ def test_stub_runtime_yields_token_and_done():
     assert types[1] == "tool_result"
     assert "token" in types
     assert types[-1] == "done"
+
+
+# ── schema_from_model adapter — pydantic → tool schema ───────────────────────
+
+def test_schema_from_model_drops_titles_and_internal_fields():
+    """Verify the adapter strips Pydantic 'title' keys + omits internal fields,
+    so the resulting tool schema is exactly what an LLM should see."""
+    from backend.agent.tools import schema_from_model
+    from backend.schemas import CreateJobRequest
+
+    schema = schema_from_model(CreateJobRequest, omit=("output_dir", "temp_dir"))
+    assert schema["type"] == "object"
+    assert "source" in schema["required"]
+    assert "output_dir" not in schema["properties"]
+    assert "temp_dir" not in schema["properties"]
+    # Pydantic's auto-titles (e.g. "Source") add no value to the LLM and
+    # would inflate the system prompt; ensure they're stripped.
+    for prop in schema["properties"].values():
+        assert "title" not in prop, prop
+
+
+def test_schema_from_model_preserves_constraints():
+    """description / enum / default / min/max must round-trip — those are
+    the load-bearing hints the LLM uses to fill arguments correctly."""
+    from backend.agent.tools import schema_from_model
+    from backend.schemas import CreateJobRequest
+
+    schema = schema_from_model(CreateJobRequest, omit=("output_dir", "temp_dir"))
+    # num_clips has ge/le constraints
+    n = schema["properties"]["num_clips"]
+    assert n["minimum"] == 1 and n["maximum"] == 20
+    # reframe is enum + has default
+    r = schema["properties"]["reframe"]
+    assert r["default"] == "face"
+    assert "face" in r["enum"]
+
+
+def test_create_job_tool_uses_pydantic_derived_schema(client):
+    """Sanity: the build_tool_specs output for create_job should match the
+    Pydantic-derived schema (no field drift from CreateJobRequest)."""
+    _, store = client
+    specs = build_tool_specs(store)
+    create_job = next(t for t in specs if t["name"] == "create_job")
+    props = create_job["parameters"]["properties"]
+    # Fields the LLM should be able to set:
+    expected = {
+        "source", "num_clips", "min_dur", "max_dur", "reframe", "aspect_ratio",
+        "tracker", "karaoke", "hook_overlay", "user_prompt", "template_id",
+        "transcriber", "llm_provider", "llm_model",
+    }
+    assert set(props.keys()) == expected
+    # Backend-internal fields stay hidden.
+    assert "output_dir" not in props
+    assert "temp_dir" not in props
+
+
+# ── new tool registry: create_job / list_clips / brand templates / b-roll ────
+
+def test_tool_create_job_queues_via_pipeline_runner(client, monkeypatch):
+    """create_job should normalize args, persist a queued job, and dispatch
+    the pipeline runner exactly once. We swap the runner so no ffmpeg runs."""
+    _, store = client
+
+    runner_calls: list[dict] = []
+
+    def fake_runner(**kwargs):
+        runner_calls.append(kwargs)
+        return {
+            "video_path": "/tmp/fake.mp4",
+            "transcript": {"segments": [], "words": []},
+            "scenes": [],
+            "in_w": 1920,
+            "in_h": 1080,
+            "clips": [],
+        }
+
+    from backend import workers as workers_module
+    monkeypatch.setattr(workers_module, "_pipeline_runner", fake_runner)
+
+    specs = build_tool_specs(store)
+    create_job_tool = next(t for t in specs if t["name"] == "create_job")
+
+    out = create_job_tool["fn"]({
+        "source": "https://youtu.be/abc123",
+        "num_clips": 3,
+        "min_dur": 20,
+        "max_dur": 60,
+    })
+    assert "job_id" in out
+    assert out["status"] == "queued"
+    assert out["status_url"].startswith("/jobs/")
+
+    # The job is persisted with the right source + settings even before the
+    # background thread finishes. The dispatched thread is daemon=True so
+    # it won't keep the test runner alive past assertions.
+    persisted = store.get_job(out["job_id"])
+    assert persisted is not None
+    assert persisted["source"] == "https://youtu.be/abc123"
+    assert persisted["settings"]["num_clips"] == 3
+    assert persisted["settings"]["min_dur"] == 20
+
+    # Wait briefly for the daemon thread to dispatch.
+    import time
+    for _ in range(20):
+        if runner_calls:
+            break
+        time.sleep(0.05)
+    assert runner_calls, "pipeline runner was not invoked"
+    assert runner_calls[0]["source"] == "https://youtu.be/abc123"
+
+
+def test_tool_create_job_rejects_invalid_source(client):
+    _, store = client
+    specs = build_tool_specs(store)
+    create_job_tool = next(t for t in specs if t["name"] == "create_job")
+
+    out = create_job_tool["fn"]({"source": ""})
+    assert "error" in out and "invalid arguments" in out["error"]
+
+
+def test_tool_list_clips_returns_persisted_rows(client):
+    _, store = client
+    store.create_job("j1", "x", {})
+    store.complete_job("j1", [
+        {"index": 1, "title": "A", "start": 0, "end": 5, "duration": 5, "virality_score": 50},
+        {"index": 2, "title": "B", "start": 5, "end": 9, "duration": 4, "virality_score": 90},
+    ])
+
+    specs = build_tool_specs(store)
+    list_clips = next(t for t in specs if t["name"] == "list_clips")
+    out = list_clips["fn"]({"job_id": "j1", "sort": "score"})
+    assert [c["title"] for c in out] == ["B", "A"]
+
+
+def test_tool_list_brand_templates_passthrough(client):
+    _, store = client
+    store.create_template(name="punchy")
+    specs = build_tool_specs(store)
+    list_tpl = next(t for t in specs if t["name"] == "list_brand_templates")
+    out = list_tpl["fn"]({})
+    assert isinstance(out, list)
+    assert any(t["name"] == "punchy" for t in out)
+
+
+def test_tool_set_job_template_writes_settings(client):
+    _, store = client
+    tpl = store.create_template(name="brand-a")
+    store.create_job("j1", "x", {"num_clips": 5})
+
+    specs = build_tool_specs(store)
+    set_tpl = next(t for t in specs if t["name"] == "set_job_template")
+
+    out = set_tpl["fn"]({"job_id": "j1", "template_id": tpl["id"]})
+    assert out["template_id"] == tpl["id"]
+
+    refreshed = store.get_job("j1")
+    assert refreshed["settings"]["template_id"] == tpl["id"]
+
+    cleared = set_tpl["fn"]({"job_id": "j1", "template_id": None})
+    assert cleared["template_id"] is None
+    assert store.get_job("j1")["settings"]["template_id"] is None
+
+
+def test_tool_set_job_template_404_for_missing(client):
+    _, store = client
+    specs = build_tool_specs(store)
+    set_tpl = next(t for t in specs if t["name"] == "set_job_template")
+    out = set_tpl["fn"]({"job_id": "nope", "template_id": 1})
+    assert "error" in out and "job not found" in out["error"]
+
+
+def test_tool_list_broll_assets_passthrough(client):
+    _, store = client
+    store.create_broll_asset(
+        name="b-1", source_type="url", source_url="https://example.com/v.mp4",
+    )
+    specs = build_tool_specs(store)
+    list_broll = next(t for t in specs if t["name"] == "list_broll_assets")
+    out = list_broll["fn"]({})
+    assert isinstance(out, list) and len(out) == 1
+    assert out[0]["name"] == "b-1"
+
+
+# ── refine_user_prompt: provider injection + JSON parsing ─────────────────────
+
+def test_refine_user_prompt_returns_structured_output(client, monkeypatch):
+    """Stub the provider registry so we don't hit any LLM API. Verify the tool
+    parses the expected {refined, bullets, reasoning} shape."""
+    _, store = client
+
+    def fake_provider(name=None):
+        def call(prompt: str, model: str | None = None) -> str:
+            return json.dumps({
+                "refined": "Make 5 punchy clips for TikTok founders.",
+                "bullets": ["hook ≤ 2s", "tension at 12-18s", "concrete numbers"],
+                "reasoning": "Tightened vague brief into platform + audience.",
+            })
+        return call
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_provider)
+
+    specs = build_tool_specs(store)
+    refine = next(t for t in specs if t["name"] == "refine_user_prompt")
+
+    out = refine["fn"]({"draft": "make me good clips", "audience": "TikTok founders"})
+    assert out["refined"].startswith("Make 5 punchy clips")
+    assert len(out["bullets"]) == 3
+    assert "audience" not in out  # we don't echo inputs back
+
+
+def test_refine_user_prompt_strips_markdown_fences(client, monkeypatch):
+    """Models often wrap JSON in ```json fences — the parser must strip them."""
+    _, store = client
+
+    def fake_provider(name=None):
+        def call(prompt: str, model: str | None = None) -> str:
+            return (
+                "```json\n"
+                + json.dumps({
+                    "refined": "Refined version",
+                    "bullets": ["a", "b"],
+                    "reasoning": "ok",
+                })
+                + "\n```"
+            )
+        return call
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_provider)
+    specs = build_tool_specs(store)
+    refine = next(t for t in specs if t["name"] == "refine_user_prompt")
+    out = refine["fn"]({"draft": "hi"})
+    assert out["refined"] == "Refined version"
+    assert out["bullets"] == ["a", "b"]
+
+
+def test_refine_user_prompt_falls_back_to_raw_on_bad_json(client, monkeypatch):
+    """If the model chats instead of returning JSON, surface the raw text so
+    the user still gets *something* useful instead of an opaque error."""
+    _, store = client
+
+    def fake_provider(name=None):
+        def call(prompt: str, model: str | None = None) -> str:
+            return "Sorry, I can't help with that."
+        return call
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_provider)
+    specs = build_tool_specs(store)
+    refine = next(t for t in specs if t["name"] == "refine_user_prompt")
+    out = refine["fn"]({"draft": "make great clips"})
+    assert out["refined"] == "Sorry, I can't help with that."
+    assert out["bullets"] == []
+    assert "raw" in out
+
+
+def test_refine_user_prompt_rejects_empty_draft(client):
+    _, store = client
+    specs = build_tool_specs(store)
+    refine = next(t for t in specs if t["name"] == "refine_user_prompt")
+    out = refine["fn"]({"draft": ""})
+    assert "error" in out
+
+
+def test_refine_user_prompt_surfaces_provider_failure(client, monkeypatch):
+    _, store = client
+
+    def fake_provider(name=None):
+        raise ValueError("missing GEMINI_API_KEY")
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_provider)
+    specs = build_tool_specs(store)
+    refine = next(t for t in specs if t["name"] == "refine_user_prompt")
+    out = refine["fn"]({"draft": "x"})
+    assert "error" in out
+    assert "missing GEMINI_API_KEY" in out["error"]
 
 
 def test_stub_runtime_skips_tool_demo_when_no_tools():

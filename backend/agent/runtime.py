@@ -151,6 +151,29 @@ class StubAgentRuntime:
         yield DoneEvent()
 
 
+# ── System prompt shared by every real (non-stub) runtime ─────────────────────
+
+_AGENT_SYSTEM_PROMPT = (
+    "You are the assistant inside the VidCliper dashboard. The user is editing "
+    "AI-generated short clips.\n"
+    "\n"
+    "Tool-call discipline (load-bearing — do not violate):\n"
+    "  - Default to a plain text reply. Tools cost money and round-trips.\n"
+    "  - Call a tool ONLY when the user's latest message makes the answer "
+    "impossible without one (e.g. 'show my last job', 'rerender clip 3', "
+    "'make clips from this YouTube URL').\n"
+    "  - Greetings / banter / open-ended questions ('hi', 'what can you do?', "
+    "'thanks') must be answered in plain text. Do NOT call list_jobs, get_job, "
+    "list_clips, or anything else just to introspect the dashboard.\n"
+    "  - Never chain more than ONE tool per user turn unless the user clearly "
+    "asked for a multi-step workflow.\n"
+    "  - If you already have what you need from earlier turns, reuse it — "
+    "don't re-fetch.\n"
+    "\n"
+    "Style: concise, direct, no preamble. Match the user's language."
+)
+
+
 # ── Pydantic AI adapter ───────────────────────────────────────────────────────
 
 # Map our internal provider names to pydantic-ai's ``provider:model`` prefixes.
@@ -231,18 +254,11 @@ class PydanticAIAgentRuntime:
             return
 
         # Convert tool specs → pydantic-ai Tool instances.
-        pa_tools: list[Tool] = []
-        for spec in tools or []:
-            wrapper = _make_pydantic_tool_wrapper(spec)
-            if wrapper is None:
-                continue
-            pa_tools.append(Tool(
-                wrapper,
-                name=spec["name"],
-                description=spec.get("description") or "",
-            ))
+        pa_tools: list[Tool] = [
+            t for t in (_make_pa_tool(Tool, spec) for spec in (tools or [])) if t is not None
+        ]
 
-        agent = Agent(model_id, tools=pa_tools)
+        agent = Agent(model_id, tools=pa_tools, system_prompt=_AGENT_SYSTEM_PROMPT)
 
         message_history = _history_to_pydantic_ai_messages(history)
 
@@ -348,7 +364,10 @@ class ClaudeOAuthAgentRuntime:
     OAuth gate accepts the request — see pipeline/_claude_oauth_auth.py.
     """
 
-    MAX_TOOL_LOOPS = 8
+    # Cap below the typical "panic chain" length. 4 covers legitimate
+    # multi-step workflows (refine → list jobs → create_job → get_job) while
+    # short-circuiting runaway loops that fired on casual input.
+    MAX_TOOL_LOOPS = 4
 
     def __init__(self, model: str = "claude-sonnet-4-6") -> None:
         # Default model is Sonnet 4.6 — better tool-use reliability than Haiku
@@ -399,11 +418,7 @@ class ClaudeOAuthAgentRuntime:
         messages = _history_to_anthropic_messages(history)
         messages.append({"role": "user", "content": user_text})
 
-        system_text = system_with_prefix(
-            "You are an AI assistant inside the VidCliper dashboard. "
-            "Be concise and prefer short answers. When the user asks about "
-            "their clips or jobs, use the provided tools instead of guessing."
-        )
+        system_text = system_with_prefix(_AGENT_SYSTEM_PROMPT)
 
         for _ in range(self.MAX_TOOL_LOOPS):
             try:
@@ -543,63 +558,106 @@ def _build_pydantic_ai_model_id(provider: str, model: str) -> str:
     return model  # let pydantic-ai infer
 
 
-def _make_pydantic_tool_wrapper(spec: dict) -> Any:
-    """Wrap a JobStore-backed tool spec so pydantic-ai can introspect it.
+def _make_pa_tool(tool_cls: type, spec: dict) -> Any:
+    """Build a pydantic-ai ``Tool`` from one of our JSON-schema specs.
 
-    Pydantic AI builds the tool's JSON schema from the wrapper's
-    ``inspect.signature``. We construct a kwargs-only signature whose
-    parameter names + types come from the spec's ``parameters`` JSON schema,
-    then override ``__signature__`` so pydantic-ai sees the right shape.
+    We rely on ``Tool.from_schema`` — pydantic-ai's purpose-built constructor
+    for the case where the function is a plain ``**kwargs`` callable plus an
+    explicit JSON schema (no Python type hints / docstring inference).
 
-    The wrapper forwards the kwargs to the spec's bound ``fn(args: dict)`` so
-    existing tool implementations work unchanged.
+    Trade-off documented by pydantic-ai: ``from_schema`` does NOT validate
+    args against the schema before invoking the function. Our specs already
+    do best-effort coercion inside ``fn`` (e.g. ``int(args["clip_id"])``),
+    and the LLM is constrained by the schema, so this is acceptable.
     """
-    import inspect
-
     fn = spec.get("fn")
     if not callable(fn):
         return None
 
-    schema = spec.get("parameters") or {}
-    props: dict = schema.get("properties") or {}
-    required: set = set(schema.get("required") or [])
+    bound_fn = fn  # capture by name so the lambda below doesn't loop-rebind
 
-    type_map = {
-        "string": str,
-        "integer": int,
-        "number": float,
-        "boolean": bool,
-        "array": list,
-        "object": dict,
-    }
-
-    sig_params: list[inspect.Parameter] = []
-    for name, prop in props.items():
-        py_type = type_map.get((prop or {}).get("type") or "string", str)
-        default = inspect.Parameter.empty
-        if name not in required:
-            default = (prop or {}).get("default", None)
-        sig_params.append(inspect.Parameter(
-            name=name,
-            kind=inspect.Parameter.KEYWORD_ONLY,
-            annotation=py_type,
-            default=default,
-        ))
-
-    def wrapper(**kwargs: Any) -> Any:
-        return fn(kwargs)
-
-    wrapper.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
-        parameters=sig_params,
-        return_annotation=Any,
+    return tool_cls.from_schema(
+        function=lambda **kwargs: bound_fn(kwargs),
+        name=spec["name"],
+        description=spec.get("description") or "",
+        json_schema=spec.get("parameters") or {"type": "object", "properties": {}},
+        takes_ctx=False,
     )
-    wrapper.__name__ = spec["name"]
-    wrapper.__doc__ = spec.get("description") or ""
-    return wrapper
+
+
+def _expand_tool_record(record: list | None) -> tuple[list[dict], list[dict]]:
+    """Split a stored ``tool_record`` into Anthropic-shaped tool_use + tool_result blocks.
+
+    The SSE handler persists tool_record as an interleaved list of
+    ``{"call": {...}}`` and ``{"result": {...}}`` entries (see
+    ``backend/routes/agent.py``). To replay the assistant turn faithfully on
+    the next user message we need:
+
+        * tool_use_blocks   — go on the assistant turn (alongside text)
+        * tool_result_blocks — go on a synthetic user turn that follows
+
+    Unmatched calls (e.g. the loop hit MAX_TOOL_LOOPS) get a synthetic error
+    result so Anthropic doesn't reject the history with
+    ``tool_use without matching tool_result``.
+    """
+    tool_use_blocks: list[dict] = []
+    tool_result_blocks: list[dict] = []
+    seen_results: set[str] = set()
+
+    if not isinstance(record, list):
+        return tool_use_blocks, tool_result_blocks
+
+    for entry in record:
+        if not isinstance(entry, dict):
+            continue
+        if "call" in entry and isinstance(entry["call"], dict):
+            tc = entry["call"]
+            tc_id = str(tc.get("id") or "")
+            if not tc_id:
+                continue
+            try:
+                args = json.loads(tc.get("argsJson") or "{}")
+            except (TypeError, json.JSONDecodeError):
+                args = {}
+            tool_use_blocks.append({
+                "type": "tool_use",
+                "id": tc_id,
+                "name": str(tc.get("name") or "unknown"),
+                "input": args,
+            })
+        elif "result" in entry and isinstance(entry["result"], dict):
+            tr = entry["result"]
+            tc_id = str(tr.get("tool_call_id") or "")
+            if not tc_id or tc_id in seen_results:
+                continue
+            seen_results.add(tc_id)
+            tool_result_blocks.append({
+                "type": "tool_result",
+                "tool_use_id": tc_id,
+                "content": str(tr.get("result_json") or ""),
+            })
+
+    # Pad missing results so each tool_use has a paired tool_result.
+    for block in tool_use_blocks:
+        if block["id"] not in seen_results:
+            tool_result_blocks.append({
+                "type": "tool_result",
+                "tool_use_id": block["id"],
+                "is_error": True,
+                "content": "tool result not persisted",
+            })
+
+    return tool_use_blocks, tool_result_blocks
 
 
 def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
-    """Convert our agent_messages rows to pydantic-ai ModelMessage list."""
+    """Convert stored agent_messages rows to a pydantic-ai ModelMessage list.
+
+    Replays text turns AND tool calls so the LLM has full continuity. Tool
+    metadata (return values, call ids) is preserved when the installed
+    pydantic-ai version exposes ``ToolCallPart`` / ``ToolReturnPart``; older
+    versions silently fall back to text-only.
+    """
     try:
         from pydantic_ai.messages import (
             ModelRequest,
@@ -610,39 +668,136 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
     except ImportError:
         return []
 
+    # Tool parts are optional — older pydantic-ai installs lack them. The
+    # text-only history is still better than dropping the conversation.
+    try:
+        from pydantic_ai.messages import ToolCallPart, ToolReturnPart  # type: ignore
+        tools_supported = True
+    except ImportError:
+        ToolCallPart = ToolReturnPart = None  # type: ignore[assignment]
+        tools_supported = False
+
     out: list = []
     for h in history:
         role = h.get("role")
-        content = h.get("content")
-        text = (
-            content.get("text", "") if isinstance(content, dict) else str(content or "")
-        )
-        if not text or not text.strip():
-            continue
+        content = h.get("content") or {}
+        if not isinstance(content, dict):
+            content = {"text": str(content)}
+
         if role == "user":
-            out.append(ModelRequest(parts=[UserPromptPart(content=text)]))
-        elif role == "assistant":
-            out.append(ModelResponse(parts=[TextPart(content=text)]))
-        # tool / system rows skipped — pydantic-ai's tool-result history is
-        # rebuilt by the agent itself when re-invoking tools.
+            text = (content.get("text") or "").strip()
+            if text:
+                out.append(ModelRequest(parts=[UserPromptPart(content=text)]))
+            continue
+
+        if role != "assistant":
+            continue
+
+        text = (content.get("text") or "").strip()
+        record = content.get("tool_record") or []
+
+        # ── Without tool support, fall back to plain text replay ─────────────
+        if not tools_supported or not record:
+            if text:
+                out.append(ModelResponse(parts=[TextPart(content=text)]))
+            continue
+
+        # ── With tool support, walk the record and emit interleaved parts ────
+        # pydantic-ai expects ToolCallPart inside the assistant ModelResponse
+        # and ToolReturnPart inside the FOLLOWING ModelRequest. ToolReturnPart
+        # requires the tool_name (per pydantic-ai docs — it isn't resolved from
+        # tool_call_id), so we keep a call_id → name map as we walk.
+        assistant_parts: list = []
+        if text:
+            assistant_parts.append(TextPart(content=text))
+
+        call_names: dict[str, str] = {}
+        return_parts: list = []
+        seen_returns: set[str] = set()
+        for entry in record:
+            if not isinstance(entry, dict):
+                continue
+            if "call" in entry and isinstance(entry["call"], dict):
+                tc = entry["call"]
+                tc_id = str(tc.get("id") or "")
+                if not tc_id:
+                    continue
+                tool_name = str(tc.get("name") or "unknown")
+                call_names[tc_id] = tool_name
+                try:
+                    args = json.loads(tc.get("argsJson") or "{}")
+                except (TypeError, json.JSONDecodeError):
+                    args = {}
+                assistant_parts.append(ToolCallPart(
+                    tool_name=tool_name,
+                    args=args,
+                    tool_call_id=tc_id,
+                ))
+            elif "result" in entry and isinstance(entry["result"], dict):
+                tr = entry["result"]
+                tc_id = str(tr.get("tool_call_id") or "")
+                if not tc_id or tc_id in seen_returns:
+                    continue
+                seen_returns.add(tc_id)
+                return_parts.append(ToolReturnPart(
+                    tool_name=call_names.get(tc_id, "unknown"),
+                    content=str(tr.get("result_json") or ""),
+                    tool_call_id=tc_id,
+                ))
+
+        if assistant_parts:
+            out.append(ModelResponse(parts=assistant_parts))
+        if return_parts:
+            out.append(ModelRequest(parts=return_parts))
+
     return out
 
 
 def _history_to_anthropic_messages(history: list[dict]) -> list[dict]:
-    """Map our stored agent_messages rows to Anthropic message dicts."""
+    """Map stored agent_messages rows to Anthropic Messages API turns.
+
+    Replays text AND tool_use/tool_result blocks so the model sees what it
+    asked for and what came back, not just summarized text. Each assistant
+    row that issued tool calls is expanded into:
+
+        {role: assistant, content: [text?, tool_use_1, tool_use_2, ...]}
+        {role: user,      content: [tool_result_1, tool_result_2, ...]}
+
+    Plain text-only assistant turns collapse to a single string for brevity.
+    """
     out: list[dict] = []
     for h in history:
         role = h.get("role")
-        content = h.get("content")
+        content = h.get("content") or {}
+        if not isinstance(content, dict):
+            content = {"text": str(content)}
+
         if role == "user":
-            text = content.get("text", "") if isinstance(content, dict) else str(content or "")
+            text = (content.get("text") or "").strip()
             if text:
                 out.append({"role": "user", "content": text})
-        elif role == "assistant":
-            text = content.get("text", "") if isinstance(content, dict) else str(content or "")
+            continue
+
+        if role != "assistant":
+            continue
+
+        text = (content.get("text") or "").strip()
+        tool_uses, tool_results = _expand_tool_record(content.get("tool_record"))
+
+        if not tool_uses:
             if text:
                 out.append({"role": "assistant", "content": text})
-        # tool / system rows skipped — not part of the bare conversation
+            continue
+
+        assistant_blocks: list[dict] = []
+        if text:
+            assistant_blocks.append({"type": "text", "text": text})
+        assistant_blocks.extend(tool_uses)
+        out.append({"role": "assistant", "content": assistant_blocks})
+
+        if tool_results:
+            out.append({"role": "user", "content": tool_results})
+
     return out
 
 

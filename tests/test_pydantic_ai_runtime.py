@@ -27,7 +27,7 @@ from backend.agent.runtime import (
     TokensUsedEvent,
     _build_pydantic_ai_model_id,
     _history_to_pydantic_ai_messages,
-    _make_pydantic_tool_wrapper,
+    _make_pa_tool,
 )
 
 
@@ -54,9 +54,14 @@ def test_build_pydantic_ai_model_id_requires_model():
         _build_pydantic_ai_model_id("openai", "")
 
 
-# ── Tool wrapper ──────────────────────────────────────────────────────────────
+# ── Tool wrapper (Tool.from_schema) ───────────────────────────────────────────
 
-def test_tool_wrapper_signature_matches_schema():
+def test_make_pa_tool_carries_name_description_schema():
+    """The Tool object pydantic-ai builds must carry our spec fields exactly —
+    that's how the LLM sees the tool, so any drift breaks the contract."""
+    pytest.importorskip("pydantic_ai")
+    from pydantic_ai import Tool
+
     spec = {
         "name": "search",
         "description": "Search something.",
@@ -65,25 +70,27 @@ def test_tool_wrapper_signature_matches_schema():
             "properties": {
                 "query": {"type": "string"},
                 "limit": {"type": "integer", "default": 10},
-                "exact": {"type": "boolean"},
             },
             "required": ["query"],
         },
         "fn": lambda args: {"hits": [args["query"]]},
     }
-    w = _make_pydantic_tool_wrapper(spec)
-    sig = inspect.signature(w)
-    params = sig.parameters
-    assert "query" in params and params["query"].annotation is str
-    assert "limit" in params and params["limit"].annotation is int
-    assert params["limit"].default == 10
-    assert "exact" in params and params["exact"].annotation is bool
-    # required vs optional handled correctly
-    assert params["query"].default is inspect.Parameter.empty
-    assert params["exact"].default is None
+    t = _make_pa_tool(Tool, spec)
+    assert t is not None
+    assert t.name == "search"
+    assert t.description == "Search something."
+    # Tool.from_schema stores the schema verbatim; check round-trip.
+    schema = getattr(t, "_parameters_json_schema", None) or t.function_schema.json_schema
+    assert schema["properties"]["query"]["type"] == "string"
+    assert schema["required"] == ["query"]
 
 
-def test_tool_wrapper_forwards_kwargs_as_dict_to_underlying_fn():
+def test_make_pa_tool_forwards_kwargs_as_dict_to_underlying_fn():
+    """Tool.from_schema invokes the function with **kwargs from the LLM. Our
+    wrapper must collapse those back into the dict shape our fn expects."""
+    pytest.importorskip("pydantic_ai")
+    from pydantic_ai import Tool
+
     received: dict = {}
 
     def fn(args):
@@ -100,15 +107,20 @@ def test_tool_wrapper_forwards_kwargs_as_dict_to_underlying_fn():
         },
         "fn": fn,
     }
-    w = _make_pydantic_tool_wrapper(spec)
-    out = w(x=3, y="hi")
+    t = _make_pa_tool(Tool, spec)
+    # Reach through to the underlying callable. Tool stores it as `function`.
+    inner = t.function
+    out = inner(x=3, y="hi")
     assert received == {"x": 3, "y": "hi"}
     assert out == {"ok": True, "got": {"x": 3, "y": "hi"}}
 
 
-def test_tool_wrapper_skips_non_callable_fn():
+def test_make_pa_tool_skips_non_callable_fn():
+    pytest.importorskip("pydantic_ai")
+    from pydantic_ai import Tool
+
     spec = {"name": "broken", "fn": "not-a-callable", "parameters": {}}
-    assert _make_pydantic_tool_wrapper(spec) is None
+    assert _make_pa_tool(Tool, spec) is None
 
 
 # ── Message history conversion ────────────────────────────────────────────────
@@ -145,6 +157,209 @@ def test_history_handles_string_content():
         {"role": "user", "content": "raw string"},
     ])
     assert len(out) == 1 and isinstance(out[0], ModelRequest)
+
+
+def test_history_replays_tool_calls_with_pydantic_ai_parts():
+    """Assistant turns with tool_record should expand into ModelResponse
+    (text + ToolCallPart) followed by ModelRequest (ToolReturnPart)."""
+    pytest.importorskip("pydantic_ai")
+    pytest.importorskip("pydantic_ai.messages")
+    try:
+        from pydantic_ai.messages import (
+            ModelRequest, ModelResponse,
+            TextPart, ToolCallPart, ToolReturnPart,
+        )
+    except ImportError:
+        pytest.skip("installed pydantic-ai lacks ToolCallPart / ToolReturnPart")
+
+    history = [
+        {"role": "user", "content": {"text": "list my jobs"}},
+        {"role": "assistant", "content": {
+            "text": "Sure — let me check.",
+            "tool_record": [
+                {"call": {
+                    "id": "tu_1",
+                    "name": "list_jobs",
+                    "argsJson": '{"limit": 5}',
+                    "status": "running",
+                }},
+                {"result": {
+                    "tool_call_id": "tu_1",
+                    "result_json": '[{"id": "j1"}]',
+                    "latency_ms": 42,
+                }},
+            ],
+        }},
+    ]
+    out = _history_to_pydantic_ai_messages(history)
+    # user → assistant (text + ToolCallPart) → user (ToolReturnPart)
+    assert len(out) == 3
+    assert isinstance(out[0], ModelRequest)
+    assert isinstance(out[1], ModelResponse)
+    assert isinstance(out[2], ModelRequest)
+
+    response_parts = out[1].parts
+    assert any(isinstance(p, TextPart) for p in response_parts)
+    tool_call_parts = [p for p in response_parts if isinstance(p, ToolCallPart)]
+    assert len(tool_call_parts) == 1
+    assert tool_call_parts[0].tool_name == "list_jobs"
+    assert tool_call_parts[0].tool_call_id == "tu_1"
+    assert tool_call_parts[0].args == {"limit": 5}
+
+    return_parts = [p for p in out[2].parts if isinstance(p, ToolReturnPart)]
+    assert len(return_parts) == 1
+    assert return_parts[0].tool_call_id == "tu_1"
+    # pydantic-ai requires tool_name on ToolReturnPart — must be carried over
+    # from the matching ToolCallPart, not left blank.
+    assert return_parts[0].tool_name == "list_jobs"
+    assert return_parts[0].content == '[{"id": "j1"}]'
+
+
+def test_history_pads_unmatched_tool_calls_pydantic_ai():
+    """If a tool call has no result (e.g. cap hit), we still need to surface
+    something so the model isn't left dangling. For pydantic-ai we just emit
+    the call without a return; the agent infrastructure will retry if needed."""
+    pytest.importorskip("pydantic_ai")
+    try:
+        from pydantic_ai.messages import ToolCallPart
+    except ImportError:
+        pytest.skip("installed pydantic-ai lacks ToolCallPart")
+
+    history = [
+        {"role": "assistant", "content": {
+            "text": "",
+            "tool_record": [
+                {"call": {"id": "tu_x", "name": "list_jobs", "argsJson": "{}"}},
+                # No matching result — pretend the loop hit the cap.
+            ],
+        }},
+    ]
+    out = _history_to_pydantic_ai_messages(history)
+    # One ModelResponse with the call; no ModelRequest follow-up.
+    assert len(out) == 1
+    tool_calls = [p for p in out[0].parts if isinstance(p, ToolCallPart)]
+    assert len(tool_calls) == 1
+
+
+# ── Anthropic-format converter — tool replay continuity ───────────────────────
+
+def test_anthropic_history_text_only_collapses_to_string():
+    from backend.agent.runtime import _history_to_anthropic_messages
+
+    out = _history_to_anthropic_messages([
+        {"role": "user", "content": {"text": "hi"}},
+        {"role": "assistant", "content": {"text": "hello back"}},
+    ])
+    assert out == [
+        {"role": "user", "content": "hi"},
+        {"role": "assistant", "content": "hello back"},
+    ]
+
+
+def test_anthropic_history_expands_tool_use_and_result():
+    from backend.agent.runtime import _history_to_anthropic_messages
+
+    history = [
+        {"role": "user", "content": {"text": "list my jobs"}},
+        {"role": "assistant", "content": {
+            "text": "Checking now.",
+            "tool_record": [
+                {"call": {
+                    "id": "tu_1",
+                    "name": "list_jobs",
+                    "argsJson": '{"limit": 5}',
+                }},
+                {"result": {
+                    "tool_call_id": "tu_1",
+                    "result_json": '[{"id": "j1"}]',
+                }},
+            ],
+        }},
+    ]
+    out = _history_to_anthropic_messages(history)
+    # user → assistant(text + tool_use) → user(tool_result)
+    assert len(out) == 3
+    assert out[0] == {"role": "user", "content": "list my jobs"}
+
+    asst = out[1]
+    assert asst["role"] == "assistant"
+    blocks = asst["content"]
+    assert blocks[0] == {"type": "text", "text": "Checking now."}
+    assert blocks[1] == {
+        "type": "tool_use",
+        "id": "tu_1",
+        "name": "list_jobs",
+        "input": {"limit": 5},
+    }
+
+    follow = out[2]
+    assert follow["role"] == "user"
+    assert follow["content"] == [{
+        "type": "tool_result",
+        "tool_use_id": "tu_1",
+        "content": '[{"id": "j1"}]',
+    }]
+
+
+def test_anthropic_history_pads_missing_results_with_error():
+    """Anthropic rejects history where a tool_use has no matching tool_result.
+    Synthesize an is_error result so playback always validates."""
+    from backend.agent.runtime import _history_to_anthropic_messages
+
+    out = _history_to_anthropic_messages([
+        {"role": "assistant", "content": {
+            "text": "",
+            "tool_record": [
+                {"call": {"id": "tu_x", "name": "list_jobs", "argsJson": "{}"}},
+            ],
+        }},
+    ])
+    # assistant turn carries the tool_use, synthetic user turn carries error result.
+    assert len(out) == 2
+    assert out[0]["content"][0] == {
+        "type": "tool_use",
+        "id": "tu_x",
+        "name": "list_jobs",
+        "input": {},
+    }
+    assert out[1]["content"] == [{
+        "type": "tool_result",
+        "tool_use_id": "tu_x",
+        "is_error": True,
+        "content": "tool result not persisted",
+    }]
+
+
+def test_anthropic_history_ignores_duplicate_results():
+    """Defensive: if persistence ever stored two results for the same call,
+    we keep only the first to avoid Anthropic rejecting the duplicate."""
+    from backend.agent.runtime import _history_to_anthropic_messages
+
+    out = _history_to_anthropic_messages([
+        {"role": "assistant", "content": {
+            "text": "",
+            "tool_record": [
+                {"call": {"id": "tu_1", "name": "x", "argsJson": "{}"}},
+                {"result": {"tool_call_id": "tu_1", "result_json": "first"}},
+                {"result": {"tool_call_id": "tu_1", "result_json": "second"}},
+            ],
+        }},
+    ])
+    assert out[1]["content"] == [{
+        "type": "tool_result",
+        "tool_use_id": "tu_1",
+        "content": "first",
+    }]
+
+
+def test_anthropic_history_drops_assistant_with_no_text_no_tools():
+    from backend.agent.runtime import _history_to_anthropic_messages
+
+    out = _history_to_anthropic_messages([
+        {"role": "user", "content": {"text": "hi"}},
+        {"role": "assistant", "content": {"text": "  ", "tool_record": []}},
+    ])
+    assert out == [{"role": "user", "content": "hi"}]
 
 
 # ── Stream contract — full async iteration with mocked pydantic-ai ────────────
@@ -266,6 +481,23 @@ class _FakeAgent:
         return _FakeRun(self._driver())
 
 
+class _FakeTool:
+    """Stand-in for ``pydantic_ai.Tool`` with the ``from_schema`` classmethod."""
+    def __init__(self, function, name="", description="", json_schema=None, takes_ctx=False):
+        self.function = function
+        self.name = name
+        self.description = description
+        self.json_schema = json_schema or {}
+        self.takes_ctx = takes_ctx
+
+    @classmethod
+    def from_schema(cls, function, name, description, json_schema, takes_ctx=False):
+        return cls(
+            function=function, name=name, description=description,
+            json_schema=json_schema, takes_ctx=takes_ctx,
+        )
+
+
 @pytest.fixture
 def patch_pydantic_ai(monkeypatch):
     """Wire fake pydantic-ai classes into the runtime's import path."""
@@ -273,9 +505,7 @@ def patch_pydantic_ai(monkeypatch):
     import sys
     fake_mod = type(sys)("pydantic_ai")
     fake_mod.Agent = _FakeAgent
-    fake_mod.Tool = lambda fn, name="", description="": {
-        "name": name, "description": description, "fn": fn,
-    }
+    fake_mod.Tool = _FakeTool
     monkeypatch.setitem(sys.modules, "pydantic_ai", fake_mod)
     # Re-use the real messages module to keep _history_to_pydantic_ai_messages
     # working with real types.
