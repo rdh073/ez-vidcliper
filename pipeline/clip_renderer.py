@@ -15,6 +15,8 @@ from typing import Any, Optional
 from pipeline.face_tracker import track_face_centers
 from pipeline.subtitle_styler import generate_karaoke_ass
 from pipeline.clipper import cut_clip, export_srt, sanitize_filename
+from pipeline._filter_graph import resolve_target_dims
+from pipeline._stitch import stitch_intro_outro
 
 
 @dataclass(frozen=True)
@@ -27,6 +29,7 @@ class RenderOptions:
     template: dict[str, Any] | None = None
     output_dir: str = "output"
     temp_dir: str = "temp"
+    aspect_ratio: str = "9:16"     # "9:16" | "1:1" | "16:9"
 
     def replace(self, **kw: Any) -> "RenderOptions":
         """Convenience wrapper around dataclasses.replace."""
@@ -58,7 +61,11 @@ def render_clip(
     clip_path = os.path.join(options.output_dir, clip_filename)
 
     is_vert = options.reframe in ("face", "blur", "center")
-    target_w, target_h = (1080, 1920) if is_vert else (in_w, in_h)
+    target_w, target_h = (
+        resolve_target_dims(options.aspect_ratio, in_w, in_h)
+        if is_vert
+        else (in_w, in_h)
+    )
 
     face_centers = None
     if options.reframe == "face":
@@ -90,7 +97,19 @@ def render_clip(
         template=options.template,
         in_w=in_w, in_h=in_h,
         temp_dir=options.temp_dir,
+        aspect_ratio=options.aspect_ratio,
     )
+
+    # Optional intro/outro stitching (Phase 4) — runs only if the brand
+    # template specifies one. Replaces clip_path in-place on success.
+    if options.template:
+        clip_path = stitch_intro_outro(
+            clip_path,
+            intro_path=str(options.template.get("intro_path") or ""),
+            outro_path=str(options.template.get("outro_path") or ""),
+            target_w=target_w, target_h=target_h,
+            temp_dir=options.temp_dir,
+        )
 
     clip_segments = [s for s in segments if s["end"] > start and s["start"] < end]
     srt_path = clip_path.replace(".mp4", ".srt")
@@ -118,7 +137,7 @@ def render_clip(
         "start": start,
         "end": end,
         "duration": round(end - start, 2),
-        "format": "9:16" if is_vert else "16:9",
+        "format": options.aspect_ratio if is_vert else "16:9",
         "reframe": options.reframe,
         "clip_path": clip_path,
         "srt_path": srt_path,

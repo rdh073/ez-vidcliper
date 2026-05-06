@@ -46,6 +46,7 @@ def cut_clip(
     in_w: int | None = None,
     in_h: int | None = None,
     temp_dir: str = "temp",
+    aspect_ratio: str = "9:16",
 ) -> str:
     """OpusClip-style render: cut → reframe → burn karaoke + hook (two ffmpeg passes)."""
     Path(os.path.dirname(output_path)).mkdir(parents=True, exist_ok=True)
@@ -69,6 +70,8 @@ def cut_clip(
         template=template,
         output_path=output_path,
         temp_dir=temp_dir,
+        aspect_ratio=aspect_ratio,
+        clip_duration=duration,
     )
 
     run_ffmpeg([

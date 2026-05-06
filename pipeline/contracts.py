@@ -79,6 +79,7 @@ class PipelineRunner(Protocol):
         min_dur: int = 30,
         max_dur: int = 180,
         reframe: str = "face",
+        aspect_ratio: str = "9:16",
         karaoke: bool = True,
         hook_overlay: bool = True,
         tracker: str = "auto",

@@ -12,6 +12,24 @@ from typing import Optional
 from ._render_utils import even, ff_escape, find_bold_font, write_hook_file
 
 
+# Output dimensions per aspect-ratio preset (Phase 4).
+ASPECT_PRESETS: dict[str, tuple[int, int]] = {
+    "9:16": (1080, 1920),
+    "1:1": (1080, 1080),
+    "16:9": (1920, 1080),
+}
+
+
+def resolve_target_dims(aspect_ratio: str, in_w: int, in_h: int) -> tuple[int, int]:
+    """Return ``(target_w, target_h)`` for a given aspect preset.
+
+    Unknown / explicit ``"source"`` falls back to the input's dimensions.
+    """
+    if aspect_ratio in ASPECT_PRESETS:
+        return ASPECT_PRESETS[aspect_ratio]
+    return in_w, in_h
+
+
 def build_filter_graph(
     *,
     reframe: str,
@@ -23,16 +41,28 @@ def build_filter_graph(
     template: dict | None = None,
     output_path: str,
     temp_dir: str,
+    aspect_ratio: str = "9:16",
+    clip_duration: float | None = None,
 ) -> tuple[str, bool]:
     """Build a ``filter_complex`` graph that takes [0:v] and produces [vout].
+
+    ``aspect_ratio`` ∈ ``{"9:16","1:1","16:9"}`` selects the output canvas;
+    when ``reframe="none"`` the source dimensions win regardless.
+
+    ``clip_duration`` (seconds) is required when the brand template carries a
+    ``cta_text`` so the CTA drawtext can fade in for the last N seconds via
+    ``enable='gte(t,duration-cta_duration_s)'``.
 
     Returns ``(graph_string, is_vertical)``.
     """
     is_vert = reframe in ("face", "blur", "center")
 
     if is_vert:
-        target_w, target_h = 1080, 1920
-        crop_w = even(int(in_h * 9 / 16))
+        target_w, target_h = resolve_target_dims(aspect_ratio, in_w, in_h)
+        # Crop width is derived from output aspect ratio so 1:1 / 16:9 don't
+        # over-crop a horizontal source.
+        crop_w = even(int(in_h * target_w / target_h))
+        crop_w = min(crop_w, in_w)
     else:
         target_w, target_h = in_w, in_h
         crop_w = in_w
@@ -101,13 +131,91 @@ def build_filter_graph(
     # 3) Karaoke ASS subtitles (optional)
     if karaoke_ass_path and os.path.exists(karaoke_ass_path):
         ass_arg = f"ass={ff_escape(karaoke_ass_path)}"
-        chain.append(f"[{last_label}]{ass_arg}[vout]")
-        last_label = "vout"
+        chain.append(f"[{last_label}]{ass_arg}[vkar]")
+        last_label = "vkar"
+
+    # 4) Logo overlay (Phase 4) — uses ffmpeg `movie` virtual source so the
+    # caller doesn't need to add a second -i input.
+    tpl = template or {}
+    logo_path = str(tpl.get("logo_path") or "").strip()
+    if logo_path and os.path.exists(logo_path):
+        logo_w = max(8, int(round(target_w * float(tpl.get("logo_scale_pct") or 0.08))))
+        logo_opacity = max(0.0, min(1.0, float(tpl.get("logo_opacity") or 0.85)))
+        margin = max(8, target_w // 60)
+        x_expr, y_expr = _logo_xy(
+            str(tpl.get("logo_position") or "top-right"), margin
+        )
+        # Load the logo as a virtual source, scale it, premultiply alpha by the
+        # configured opacity, then overlay onto the current chain head.
+        chain.append(
+            f"movie={ff_escape(logo_path)},format=rgba,"
+            f"scale={logo_w}:-1,"
+            f"colorchannelmixer=aa={logo_opacity:.2f}[logo]"
+        )
+        chain.append(f"[{last_label}][logo]overlay={x_expr}:{y_expr}[vlogo]")
+        last_label = "vlogo"
+
+    # 5) CTA drawtext (Phase 4) — bottom-center, last N seconds.
+    cta_text = str(tpl.get("cta_text") or "").strip()
+    cta_duration = float(tpl.get("cta_duration_s") or 3.0)
+    if cta_text and cta_duration > 0:
+        font = find_bold_font()
+        if font is not None:
+            cta_file = _write_cta_file(cta_text, output_path, temp_dir)
+            cta_size = max(14, int(round(target_h * 0.035)))
+            cta_pad = int(cta_size * 0.5)
+            cta_border = max(2, cta_size // 20)
+            # CTA shows for the last `cta_duration` seconds. If clip_duration
+            # is unknown (rerender from a partial context), fall back to a
+            # generous always-on tail by using `gte(t,0)`-style enable=1.
+            if clip_duration is None or clip_duration <= 0:
+                enable = "1"
+            else:
+                start_t = max(0.0, float(clip_duration) - float(cta_duration))
+                enable = f"gte(t,{start_t:.3f})"
+            cta_drawtext = (
+                f"drawtext="
+                f"fontfile={ff_escape(font)}:"
+                f"textfile={ff_escape(cta_file)}:"
+                f"reload=0:"
+                f"fontsize={cta_size}:"
+                f"fontcolor=white:"
+                f"borderw={cta_border}:bordercolor=black:"
+                f"box=1:boxcolor=black@0.55:boxborderw={cta_pad}:"
+                f"x=(w-text_w)/2:y=h-text_h-{cta_pad * 2}:"
+                f"enable='{enable}'"
+            )
+            chain.append(f"[{last_label}]{cta_drawtext}[vcta]")
+            last_label = "vcta"
 
     if last_label != "vout":
         chain.append(f"[{last_label}]null[vout]")
 
     return ";".join(chain), is_vert
+
+
+def _logo_xy(position: str, margin: int) -> tuple[str, str]:
+    """Map a position name to ffmpeg overlay x/y expressions."""
+    pos = (position or "top-right").lower()
+    if pos == "top-left":
+        return f"{margin}", f"{margin}"
+    if pos == "bottom-left":
+        return f"{margin}", f"H-h-{margin}"
+    if pos == "bottom-right":
+        return f"W-w-{margin}", f"H-h-{margin}"
+    # default: top-right
+    return f"W-w-{margin}", f"{margin}"
+
+
+def _write_cta_file(text: str, output_path: str, temp_dir: str) -> str:
+    """Persist CTA text to a temp file (avoids ffmpeg arg escaping)."""
+    import hashlib
+    digest = hashlib.md5((output_path + "::cta").encode()).hexdigest()[:8]
+    path = os.path.join(temp_dir, f"_cta_{digest}.txt")
+    os.makedirs(temp_dir, exist_ok=True)
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(text.strip())
+    return path
 
 
 def build_crop_expr(

@@ -57,6 +57,7 @@ def run_job(store: JobStore, job_id: str, settings: dict[str, Any]) -> None:
             min_dur=int(settings["min_dur"]),
             max_dur=int(settings["max_dur"]),
             reframe=str(settings["reframe"]),
+            aspect_ratio=str(settings.get("aspect_ratio", "9:16")),
             tracker=str(settings.get("tracker", "auto")),
             karaoke=bool(settings["karaoke"]),
             hook_overlay=bool(settings["hook_overlay"]),
@@ -108,6 +109,7 @@ def rerender_clip(store: JobStore, clip_id: int) -> None:
     highlight = _hydrate_highlight(clip)
     options = RenderOptions(
         reframe=str(clip.get("reframe") or settings.get("reframe", "face")),
+        aspect_ratio=str(settings.get("aspect_ratio", "9:16")),
         karaoke=bool(settings.get("karaoke", True)),
         hook_overlay=bool(settings.get("hook_overlay", True)),
         tracker=str(settings.get("tracker", "auto")),

@@ -24,6 +24,7 @@ def run_pipeline(
     min_dur: int = 30,
     max_dur: int = 180,
     reframe: str = "face",
+    aspect_ratio: str = "9:16",
     karaoke: bool = True,
     hook_overlay: bool = True,
     tracker: str = "auto",
@@ -40,7 +41,8 @@ def run_pipeline(
     return run_pipeline_with_context(
         source=source,
         num_clips=num_clips, min_dur=min_dur, max_dur=max_dur,
-        reframe=reframe, karaoke=karaoke, hook_overlay=hook_overlay,
+        reframe=reframe, aspect_ratio=aspect_ratio,
+        karaoke=karaoke, hook_overlay=hook_overlay,
         tracker=tracker, template=template,
         output_dir=output_dir, temp_dir=temp_dir,
         user_prompt=user_prompt,
@@ -57,6 +59,7 @@ def run_pipeline_with_context(
     min_dur: int = 30,
     max_dur: int = 180,
     reframe: str = "face",
+    aspect_ratio: str = "9:16",
     karaoke: bool = True,
     hook_overlay: bool = True,
     tracker: str = "auto",
@@ -138,6 +141,7 @@ def run_pipeline_with_context(
 
     render_opts = RenderOptions(
         reframe=reframe,
+        aspect_ratio=aspect_ratio,
         karaoke=karaoke,
         hook_overlay=hook_overlay,
         tracker=tracker,
@@ -197,6 +201,12 @@ if __name__ == "__main__":
         help="Mode reframe (default: face). 'none' = horizontal 16:9.",
     )
     parser.add_argument(
+        "--aspect-ratio", default="9:16",
+        choices=["9:16", "1:1", "16:9"],
+        help="Output aspect ratio (default: 9:16). Honored when --reframe is "
+             "face/blur/center; ignored for --reframe=none.",
+    )
+    parser.add_argument(
         "--tracker", default="auto",
         choices=["auto", "mediapipe", "haar", "scrfd"],
         help="Face tracker backend (default: auto). 'scrfd' = InsightFace, Apache-2.0.",
@@ -209,8 +219,9 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--llm-provider", default=None,
-        choices=[None, "gemini", "openai", "openrouter", "ollama"],
-        help="LLM provider for highlight selection. Default = $CLIPER_LLM_PROVIDER or 'gemini'. "
+        choices=[None, "claude_oauth", "gemini", "openai", "openrouter", "ollama"],
+        help="LLM provider for highlight selection. Default = $CLIPER_LLM_PROVIDER or auto. "
+             "'claude_oauth' is FREE for Claude Pro/Max subscribers (uses ~/.claude). "
              "'ollama' is FREE local; needs Ollama running + CLIPER_LLM_MODEL set.",
     )
     parser.add_argument(
@@ -234,6 +245,7 @@ if __name__ == "__main__":
         min_dur=args.min_dur,
         max_dur=args.max_dur,
         reframe=args.reframe,
+        aspect_ratio=args.aspect_ratio,
         karaoke=not args.no_karaoke,
         hook_overlay=not args.no_hook,
         tracker=args.tracker,
