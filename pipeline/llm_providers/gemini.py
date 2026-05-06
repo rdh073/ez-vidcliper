@@ -6,7 +6,7 @@ import os
 from google import genai
 
 
-DEFAULT_MODEL = "models/gemini-2.5-flash-lite"
+DEFAULT_MODEL = "gemini-2.5-flash-lite"
 
 
 def call(prompt: str, model: str | None = None) -> str:
