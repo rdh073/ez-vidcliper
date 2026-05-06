@@ -14,7 +14,6 @@ import type {
   AgentSession,
   AssistantTurn,
   Message,
-  ToolCall,
   UserTurn,
 } from "../components/agent/types";
 
@@ -30,7 +29,7 @@ interface UseAgentReturn {
   isStreaming: boolean;
   error: string | null;
   send: (text: string) => Promise<void>;
-  newSession: () => Promise<void>;
+  newSession: () => Promise<AgentSession>;
 }
 
 function nowIso() { return new Date().toISOString(); }

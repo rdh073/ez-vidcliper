@@ -51,7 +51,7 @@ export function ProgressPanel({ jobId, events }: ProgressPanelProps) {
       <pre className="mt-4 max-h-40 overflow-auto rounded-xl bg-vc-soft p-3 font-mono text-[0.72rem] leading-6 text-vc-muted">
         {events.length === 0
           ? "Waiting for events…"
-          : events.map((e, i) => `[${e.progress.toString().padStart(3, " ")}%] ${e.message}`).join("\n")}
+          : events.map((e) => `[${e.progress.toString().padStart(3, " ")}%] ${e.message}`).join("\n")}
       </pre>
     </section>
   );
