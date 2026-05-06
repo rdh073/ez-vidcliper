@@ -239,6 +239,7 @@ class _LangGraphState(TypedDict, total=False):
     tool_uses: list[dict]
     stop_reason: str | None
     loop_count: int
+    executed_tool_signatures: list[str]
 
 
 class LangGraphAgentRuntime:
@@ -459,6 +460,20 @@ def _build_generic_provider_graph(
                 "loop_count": int(state.get("loop_count") or 0) + 1,
             }
 
+        signatures = list(state.get("executed_tool_signatures") or [])
+        signature = _tool_call_signature(tool_call)
+        if signature in signatures:
+            final_text = _duplicate_tool_message(tool_call)
+            writer({"event": "token", "text": final_text})
+            messages.append({"role": "assistant", "content": final_text})
+            return {
+                "messages": messages,
+                "tool_uses": [],
+                "stop_reason": "end_turn",
+                "loop_count": int(state.get("loop_count") or 0) + 1,
+                "executed_tool_signatures": signatures,
+            }
+
         writer({"event": "tool_call", "tool_call": tool_call})
         messages.append({
             "role": "assistant",
@@ -474,12 +489,14 @@ def _build_generic_provider_graph(
     async def run_tools(state: _LangGraphState) -> _LangGraphState:
         writer = get_stream_writer()
         messages = list(state.get("messages", []))
+        signatures = list(state.get("executed_tool_signatures") or [])
 
         for tool_call in state.get("tool_uses", []):
             tool_call_id = str(tool_call.get("id") or "")
             tool_name = str(tool_call.get("name") or "")
             fn = tool_fns.get(tool_name)
             args = _parse_tool_args(tool_call.get("argsJson"))
+            signature = _tool_call_signature(tool_call)
 
             if fn is None:
                 error = f"unknown tool: {tool_name}"
@@ -505,6 +522,8 @@ def _build_generic_provider_graph(
                     "role": "tool",
                     "content": f"{tool_name} result: {result_json}",
                 })
+                if signature not in signatures:
+                    signatures.append(signature)
             except Exception as exc:  # noqa: BLE001
                 writer({
                     "event": "tool_error",
@@ -516,15 +535,28 @@ def _build_generic_provider_graph(
                     "content": f"{tool_name} error: {exc}",
                 })
 
-        return {"messages": messages, "tool_uses": []}
+        return {"messages": messages, "tool_uses": [], "executed_tool_signatures": signatures}
 
     async def tool_loop_error(state: _LangGraphState) -> _LangGraphState:
         writer = get_stream_writer()
+        error = f"tool loop hit MAX_TOOL_LOOPS={max_tool_loops}"
+        for tool_call in state.get("tool_uses", []):
+            writer({
+                "event": "tool_error",
+                "tool_call_id": str(tool_call.get("id") or ""),
+                "error": error,
+            })
+        writer({"event": "token", "text": f"{error}. I stopped before repeating more tools."})
         writer({
             "event": "error",
-            "error": f"tool loop hit MAX_TOOL_LOOPS={max_tool_loops}",
+            "error": error,
         })
-        return state
+        messages = list(state.get("messages", []))
+        messages.append({
+            "role": "assistant",
+            "content": f"{error}. I stopped before repeating more tools.",
+        })
+        return {"messages": messages, "tool_uses": []}
 
     def next_after_model(state: _LangGraphState) -> str:
         if state.get("stop_reason") == "tool_use" and state.get("tool_uses"):
@@ -575,6 +607,8 @@ def _build_claude_oauth_graph(
         tool_uses: list[dict] = []
         assistant_blocks: list[dict] = []
         stop_reason: str | None = None
+        duplicate_tool_text = ""
+        signatures = list(state.get("executed_tool_signatures") or [])
 
         async for payload in turn_iter:
             kind = payload.get("type")
@@ -587,6 +621,13 @@ def _build_claude_oauth_graph(
                     assistant_blocks.append({"type": "text", "text": text})
             elif kind == "tool_call":
                 tool_call = payload["tool_call"]
+                signature = _tool_call_signature(tool_call)
+                if signature in signatures:
+                    duplicate_tool_text = _duplicate_tool_message(tool_call)
+                    writer({"event": "token", "text": duplicate_tool_text})
+                    assistant_blocks.append({"type": "text", "text": duplicate_tool_text})
+                    stop_reason = "end_turn"
+                    continue
                 tool_uses.append(tool_call)
                 assistant_blocks.append({
                     "type": "tool_use",
@@ -596,7 +637,8 @@ def _build_claude_oauth_graph(
                 })
                 writer({"event": "tool_call", "tool_call": tool_call})
             elif kind == "stop_reason":
-                stop_reason = payload.get("stop_reason")
+                if not duplicate_tool_text:
+                    stop_reason = payload.get("stop_reason")
             elif kind == "usage":
                 writer({
                     "event": "tokens_used",
@@ -610,14 +652,16 @@ def _build_claude_oauth_graph(
 
         return {
             "messages": messages,
-            "tool_uses": tool_uses,
-            "stop_reason": stop_reason,
+            "tool_uses": [] if duplicate_tool_text else tool_uses,
+            "stop_reason": "end_turn" if duplicate_tool_text else stop_reason,
             "loop_count": int(state.get("loop_count") or 0) + 1,
+            "executed_tool_signatures": signatures,
         }
 
     async def run_tools(state: _LangGraphState) -> _LangGraphState:
         writer = get_stream_writer()
         tool_results: list[dict] = []
+        signatures = list(state.get("executed_tool_signatures") or [])
 
         for tool_call in state.get("tool_uses", []):
             tool_call_id = str(tool_call.get("id") or "")
@@ -635,6 +679,7 @@ def _build_claude_oauth_graph(
                 continue
 
             args = _parse_tool_args(tool_call.get("argsJson"))
+            signature = _tool_call_signature(tool_call)
             start = asyncio.get_event_loop().time()
             try:
                 result = await asyncio.to_thread(fn, args)
@@ -651,6 +696,8 @@ def _build_claude_oauth_graph(
                     "tool_use_id": tool_call_id,
                     "content": result_json,
                 })
+                if signature not in signatures:
+                    signatures.append(signature)
             except Exception as exc:  # noqa: BLE001
                 writer({
                     "event": "tool_error",
@@ -667,15 +714,28 @@ def _build_claude_oauth_graph(
         messages = list(state.get("messages", []))
         if tool_results:
             messages.append({"role": "user", "content": tool_results})
-        return {"messages": messages, "tool_uses": []}
+        return {"messages": messages, "tool_uses": [], "executed_tool_signatures": signatures}
 
     async def tool_loop_error(state: _LangGraphState) -> _LangGraphState:
         writer = get_stream_writer()
+        error = f"tool loop hit MAX_TOOL_LOOPS={max_tool_loops}"
+        for tool_call in state.get("tool_uses", []):
+            writer({
+                "event": "tool_error",
+                "tool_call_id": str(tool_call.get("id") or ""),
+                "error": error,
+            })
+        writer({"event": "token", "text": f"{error}. I stopped before repeating more tools."})
         writer({
             "event": "error",
-            "error": f"tool loop hit MAX_TOOL_LOOPS={max_tool_loops}",
+            "error": error,
         })
-        return state
+        messages = list(state.get("messages", []))
+        messages.append({
+            "role": "assistant",
+            "content": f"{error}. I stopped before repeating more tools.",
+        })
+        return {"messages": messages, "tool_uses": []}
 
     def next_after_model(state: _LangGraphState) -> str:
         if state.get("stop_reason") == "tool_use" and state.get("tool_uses"):
@@ -804,6 +864,22 @@ def _generic_tool_catalog(tool_specs: list[dict]) -> str:
             f"  args_schema: {json.dumps(schema, ensure_ascii=False, default=str)}"
         )
     return "\n".join(rows) or "(none)"
+
+
+def _tool_call_signature(tool_call: dict) -> str:
+    """Stable per-turn identity for idempotent tool execution."""
+    name = str(tool_call.get("name") or "").strip()
+    args = _parse_tool_args(tool_call.get("argsJson"))
+    args_json = json.dumps(args, ensure_ascii=False, sort_keys=True, default=str)
+    return f"{name}:{args_json}"
+
+
+def _duplicate_tool_message(tool_call: dict) -> str:
+    name = str(tool_call.get("name") or "tool").strip() or "tool"
+    return (
+        f"I already ran {name} with those arguments in this turn. "
+        "I stopped instead of repeating the same tool call."
+    )
 
 
 def _parse_generic_provider_reply(raw: str) -> tuple[str, dict | None]:

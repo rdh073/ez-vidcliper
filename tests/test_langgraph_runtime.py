@@ -317,6 +317,121 @@ async def test_langgraph_runtime_executes_generic_provider_tool_loop(monkeypatch
     assert len(prompts) == 2
 
 
+@pytest.mark.asyncio
+async def test_langgraph_runtime_stops_duplicate_generic_tool_call(monkeypatch):
+    prompts: list[str] = []
+    tool_args: list[dict] = []
+
+    def fake_get_provider(name=None):
+        assert name == "deepseek"
+
+        def call(prompt: str, model: str | None = None) -> str:
+            prompts.append(prompt)
+            return json.dumps({
+                "answer": None,
+                "tool_call": {
+                    "name": "echo_tool",
+                    "args": {"value": 3},
+                },
+            })
+
+        return call
+
+    def echo_tool(args: dict) -> dict:
+        tool_args.append(args)
+        return {"echo": args["value"]}
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_get_provider)
+
+    runtime = LangGraphAgentRuntime()
+    events = [event async for event in runtime.stream(
+        user_text="call echo",
+        history=[],
+        provider="deepseek",
+        model="deepseek-chat",
+        tools=[{
+            "name": "echo_tool",
+            "description": "Echo a value.",
+            "parameters": {
+                "type": "object",
+                "properties": {"value": {"type": "integer"}},
+                "required": ["value"],
+            },
+            "fn": echo_tool,
+        }],
+        deps={},
+    )]
+
+    names = [type(event).__name__ for event in events]
+    assert names == [
+        "ToolCallEvent", "ToolResultEvent", "TokenEvent", "DoneEvent",
+    ]
+    assert tool_args == [{"value": 3}]
+    assert "already ran echo_tool" in next(e.text for e in events if isinstance(e, TokenEvent))
+    assert len(prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_langgraph_runtime_closes_pending_tool_on_loop_cap(monkeypatch):
+    prompts: list[str] = []
+    tool_args: list[dict] = []
+
+    def fake_get_provider(name=None):
+        assert name == "deepseek"
+
+        def call(prompt: str, model: str | None = None) -> str:
+            prompts.append(prompt)
+            return json.dumps({
+                "answer": None,
+                "tool_call": {
+                    "name": "echo_tool",
+                    "args": {"value": len(prompts)},
+                },
+            })
+
+        return call
+
+    def echo_tool(args: dict) -> dict:
+        tool_args.append(args)
+        return {"echo": args["value"]}
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_get_provider)
+
+    runtime = LangGraphAgentRuntime()
+    runtime.MAX_TOOL_LOOPS = 2
+    events = [event async for event in runtime.stream(
+        user_text="call echo",
+        history=[],
+        provider="deepseek",
+        model="deepseek-chat",
+        tools=[{
+            "name": "echo_tool",
+            "description": "Echo a value.",
+            "parameters": {
+                "type": "object",
+                "properties": {"value": {"type": "integer"}},
+                "required": ["value"],
+            },
+            "fn": echo_tool,
+        }],
+        deps={},
+    )]
+
+    names = [type(event).__name__ for event in events]
+    assert names == [
+        "ToolCallEvent",
+        "ToolResultEvent",
+        "ToolCallEvent",
+        "ToolErrorEvent",
+        "TokenEvent",
+        "ErrorEvent",
+        "DoneEvent",
+    ]
+    assert tool_args == [{"value": 1}]
+    assert "MAX_TOOL_LOOPS=2" in next(e.error for e in events if isinstance(e, ToolErrorEvent))
+    assert "MAX_TOOL_LOOPS=2" in next(e.text for e in events if isinstance(e, TokenEvent))
+
+
 def test_runtime_factory_picks_langgraph_when_env_set(monkeypatch):
     monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "langgraph")
     runtime_mod.reset_runtime()
