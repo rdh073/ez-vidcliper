@@ -41,10 +41,17 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
   }, [commands, query]);
 
   useEffect(() => {
+    if (activeIdx >= filtered.length) {
+      setActiveIdx(Math.max(0, filtered.length - 1));
+    }
+  }, [activeIdx, filtered.length]);
+
+  useEffect(() => {
     if (!open) return;
     setQuery("");
     setActiveIdx(0);
-    inputRef.current?.focus();
+    const frame = window.requestAnimationFrame(() => inputRef.current?.focus());
+    return () => window.cancelAnimationFrame(frame);
   }, [open]);
 
   useEffect(() => {
@@ -53,11 +60,13 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
       if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
       if (e.key === "ArrowDown") {
         e.preventDefault();
+        if (filtered.length === 0) return;
         setActiveIdx((i) => (i + 1) % Math.max(1, filtered.length));
         return;
       }
       if (e.key === "ArrowUp") {
         e.preventDefault();
+        if (filtered.length === 0) return;
         setActiveIdx((i) => (i - 1 + filtered.length) % Math.max(1, filtered.length));
         return;
       }
@@ -76,16 +85,17 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-vc-bg/75 px-4 pt-[20vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-vc-bg/80 px-4 pt-[18vh]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised shadow-vc"
+        className="w-full max-w-lg overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised shadow-vc"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="border-b border-vc-border px-3 py-2">
+          <p className="mb-2 font-mono text-[0.62rem] uppercase text-vc-faint">Slash commands</p>
           <input
             ref={inputRef}
             value={query}
@@ -104,7 +114,7 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
                 type="button"
                 onMouseEnter={() => setActiveIdx(i)}
                 onClick={() => { onPick(c); onClose(); }}
-                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition ${
+                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition-colors ${
                   i === activeIdx
                     ? "bg-vc-accent/10 text-vc-accent"
                     : "text-vc-text hover:bg-vc-soft"

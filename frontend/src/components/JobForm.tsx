@@ -76,6 +76,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
 
   const valid =
     source.trim().length > 0 && minDur < maxDur && numClips >= 1 && numClips <= 20;
+  const durationWindow = `${minDur}-${maxDur}s`;
 
   function submit() {
     if (!valid) return;
@@ -94,128 +95,173 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   }
 
   return (
-    <section className="rounded-vc border border-vc-border bg-vc-panel p-4 shadow-vc-flat">
-      <div className="mb-3 flex items-end justify-between gap-3">
-        <div>
-          <p className="text-[0.68rem] font-semibold uppercase text-vc-faint">
-            Source
+    <section className="vc-control-panel overflow-hidden rounded-vc">
+      <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_260px]">
+        <div className="border-b border-vc-divider p-4 lg:border-b-0 lg:border-r">
+          <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+                Launch brief
+              </p>
+              <h2 className="mt-1 font-display text-xl font-semibold text-vc-text">
+                Generate a review queue
+              </h2>
+              <p className="mt-1 max-w-2xl text-xs leading-5 text-vc-muted">
+                Start from a URL, path, or upload, then constrain the output for vertical review.
+              </p>
+            </div>
+            <span className="rounded-full border border-vc-border bg-vc-soft px-2.5 py-1 font-mono text-[0.62rem] uppercase text-vc-faint">
+              {valid ? "ready" : "needs source"}
+            </span>
+          </div>
+
+          <div className="flex gap-2">
+            <input
+              id="job-source"
+              name="source"
+              aria-label="Source URL or local video path"
+              value={source}
+              onChange={(e) => {
+                setSource(e.target.value);
+                // Manual edit clears any previous upload context.
+                if (uploadedInfo) setUploadedInfo(null);
+              }}
+              placeholder="https://youtube.com/watch?v=... or /path/to/video.mp4"
+              className="min-w-0 flex-1 rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            />
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              disabled={uploadingPct !== null}
+              aria-label="Browse for a local video file"
+              title="Browse local files (MP4 / MOV / WebM / MKV)"
+              className="shrink-0 rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm text-vc-muted transition-colors hover:border-vc-borderStrong hover:text-vc-text disabled:opacity-50"
+            >
+              {uploadingPct !== null ? `${uploadingPct}%` : "Browse"}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v,.avi"
+              onChange={handleFilePicked}
+              className="hidden"
+            />
+          </div>
+
+          {uploadedInfo && (
+            <p className="mt-2 truncate text-xs text-vc-faint">
+              <span className="text-vc-success">Uploaded</span>{" "}
+              <span className="font-mono">{uploadedInfo.name}</span>{" "}
+              <span className="font-mono">({fmtSize(uploadedInfo.size)})</span>
+            </p>
+          )}
+          {uploadError && (
+            <p className="mt-2 text-xs text-vc-error">Upload failed: {uploadError}</p>
+          )}
+
+          <div className="mt-5 grid gap-4 xl:grid-cols-[1fr_1fr]">
+            <div>
+              <p className="mb-3 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+                Output limits
+              </p>
+              <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
+                <NumberInput name="num_clips"  label="Clips"        value={numClips} min={1} max={20}  onChange={setNumClips} />
+                <NumberInput name="min_dur"    label="Min dur (s)"  value={minDur}   min={5} max={300} onChange={setMinDur} />
+                <NumberInput name="max_dur"    label="Max dur (s)"  value={maxDur}   min={5} max={600} onChange={setMaxDur} />
+              </div>
+            </div>
+
+            <div>
+              <p className="mb-3 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+                Format controls
+              </p>
+              <div className="grid gap-3">
+                <SelectInput<ReframeMode>
+                  name="reframe"
+                  label="Reframe"
+                  value={reframe}
+                  options={REFRAME_LABELS}
+                  onChange={setReframe}
+                />
+                <SelectInput<AspectRatio>
+                  name="aspect_ratio"
+                  label="Aspect ratio"
+                  value={aspectRatio}
+                  options={ASPECT_LABELS}
+                  onChange={setAspectRatio}
+                  disabled={reframe === "none"}
+                />
+                <SelectInput<Tracker>
+                  name="tracker"
+                  label="Tracker"
+                  value={tracker}
+                  options={TRACKER_LABELS}
+                  onChange={setTracker}
+                  disabled={reframe !== "face"}
+                />
+              </div>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap gap-3">
+            <Toggle label="Karaoke captions" value={karaoke} onChange={setKaraoke} />
+            <Toggle label="Hook overlay" value={hookOverlay} onChange={setHookOverlay} />
+          </div>
+
+          <p className="mb-2 mt-5 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+            Agent guidance
           </p>
-          <p className="mt-1 text-xs text-vc-muted">Queue a video from a URL, path, or local file.</p>
+          <textarea
+            id="job-user-prompt"
+            name="user_prompt"
+            aria-label="Optional natural-language guidance for highlight selection"
+            value={userPrompt}
+            onChange={(e) => setUserPrompt(e.target.value)}
+            rows={3}
+            placeholder="Focus on moments where the speaker discusses pricing strategy."
+            className="w-full resize-none rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+          />
+
+          {minDur >= maxDur && (
+            <p className="mt-3 text-xs text-vc-error">Min duration must be less than max.</p>
+          )}
         </div>
+
+        <aside className="flex flex-col justify-between gap-4 bg-vc-soft/70 p-4">
+          <div>
+            <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+              Run summary
+            </p>
+            <dl className="mt-3 space-y-2 text-xs">
+              <SummaryRow label="Target" value={`${numClips} clips`} />
+              <SummaryRow label="Window" value={durationWindow} />
+              <SummaryRow label="Frame" value={reframe === "none" ? "source" : aspectRatio} />
+              <SummaryRow label="Tracker" value={reframe === "face" ? tracker : "not used"} />
+              <SummaryRow label="Captions" value={karaoke ? "enabled" : "off"} />
+              <SummaryRow label="Hook" value={hookOverlay ? "enabled" : "off"} />
+            </dl>
+          </div>
+
+          <button
+            type="button"
+            onClick={submit}
+            disabled={!valid || disabled}
+            className="w-full rounded-md bg-vc-accent px-4 py-3 text-sm font-semibold text-white shadow-vc-flat transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            Generate clips
+          </button>
+        </aside>
       </div>
-
-      <div className="flex gap-2">
-        <input
-          id="job-source"
-          name="source"
-          aria-label="Source URL or local video path"
-          value={source}
-          onChange={(e) => {
-            setSource(e.target.value);
-            // Manual edit clears any previous upload context.
-            if (uploadedInfo) setUploadedInfo(null);
-          }}
-          placeholder="https://youtube.com/watch?v=... or /path/to/video.mp4"
-          className="flex-1 rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none transition focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
-        />
-        <button
-          type="button"
-          onClick={() => fileInputRef.current?.click()}
-          disabled={uploadingPct !== null}
-          aria-label="Browse for a local video file"
-          title="Browse local files (MP4 / MOV / WebM / MKV)"
-          className="shrink-0 rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:opacity-50"
-        >
-          {uploadingPct !== null ? `${uploadingPct}%` : "Browse"}
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v,.avi"
-          onChange={handleFilePicked}
-          className="hidden"
-        />
-      </div>
-
-      {uploadedInfo && (
-        <p className="mt-2 truncate text-xs text-vc-faint">
-          <span className="text-vc-success">Uploaded</span>{" "}
-          <span className="font-mono">{uploadedInfo.name}</span>{" "}
-          <span className="font-mono">({fmtSize(uploadedInfo.size)})</span>
-        </p>
-      )}
-      {uploadError && (
-        <p className="mt-2 text-xs text-vc-error">Upload failed: {uploadError}</p>
-      )}
-
-      <p className="mb-3 mt-5 text-[0.68rem] font-semibold uppercase text-vc-faint">
-        Output settings
-      </p>
-
-      <div className="grid gap-3 sm:grid-cols-3">
-        <NumberInput name="num_clips"  label="Clips"        value={numClips} min={1} max={20}  onChange={setNumClips} />
-        <NumberInput name="min_dur"    label="Min dur (s)"  value={minDur}   min={5} max={300} onChange={setMinDur} />
-        <NumberInput name="max_dur"    label="Max dur (s)"  value={maxDur}   min={5} max={600} onChange={setMaxDur} />
-      </div>
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <SelectInput<ReframeMode>
-          name="reframe"
-          label="Reframe"
-          value={reframe}
-          options={REFRAME_LABELS}
-          onChange={setReframe}
-        />
-        <SelectInput<AspectRatio>
-          name="aspect_ratio"
-          label="Aspect ratio"
-          value={aspectRatio}
-          options={ASPECT_LABELS}
-          onChange={setAspectRatio}
-          disabled={reframe === "none"}
-        />
-        <SelectInput<Tracker>
-          name="tracker"
-          label="Tracker"
-          value={tracker}
-          options={TRACKER_LABELS}
-          onChange={setTracker}
-          disabled={reframe !== "face"}
-        />
-      </div>
-
-      <div className="mt-4 flex flex-wrap gap-3">
-        <Toggle label="Karaoke captions" value={karaoke} onChange={setKaraoke} />
-        <Toggle label="Hook overlay" value={hookOverlay} onChange={setHookOverlay} />
-      </div>
-
-      <p className="mb-2 mt-5 text-[0.68rem] font-semibold uppercase text-vc-faint">
-        Prompt (optional)
-      </p>
-      <textarea
-        id="job-user-prompt"
-        name="user_prompt"
-        aria-label="Optional natural-language guidance for highlight selection"
-        value={userPrompt}
-        onChange={(e) => setUserPrompt(e.target.value)}
-        rows={2}
-        placeholder="e.g. Focus on moments where the speaker discusses pricing strategy"
-        className="w-full resize-none rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
-      />
-
-      {minDur >= maxDur && (
-        <p className="mt-3 text-xs text-vc-error">Min duration must be less than max.</p>
-      )}
-
-      <button
-        type="button"
-        onClick={submit}
-        disabled={!valid || disabled}
-        className="mt-5 w-full rounded-md bg-vc-accent px-4 py-3 text-sm font-semibold text-[#06201d] shadow-vc-flat transition hover:bg-vc-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
-      >
-        Generate clips
-      </button>
     </section>
+  );
+}
+
+function SummaryRow({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="flex items-center justify-between gap-3 border-b border-vc-divider pb-2">
+      <dt className="text-vc-faint">{label}</dt>
+      <dd className="truncate font-mono text-vc-text">{value}</dd>
+    </div>
   );
 }
 
@@ -237,7 +283,7 @@ function NumberInput({
         max={max}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent"
+        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent"
       />
     </label>
   );
@@ -263,7 +309,7 @@ function SelectInput<T extends string>({
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         disabled={disabled}
-        className="w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent disabled:opacity-50"
+        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent disabled:opacity-50"
       >
         {(Object.keys(options) as T[]).map((k) => (
           <option key={k} value={k}>{options[k]}</option>
@@ -280,10 +326,10 @@ function Toggle({
     <button
       type="button"
       onClick={() => onChange(!value)}
-      className={`flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition ${
+      className={`flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition-colors ${
         value
           ? "border-vc-accent/50 bg-vc-accent/10 text-vc-text"
-          : "border-vc-border bg-vc-soft text-vc-muted"
+          : "border-vc-border bg-vc-bg/45 text-vc-muted hover:border-vc-borderStrong hover:text-vc-text"
       }`}
     >
       <span

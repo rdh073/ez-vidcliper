@@ -140,7 +140,7 @@ export function BrollPanel() {
               type="button"
               onClick={runPexels}
               disabled={searching || !pexelsQuery.trim()}
-              className="rounded-md bg-vc-accent px-3 py-2 text-[0.7rem] font-semibold text-[#06201d] transition hover:bg-vc-accent/90 disabled:opacity-40"
+              className="rounded-md bg-vc-accent px-3 py-2 text-[0.7rem] font-semibold text-white transition-colors hover:bg-vc-accentHover disabled:opacity-40"
             >
               {searching ? "Searching..." : "Search"}
             </button>
@@ -165,7 +165,7 @@ export function BrollPanel() {
                     <button
                       type="button"
                       onClick={() => savePexelsHit(h)}
-                      className="rounded-md bg-vc-accent/15 px-2 py-0.5 text-[0.65rem] text-vc-accent transition hover:bg-vc-accent/25"
+                      className="rounded-md bg-vc-accent/15 px-2 py-0.5 text-[0.65rem] text-vc-accent transition-colors hover:bg-vc-accent/25"
                     >
                       Save
                     </button>

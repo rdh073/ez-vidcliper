@@ -23,13 +23,28 @@ export function PipelineSidebar({ onSelectJob }: Props) {
 
   const stages = useMemo(() => deriveStages(events), [events]);
   const showStages = view === "running" && activeJobId !== null;
+  const doneCount = stages.filter((stage) => stage.status === "done").length;
+  const activeStage = stages.find((stage) => stage.status === "active");
 
   return (
     <aside className="flex h-full flex-col gap-3 p-3">
+      <section className="vc-control-panel rounded-vc p-3">
+        <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
+          Operation
+        </p>
+        <div className="mt-3 grid grid-cols-2 gap-2">
+          <MiniStat label="Jobs" value={jobs.length.toString()} />
+          <MiniStat label="Stages" value={`${doneCount}/${stages.length}`} />
+        </div>
+        <p className="mt-3 truncate text-xs text-vc-muted">
+          {activeStage ? activeStage.message || activeStage.label : showStages ? "Pipeline is running" : "Select or launch a job"}
+        </p>
+      </section>
+
       {showStages && (
-        <section className="rounded-vc border border-vc-border bg-vc-panel">
+        <section className="vc-control-panel overflow-hidden rounded-vc">
           <div className="border-b border-vc-divider px-3 py-2">
-            <p className="text-[0.68rem] font-semibold uppercase text-vc-faint">
+            <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
               Pipeline
             </p>
           </div>
@@ -56,12 +71,11 @@ export function PipelineSidebar({ onSelectJob }: Props) {
 function StageRow({ stage, index }: { stage: StageItem; index: number }) {
   const dot = STATUS_DOT[stage.status];
   const text = STATUS_TEXT[stage.status];
+  const rail = STATUS_RAIL[stage.status];
 
   return (
     <li
-      className={`flex items-start gap-2.5 px-3 py-2 ${
-        stage.status === "active" ? "bg-vc-progress/10" : ""
-      }`}
+      className={`flex items-start gap-2.5 border-l-2 px-3 py-2 ${rail}`}
     >
       <span
         className="mt-1.5 flex h-2 w-2 shrink-0 items-center justify-center"
@@ -98,6 +112,22 @@ const STATUS_TEXT: Record<StageItem["status"], string> = {
   failed: "text-vc-error",
 };
 
+const STATUS_RAIL: Record<StageItem["status"], string> = {
+  pending: "border-transparent",
+  active: "border-vc-progress bg-vc-progress/10",
+  done: "border-vc-success/60",
+  failed: "border-vc-error bg-vc-error/10",
+};
+
+function MiniStat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-md border border-vc-border bg-vc-soft px-2.5 py-2">
+      <p className="font-mono text-[0.58rem] uppercase text-vc-faint">{label}</p>
+      <p className="mt-0.5 font-mono text-sm text-vc-text">{value}</p>
+    </div>
+  );
+}
+
 // Job history
 
 const JOB_STATUS_COLOR: Record<Job["status"], string> = {
@@ -105,6 +135,13 @@ const JOB_STATUS_COLOR: Record<Job["status"], string> = {
   processing: "text-vc-progress",
   completed: "text-vc-success",
   failed: "text-vc-error",
+};
+
+const JOB_STATUS_BORDER: Record<Job["status"], string> = {
+  queued: "border-l-vc-faint/50",
+  processing: "border-l-vc-progress",
+  completed: "border-l-vc-success",
+  failed: "border-l-vc-error",
 };
 
 function JobHistorySection({
@@ -119,35 +156,57 @@ function JobHistorySection({
   compact: boolean;
 }) {
   const [open, setOpen] = useState(!compact);
+  const [query, setQuery] = useState("");
+  const filteredJobs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return jobs;
+    return jobs.filter((job) =>
+      job.id.toLowerCase().includes(q)
+      || job.source.toLowerCase().includes(q)
+      || job.status.toLowerCase().includes(q),
+    );
+  }, [jobs, query]);
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col rounded-vc border border-vc-border bg-vc-panel">
+    <section className="vc-control-panel flex min-h-0 flex-1 flex-col overflow-hidden rounded-vc">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="flex w-full items-center justify-between border-b border-vc-divider px-3 py-2 text-[0.68rem] font-semibold uppercase text-vc-faint transition hover:text-vc-text"
+        className="flex w-full items-center justify-between border-b border-vc-divider px-3 py-2 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint transition-colors hover:text-vc-text"
       >
         <span>Job history ({jobs.length})</span>
-        <span className="text-[0.68rem] normal-case text-vc-muted">
+        <span className="font-sans text-[0.68rem] normal-case text-vc-muted">
           {open ? "Hide" : "Show"}
         </span>
       </button>
 
       {open && (
-        <div className="min-h-0 flex-1 p-2">
+        <div className="flex min-h-0 flex-1 flex-col p-2">
+          {jobs.length > 3 && (
+            <input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Filter jobs"
+              aria-label="Filter job history"
+              className="mb-2 rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-xs outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent"
+            />
+          )}
           {jobs.length === 0 && <p className="px-1 py-2 text-xs text-vc-muted">No jobs yet.</p>}
-          <ol className="space-y-1.5 overflow-auto text-sm">
-            {jobs.map((j) => {
+          {jobs.length > 0 && filteredJobs.length === 0 && (
+            <p className="px-1 py-2 text-xs text-vc-muted">No matching jobs.</p>
+          )}
+          <ol className="min-h-0 flex-1 space-y-1.5 overflow-auto text-sm">
+            {filteredJobs.map((j) => {
               const active = j.id === activeJobId;
               return (
                 <li key={j.id}>
                   <button
                     type="button"
                     onClick={() => onSelect(j.id)}
-                    className={`group w-full rounded-md border px-3 py-2 text-left transition ${
+                    className={`group w-full rounded-md border border-l-2 px-3 py-2 text-left transition-colors ${
                       active
                         ? "border-vc-accent/40 bg-vc-accent/10"
-                        : "border-transparent bg-vc-soft hover:border-vc-borderStrong"
+                        : `border-transparent bg-vc-soft/75 hover:border-vc-borderStrong ${JOB_STATUS_BORDER[j.status]}`
                     }`}
                   >
                     <div className="flex items-center justify-between gap-2">
@@ -159,7 +218,7 @@ function JobHistorySection({
                       </span>
                     </div>
                     <p className="mt-1 truncate text-xs text-vc-text">{j.source}</p>
-                    <p className="mt-0.5 text-[0.62rem] text-vc-faint">
+                    <p className="mt-0.5 font-mono text-[0.62rem] text-vc-faint">
                       {j.clip_count ?? 0} clips, {j.progress}%
                     </p>
                   </button>

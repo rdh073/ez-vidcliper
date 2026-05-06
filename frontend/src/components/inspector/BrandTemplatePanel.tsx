@@ -351,7 +351,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           type="button"
           onClick={save}
           disabled={busy}
-          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-[#06201d] transition hover:bg-vc-accent/90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-vc-accentHover disabled:opacity-40"
         >
           {busy ? "Saving..." : template ? "Save" : "Create"}
         </button>

@@ -5,30 +5,30 @@
 @layer base {
   html, body, #root {
     height: 100%;
-    background: #11130F;
-    color: #F6F3EA;
+    background: #0A0D12;
+    color: #EEF3FF;
   }
   ::selection {
-    background: rgba(20, 184, 166, 0.35);
+    background: rgba(91, 126, 248, 0.35);
   }
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #151914;
+    background: #0D1219;
   }
   ::-webkit-scrollbar-thumb {
-    background: #343C32;
-    border-radius: 8px;
+    background: #263244;
+    border-radius: 6px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #4B5848;
+    background: #3A4A63;
   }
 
   :focus { outline: none; }
   :focus-visible {
-    outline: 2px solid #14B8A6;
+    outline: 2px solid #5B7EF8;
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -50,7 +50,10 @@
 
 @layer utilities {
   .vc-stage-gradient {
-    background: linear-gradient(180deg, #12150f 0%, #151914 48%, #10130f 100%);
+    background:
+      radial-gradient(circle at 70% 0%, rgba(91, 126, 248, 0.10), transparent 32rem),
+      radial-gradient(circle at 4% 12%, rgba(6, 182, 212, 0.06), transparent 26rem),
+      linear-gradient(180deg, #0a0d12 0%, #0e141c 48%, #090c11 100%);
   }
   .vc-tabular {
     font-feature-settings: "tnum" 1, "lnum" 1;
@@ -72,19 +75,19 @@
     bottom: 0;
     left: 2px;
     right: 2px;
-    background: #2A3129;
-    transition: background 120ms ease-out;
+    background: rgba(160, 190, 255, 0.08);
+    transition: background-color 120ms ease-out;
   }
-  .vc-splitter:hover::after { background: #4B5848; }
+  .vc-splitter:hover::after { background: rgba(185, 214, 255, 0.24); }
   .vc-splitter:focus-visible {
     outline: none;
   }
   .vc-splitter:focus-visible::after {
-    background: #14B8A6;
+    background: #5B7EF8;
     left: 1px;
     right: 1px;
   }
-  .vc-splitter[data-active="true"]::after { background: #14B8A6; }
+  .vc-splitter[data-active="true"]::after { background: #5B7EF8; }
 
   .vc-pane-header {
     display: flex;
@@ -92,29 +95,29 @@
     justify-content: space-between;
     height: 36px;
     padding: 0 10px 0 12px;
-    background: #151914;
-    border-bottom: 1px solid #2A3129;
+    background: #0D1219;
+    border-bottom: 1px solid rgba(160, 190, 255, 0.08);
     font-family: "Plus Jakarta Sans", Inter, system-ui;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
     letter-spacing: 0;
     text-transform: uppercase;
-    color: #94978C;
+    color: #6F7C94;
     flex-shrink: 0;
   }
 
   .vc-pane-strip {
     width: 36px;
     height: 100%;
-    background: #1E231C;
+    background: #111821;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background 120ms ease-out;
+    transition: background-color 120ms ease-out;
   }
-  .vc-pane-strip:hover { background: #252B22; }
+  .vc-pane-strip:hover { background: #17202B; }
   .vc-pane-strip > span {
     writing-mode: vertical-rl;
     transform: rotate(180deg);
@@ -123,9 +126,35 @@
     font-weight: 600;
     letter-spacing: 0;
     text-transform: uppercase;
-    color: #94978C;
+    color: #6F7C94;
   }
-  .vc-pane-strip:hover > span { color: #F6F3EA; }
+  .vc-pane-strip:hover > span { color: #EEF3FF; }
+
+  .vc-control-panel {
+    border: 1px solid rgba(160, 190, 255, 0.14);
+    background: rgba(17, 24, 33, 0.88);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+
+  .vc-status-dot {
+    position: relative;
+  }
+  .vc-status-dot::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+    border-radius: 9999px;
+    background: currentColor;
+    opacity: 0.42;
+    transform: scale(0.75);
+    animation: vc-dot-pulse 2s ease-in-out infinite;
+    will-change: transform, opacity;
+  }
+
+  @keyframes vc-dot-pulse {
+    0% { opacity: 0.42; transform: scale(0.75); }
+    70%, 100% { opacity: 0; transform: scale(1.35); }
+  }
 
   [class*="tracking-"] {
     letter-spacing: 0 !important;

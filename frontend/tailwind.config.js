@@ -1,35 +1,36 @@
 /** @type {import('tailwindcss').Config} */
-// "Studio Ops" tokens: neutral editing surfaces, teal execution state, and
-// amber/orange scoring accents for a dense production dashboard.
+// "Control Room" tokens: blue-graphite operational surfaces, cool execution
+// accents, and warm attention states for a dense agent/workbench UI.
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
         vc: {
-          bg: "#11130F",
-          soft: "#171A15",
-          panel: "#1E231C",
-          raised: "#252B22",
-          border: "#343C32",
-          borderStrong: "#4B5848",
+          bg: "#0A0D12",
+          soft: "#10151D",
+          panel: "#111821",
+          raised: "#17202B",
+          border: "rgba(160,190,255,0.14)",
+          borderStrong: "rgba(185,214,255,0.24)",
 
-          text: "#F6F3EA",
-          muted: "#B8B3A7",
-          faint: "#94978C",
+          text: "#EEF3FF",
+          muted: "#A5AFC4",
+          faint: "#6F7C94",
 
-          accent: "#14B8A6",
-          vital: "#F97316",
+          accent: "#5B7EF8",
+          accentHover: "#7A96FF",
+          vital: "#F1BE64",
 
-          score: "#F59E0B",
-          progress: "#38BDF8",
-          success: "#34D399",
-          warn: "#EAB308",
-          error: "#F87171",
+          score: "#F1BE64",
+          progress: "#06B6D4",
+          success: "#22C55E",
+          warn: "#F1BE64",
+          error: "#EF4444",
 
-          divider: "#2A3129",
-          dividerActive: "#14B8A6",
-          paneHeader: "#151914",
+          divider: "rgba(160,190,255,0.08)",
+          dividerActive: "#5B7EF8",
+          paneHeader: "#0D1219",
         },
       },
       fontFamily: {
@@ -38,11 +39,11 @@ export default {
         mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular"],
       },
       boxShadow: {
-        vc: "0 10px 30px rgba(0,0,0,.28)",
-        "vc-flat": "0 1px 0 rgba(255,255,255,.05)",
+        vc: "0 18px 50px rgba(0,0,0,.34)",
+        "vc-flat": "inset 0 1px 0 rgba(255,255,255,.04)",
       },
       borderRadius: {
-        vc: "8px",
+        vc: "6px",
       },
     },
   },

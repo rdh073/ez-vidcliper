@@ -7,6 +7,7 @@ import { ProgressPanel } from "./components/ProgressPanel";
 import { ClipGallery } from "./components/ClipGallery";
 import { PipelineSidebar } from "./components/PipelineSidebar";
 import { Inspector } from "./components/Inspector";
+import { StatusBar } from "./components/StatusBar";
 import { AgentPanel } from "./components/agent";
 import { AgentProviderSwitch } from "./components/agent/AgentProviderSwitch";
 import { PaneSplitter } from "./components/layout/PaneSplitter";
@@ -328,10 +329,12 @@ export default function App() {
       )}
 
       {!isDesktop && layout.agentVisible && (
-        <div className="fixed inset-x-0 bottom-0 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc">
+        <div className="fixed inset-x-0 bottom-7 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc">
           <AgentPanel jobId={activeJobId} />
         </div>
       )}
+
+      <StatusBar />
     </main>
   );
 }

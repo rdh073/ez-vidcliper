@@ -61,6 +61,20 @@ export function AgentPanel({ jobId, provider, model }: Props) {
       />
 
       <div className="relative z-10 flex h-full min-h-0 flex-col">
+        <div className="border-b border-vc-divider bg-vc-soft/55 px-4 py-2">
+          <div className="flex flex-wrap items-center gap-2 font-mono text-[0.62rem] uppercase text-vc-faint">
+            <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
+              {session?.model ?? "session pending"}
+            </span>
+            <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
+              {jobId ? `job ${jobId.slice(0, 8)}` : "global"}
+            </span>
+            <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
+              tools visible in timeline
+            </span>
+          </div>
+        </div>
+
         <MessageStream messages={messages} isStreaming={isStreaming} />
 
         {error && (

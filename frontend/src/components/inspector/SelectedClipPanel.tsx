@@ -152,7 +152,7 @@ export function SelectedClipPanel() {
           type="button"
           onClick={save}
           disabled={!dirty || !windowValid || busy}
-          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-[#06201d] shadow-vc-flat transition hover:bg-vc-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-white shadow-vc-flat transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
         >
           {busy ? "Saving..." : "Save edits"}
         </button>

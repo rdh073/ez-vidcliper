@@ -43,7 +43,7 @@ export function Inspector() {
   return (
     <div className="flex h-full flex-col" aria-label="Inspector">
       <nav className="border-b border-vc-divider bg-vc-panel px-3 py-2" role="tablist">
-        <div className="grid grid-cols-4 gap-1 rounded-md border border-vc-border bg-vc-soft p-0.5">
+        <div className="grid grid-cols-4 gap-1 rounded-md border border-vc-border bg-vc-bg/60 p-0.5">
           {(["job", "brand", "broll", "clip"] as Tab[]).map((t) => (
             <button
               key={t}
@@ -51,10 +51,10 @@ export function Inspector() {
               role="tab"
               aria-selected={tab === t}
               onClick={() => setTab(t)}
-              className={`rounded px-2 py-1.5 text-[0.7rem] transition ${
+              className={`rounded px-2 py-1.5 font-mono text-[0.65rem] transition-colors ${
                 tab === t
                   ? "bg-vc-accent/15 text-vc-accent"
-                  : "text-vc-muted hover:bg-vc-panel hover:text-vc-text"
+                  : "text-vc-muted hover:bg-vc-raised hover:text-vc-text"
               }`}
             >
               {LABELS[t]}

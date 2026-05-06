@@ -1,27 +1,87 @@
+import { useMemo } from "react";
+
+import { useAppStore, useLastEvent } from "../store/useAppStore";
+
 interface HeaderProps {
   onNewJob: () => void;
 }
 
 export function Header({ onNewJob }: HeaderProps) {
+  const jobs = useAppStore((s) => s.jobs);
+  const activeJob = useAppStore((s) => s.activeJob);
+  const clips = useAppStore((s) => s.clips);
+  const lastEvent = useLastEvent();
+  const counts = useMemo(
+    () => ({
+      running: jobs.filter((job) => job.status === "processing" || job.status === "queued").length,
+      completed: jobs.filter((job) => job.status === "completed").length,
+      failed: jobs.filter((job) => job.status === "failed").length,
+    }),
+    [jobs],
+  );
+  const status = lastEvent?.status ?? activeJob?.status ?? "ready";
+  const progress = lastEvent?.progress ?? activeJob?.progress ?? 0;
+
   return (
-    <header className="flex shrink-0 items-center justify-between border-b border-vc-divider bg-vc-paneHeader px-5 py-3">
-      <div className="min-w-0">
-        <h1 className="font-display text-lg font-semibold leading-tight text-vc-text">
-          VidCliper Workbench
-        </h1>
-        <p className="mt-0.5 text-xs text-vc-muted">
-          Pipeline, review, brand controls, and agent operations in one workspace.
-        </p>
+    <header className="flex shrink-0 items-center justify-between gap-4 border-b border-vc-divider bg-vc-paneHeader px-5 py-3">
+      <div className="flex min-w-0 items-center gap-4">
+        <div className="grid h-10 w-10 shrink-0 place-items-center rounded-md border border-vc-border bg-vc-soft font-mono text-sm font-semibold text-vc-accent shadow-vc-flat">
+          VC
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <h1 className="font-display text-lg font-semibold leading-tight text-vc-text">
+              VidCliper Control
+            </h1>
+            <span className="rounded-full border border-vc-border bg-vc-soft px-2 py-0.5 font-mono text-[0.6rem] uppercase text-vc-faint">
+              {status}
+            </span>
+          </div>
+          <p className="mt-0.5 truncate text-xs text-vc-muted">
+            Pipeline launch, review queue, inspector, and agent controls.
+          </p>
+        </div>
       </div>
-      <div className="flex items-center gap-2">
+      <div className="hidden items-center gap-2 xl:flex">
+        <Metric label="Running" value={counts.running} tone="text-vc-progress" />
+        <Metric label="Complete" value={counts.completed} tone="text-vc-success" />
+        <Metric label="Failed" value={counts.failed} tone="text-vc-error" />
+        <Metric label="Clips" value={clips.length} tone="text-vc-score" />
+        <div className="h-8 w-px bg-vc-divider" />
+        <div className="min-w-24 rounded-md border border-vc-border bg-vc-soft px-3 py-1.5">
+          <div className="mb-1 flex items-center justify-between gap-2 font-mono text-[0.6rem] uppercase text-vc-faint">
+            <span>Progress</span>
+            <span>{progress}%</span>
+          </div>
+          <div className="h-1 overflow-hidden rounded-full bg-vc-bg">
+            <div
+              className="h-full rounded-full bg-vc-accent"
+              style={{ width: `${Math.max(0, Math.min(100, progress))}%` }}
+            />
+          </div>
+        </div>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        <span className="hidden rounded-md border border-vc-border bg-vc-soft px-2 py-1 font-mono text-[0.65rem] text-vc-faint lg:inline-flex">
+          Cmd/Ctrl K
+        </span>
         <button
           type="button"
           onClick={onNewJob}
-          className="rounded-md bg-vc-accent px-4 py-2 text-sm font-semibold text-[#06201d] shadow-vc-flat transition hover:bg-vc-accent/90 hover:shadow-vc active:translate-y-px"
+          className="rounded-md bg-vc-accent px-4 py-2 text-sm font-semibold text-white shadow-vc-flat transition-colors hover:bg-vc-accentHover active:scale-[0.98]"
         >
           New job
         </button>
       </div>
     </header>
+  );
+}
+
+function Metric({ label, value, tone }: { label: string; value: number; tone: string }) {
+  return (
+    <div className="rounded-md border border-vc-border bg-vc-soft px-3 py-1.5">
+      <p className="font-mono text-[0.6rem] uppercase text-vc-faint">{label}</p>
+      <p className={`mt-0.5 font-mono text-sm ${tone}`}>{value}</p>
+    </div>
   );
 }
