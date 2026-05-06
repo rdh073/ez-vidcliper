@@ -3,6 +3,7 @@
  * Override with VITE_API_URL for production builds.
  */
 import type {
+  BrandTemplate,
   Clip,
   CreateJobRequest,
   Job,
@@ -64,6 +65,28 @@ export const api = {
 
   clipFileUrl: (id: number, kind: "mp4" | "srt") =>
     `${BASE}/clips/${id}/file?kind=${kind}`,
+
+  // ── Brand templates ────────────────────────────────────────────────────────
+
+  listTemplates: () =>
+    request<{ templates: BrandTemplate[] }>("/brand-templates"),
+
+  createTemplate: (body: Partial<BrandTemplate> & { name: string }) =>
+    request<BrandTemplate>("/brand-templates", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  patchTemplate: (id: number, body: Partial<BrandTemplate>) =>
+    request<BrandTemplate>(`/brand-templates/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(body),
+    }),
+
+  deleteTemplate: (id: number) =>
+    fetch(`${BASE}/brand-templates/${id}`, { method: "DELETE" }).then(
+      (r) => { if (!r.ok && r.status !== 204) throw new Error(`${r.status}`); },
+    ),
 
   /** Subscribe to live job progress via SSE. Returns an unsubscribe fn. */
   subscribeProgress(

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "../lib/api";
+import { useAppStore } from "../store/useAppStore";
 import type { Clip } from "../types";
 
 interface ClipCardProps {
@@ -22,7 +23,10 @@ function fmtTime(seconds: number): string {
 
 export function ClipCard({ clip, onUpdated }: ClipCardProps) {
   const [busy, setBusy] = useState(false);
+  const selectClip = useAppStore((s) => s.selectClip);
+  const selectedClipId = useAppStore((s) => s.selectedClipId);
   const score = clip.virality_score;
+  const isSelected = selectedClipId === clip.id;
   const meta = clip.metadata ?? {};
   const subScores = [
     ["Hook", meta.hook_score],
@@ -51,7 +55,12 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
   }
 
   return (
-    <article className="rounded-vc border border-vc-border bg-vc-panel p-4 transition hover:border-vc-borderStrong">
+    <article
+      onClick={() => selectClip(clip.id)}
+      className={`cursor-pointer rounded-vc border bg-vc-panel p-4 transition hover:border-vc-borderStrong ${
+        isSelected ? "border-vc-accent shadow-vc" : "border-vc-border"
+      }`}
+    >
       <div className="aspect-[9/16] overflow-hidden rounded-xl bg-vc-soft">
         <video
           src={api.clipFileUrl(clip.id, "mp4")}

@@ -1,6 +1,27 @@
 export type ReframeMode = "face" | "blur" | "center" | "none";
-export type Tracker = "auto" | "mediapipe" | "haar";
+export type Tracker = "auto" | "mediapipe" | "haar" | "scrfd";
 export type SortMode = "chrono" | "score";
+export type Transcriber =
+  | "groq" | "faster_whisper" | "openai_whisper"
+  | "openai_gpt4o" | "openai_gpt4o_mini";
+export type LlmProvider = "gemini" | "openai" | "openrouter" | "ollama";
+
+export interface BrandTemplate {
+  id: number;
+  name: string;
+  caption_font_name: string;
+  caption_font_size_pct: number;
+  caption_primary_color: string;
+  caption_secondary_color: string;
+  caption_outline_color: string;
+  caption_outline_width: number;
+  caption_shadow_color: string;
+  caption_margin_v_pct: number;
+  hook_font_size_pct: number;
+  hook_box_alpha: number;
+  created_at: string;
+  updated_at: string;
+}
 
 export interface CreateJobRequest {
   source: string;
