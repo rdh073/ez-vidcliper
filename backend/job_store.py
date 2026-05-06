@@ -30,6 +30,11 @@ class JobStore:
                     settings_json TEXT NOT NULL,
                     result_json TEXT,
                     error TEXT,
+                    video_path TEXT,
+                    transcript_json TEXT,
+                    scenes_json TEXT,
+                    in_w INTEGER,
+                    in_h INTEGER,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL,
                     completed_at TEXT
@@ -41,6 +46,7 @@ class JobStore:
                     clip_index INTEGER NOT NULL,
                     title TEXT NOT NULL,
                     hook TEXT NOT NULL DEFAULT '',
+                    reason TEXT NOT NULL DEFAULT '',
                     virality_score INTEGER NOT NULL DEFAULT 0,
                     start REAL NOT NULL DEFAULT 0,
                     end REAL NOT NULL DEFAULT 0,
@@ -49,8 +55,10 @@ class JobStore:
                     reframe TEXT NOT NULL DEFAULT '',
                     clip_path TEXT NOT NULL DEFAULT '',
                     srt_path TEXT NOT NULL DEFAULT '',
+                    liked INTEGER,
                     metadata_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL,
                     FOREIGN KEY(job_id) REFERENCES jobs(id) ON DELETE CASCADE
                 );
 
@@ -59,8 +67,33 @@ class JobStore:
 
                 CREATE INDEX IF NOT EXISTS idx_clips_job_id
                     ON clips(job_id, clip_index);
+
+                CREATE INDEX IF NOT EXISTS idx_clips_score
+                    ON clips(job_id, virality_score DESC);
                 """
             )
+
+            # Idempotent ALTERs for older databases
+            for col, ddl in [
+                ("video_path", "ALTER TABLE jobs ADD COLUMN video_path TEXT"),
+                ("transcript_json", "ALTER TABLE jobs ADD COLUMN transcript_json TEXT"),
+                ("scenes_json", "ALTER TABLE jobs ADD COLUMN scenes_json TEXT"),
+                ("in_w", "ALTER TABLE jobs ADD COLUMN in_w INTEGER"),
+                ("in_h", "ALTER TABLE jobs ADD COLUMN in_h INTEGER"),
+            ]:
+                try:
+                    db.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass  # column already exists
+            for col, ddl in [
+                ("reason", "ALTER TABLE clips ADD COLUMN reason TEXT NOT NULL DEFAULT ''"),
+                ("liked", "ALTER TABLE clips ADD COLUMN liked INTEGER"),
+                ("updated_at", "ALTER TABLE clips ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"),
+            ]:
+                try:
+                    db.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass
 
     def create_job(self, job_id: str, source: str, settings: dict[str, Any]) -> dict[str, Any]:
         now = _now()
@@ -99,16 +132,17 @@ class JobStore:
                 db.execute(
                     """
                     INSERT INTO clips (
-                        job_id, clip_index, title, hook, virality_score,
+                        job_id, clip_index, title, hook, reason, virality_score,
                         start, end, duration, format, reframe, clip_path,
-                        srt_path, metadata_json, created_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        srt_path, metadata_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         job_id,
                         int(clip.get("index", 0)),
                         str(clip.get("title", "")),
                         str(clip.get("hook", "")),
+                        str(clip.get("reason", "")),
                         int(clip.get("virality_score", 0)),
                         float(clip.get("start", 0)),
                         float(clip.get("end", 0)),
@@ -118,6 +152,7 @@ class JobStore:
                         str(clip.get("clip_path", "")),
                         str(clip.get("srt_path", "")),
                         json.dumps(clip, ensure_ascii=False),
+                        now,
                         now,
                     ),
                 )
@@ -153,7 +188,10 @@ class JobStore:
         if not fields:
             return
 
-        allowed = {"status", "progress", "message", "result_json", "error", "completed_at"}
+        allowed = {
+            "status", "progress", "message", "result_json", "error", "completed_at",
+            "video_path", "transcript_json", "scenes_json", "in_w", "in_h",
+        }
         updates = {key: value for key, value in fields.items() if key in allowed}
         if not updates:
             return
@@ -163,6 +201,52 @@ class JobStore:
         values = list(updates.values()) + [job_id]
         with self._connect() as db:
             db.execute(f"UPDATE jobs SET {assignments} WHERE id = ?", values)
+
+    def save_job_context(
+        self,
+        job_id: str,
+        *,
+        video_path: str,
+        transcript: dict,
+        scenes: list,
+        in_w: int,
+        in_h: int,
+    ) -> None:
+        """Persist post-ingest context so a clip can be re-rendered without re-running it all."""
+        self.update_job(
+            job_id,
+            video_path=video_path,
+            transcript_json=json.dumps(transcript, ensure_ascii=False),
+            scenes_json=json.dumps(scenes, ensure_ascii=False),
+            in_w=in_w,
+            in_h=in_h,
+        )
+
+    def get_clip(self, clip_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        return _decode_clip(row) if row else None
+
+    def update_clip(self, clip_id: int, **fields: Any) -> dict[str, Any] | None:
+        allowed = {
+            "title", "hook", "reason", "start", "end", "duration",
+            "virality_score", "format", "reframe",
+            "clip_path", "srt_path", "liked", "metadata_json",
+        }
+        updates = {k: v for k, v in fields.items() if k in allowed}
+        if not updates:
+            return self.get_clip(clip_id)
+        updates["updated_at"] = _now()
+        assignments = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [clip_id]
+        with self._connect() as db:
+            db.execute(f"UPDATE clips SET {assignments} WHERE id = ?", values)
+        return self.get_clip(clip_id)
+
+    def set_clip_reaction(self, clip_id: int, liked: bool | None) -> dict[str, Any] | None:
+        """liked: True / False / None (clears)."""
+        value = None if liked is None else (1 if liked else 0)
+        return self.update_clip(clip_id, liked=value)
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
@@ -184,14 +268,16 @@ class JobStore:
             ).fetchall()
         return [_decode_job(row) for row in rows]
 
-    def get_clips(self, job_id: str) -> list[dict[str, Any]]:
+    def get_clips(self, job_id: str, sort: str = "chrono") -> list[dict[str, Any]]:
+        """sort: 'chrono' (clip_index asc) or 'score' (virality_score desc)."""
+        order_by = (
+            "virality_score DESC, clip_index ASC, id ASC"
+            if sort == "score"
+            else "start ASC, clip_index ASC, id ASC"
+        )
         with self._connect() as db:
             rows = db.execute(
-                """
-                SELECT * FROM clips
-                WHERE job_id = ?
-                ORDER BY clip_index ASC, id ASC
-                """,
+                f"SELECT * FROM clips WHERE job_id = ? ORDER BY {order_by}",
                 (job_id,),
             ).fetchall()
         return [_decode_clip(row) for row in rows]

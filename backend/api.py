@@ -10,7 +10,7 @@ from fastapi import BackgroundTasks, FastAPI, HTTPException, Query
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from main import run_pipeline
+from main import run_pipeline_with_context
 
 from .job_store import JobStore, TERMINAL_STATUSES
 
@@ -84,11 +84,132 @@ def list_jobs(limit: int = Query(50, ge=1, le=200)) -> dict[str, object]:
 
 
 @app.get("/jobs/{job_id}")
-def get_job(job_id: str) -> dict[str, object]:
+def get_job(
+    job_id: str,
+    sort: Literal["chrono", "score"] = "chrono",
+) -> dict[str, object]:
     job = store.get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail="job not found")
-    return {"job": job, "clips": store.get_clips(job_id)}
+    return {"job": job, "clips": store.get_clips(job_id, sort=sort)}
+
+
+# ── Clip review (Phase 3) ──────────────────────────────────────────────────────
+
+class ClipPatchRequest(BaseModel):
+    title: str | None = Field(None, max_length=200)
+    hook: str | None = Field(None, max_length=200)
+    reason: str | None = Field(None, max_length=2000)
+    start: float | None = Field(None, ge=0)
+    end: float | None = Field(None, ge=0)
+    virality_score: int | None = Field(None, ge=0, le=100)
+
+
+class ClipReactionRequest(BaseModel):
+    liked: bool | None  # True / False / null clears
+
+
+@app.get("/clips/{clip_id}")
+def get_clip(clip_id: int) -> dict[str, object]:
+    clip = store.get_clip(clip_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="clip not found")
+    return clip
+
+
+@app.patch("/clips/{clip_id}")
+def patch_clip(clip_id: int, payload: ClipPatchRequest) -> dict[str, object]:
+    clip = store.get_clip(clip_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="clip not found")
+
+    updates = _model_to_dict(payload)
+    updates = {k: v for k, v in updates.items() if v is not None}
+    if not updates:
+        return clip
+
+    new_start = updates.get("start", clip["start"])
+    new_end = updates.get("end", clip["end"])
+    if new_end <= new_start:
+        raise HTTPException(status_code=422, detail="end must be greater than start")
+    if "start" in updates or "end" in updates:
+        updates["duration"] = round(new_end - new_start, 2)
+
+    return store.update_clip(clip_id, **updates)
+
+
+@app.post("/clips/{clip_id}/reaction")
+def react_clip(clip_id: int, payload: ClipReactionRequest) -> dict[str, object]:
+    clip = store.get_clip(clip_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="clip not found")
+    return store.set_clip_reaction(clip_id, payload.liked)
+
+
+@app.post("/clips/{clip_id}/rerender", status_code=202)
+def rerender_clip(clip_id: int, background_tasks: BackgroundTasks) -> dict[str, object]:
+    clip = store.get_clip(clip_id)
+    if clip is None:
+        raise HTTPException(status_code=404, detail="clip not found")
+    job = store.get_job(clip["job_id"])
+    if job is None:
+        raise HTTPException(status_code=409, detail="parent job missing")
+    if not job.get("video_path"):
+        raise HTTPException(
+            status_code=409,
+            detail="job context not persisted; rerun the parent job first",
+        )
+
+    background_tasks.add_task(_rerender_clip, clip_id)
+    return {"clip_id": clip_id, "status": "queued"}
+
+
+def _rerender_clip(clip_id: int) -> None:
+    from pipeline.clip_renderer import render_clip
+
+    clip = store.get_clip(clip_id)
+    if clip is None:
+        return
+    job = store.get_job(clip["job_id"])
+    if job is None or not job.get("video_path"):
+        return
+
+    transcript = json.loads(job.get("transcript_json") or '{"segments":[],"words":[]}')
+    settings = job.get("settings", {})
+
+    try:
+        new_info = render_clip(
+            video_path=str(job["video_path"]),
+            start=float(clip["start"]),
+            end=float(clip["end"]),
+            title=str(clip["title"]),
+            hook=str(clip["hook"]),
+            reason=str(clip.get("reason", "")),
+            virality_score=int(clip["virality_score"]),
+            index=int(clip["clip_index"]),
+            in_w=int(job["in_w"] or 1920),
+            in_h=int(job["in_h"] or 1080),
+            segments=transcript.get("segments", []),
+            words=transcript.get("words", []),
+            reframe=str(settings.get("reframe", clip.get("reframe", "face"))),
+            karaoke=bool(settings.get("karaoke", True)),
+            hook_overlay=bool(settings.get("hook_overlay", True)),
+            output_dir=str(settings.get("output_dir", "output")),
+            temp_dir=str(settings.get("temp_dir", "temp")),
+        )
+    except Exception as exc:
+        store.update_clip(clip_id, metadata_json=json.dumps({"error": str(exc)}))
+        return
+
+    store.update_clip(
+        clip_id,
+        clip_path=new_info["clip_path"],
+        srt_path=new_info["srt_path"],
+        duration=new_info["duration"],
+        format=new_info["format"],
+        reframe=new_info["reframe"],
+        metadata_json=json.dumps(new_info, ensure_ascii=False),
+    )
 
 
 @app.get("/jobs/{job_id}/events")
@@ -133,7 +254,7 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
         )
 
     try:
-        clips = run_pipeline(
+        result = run_pipeline_with_context(
             source=str(settings["source"]),
             num_clips=int(settings["num_clips"]),
             min_dur=int(settings["min_dur"]),
@@ -149,7 +270,15 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
         store.fail_job(job_id, str(exc))
         return
 
-    store.complete_job(job_id, clips)
+    store.save_job_context(
+        job_id,
+        video_path=result["video_path"],
+        transcript=result["transcript"],
+        scenes=result["scenes"],
+        in_w=result["in_w"],
+        in_h=result["in_h"],
+    )
+    store.complete_job(job_id, result["clips"])
 
 
 def _model_to_dict(model: BaseModel) -> dict[str, object]:

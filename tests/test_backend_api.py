@@ -34,18 +34,25 @@ def _stub_pipeline(*args, on_progress=None, **kwargs):
     if on_progress:
         on_progress("transcribe", 40, "stubbed")
         on_progress("done", 100, "stubbed")
-    return [
-        {
-            "index": 1, "title": "Stub", "hook": "TEST",
-            "virality_score": 85, "start": 0.0, "end": 30.0,
-            "duration": 30.0, "format": "9:16", "reframe": "face",
-            "clip_path": "/tmp/c.mp4", "srt_path": "/tmp/c.srt",
-        }
-    ]
+    return {
+        "clips": [
+            {
+                "index": 1, "title": "Stub", "hook": "TEST", "reason": "r",
+                "virality_score": 85, "start": 0.0, "end": 30.0,
+                "duration": 30.0, "format": "9:16", "reframe": "face",
+                "clip_path": "/tmp/c.mp4", "srt_path": "/tmp/c.srt",
+            }
+        ],
+        "video_path": "/tmp/source.mp4",
+        "transcript": {"segments": [], "words": []},
+        "scenes": [],
+        "in_w": 1920,
+        "in_h": 1080,
+    }
 
 
 def test_create_job_returns_202_and_persists(client):
-    with patch("backend.api.run_pipeline", side_effect=_stub_pipeline):
+    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
         r = client.post("/jobs", json={"source": "https://example.com/v"})
     assert r.status_code == 202
     body = r.json()
@@ -79,7 +86,7 @@ def test_create_job_rejects_out_of_range_clip_count(client):
 def test_create_job_propagates_pipeline_failure(client):
     def boom(*a, **k):
         raise RuntimeError("ffmpeg crashed")
-    with patch("backend.api.run_pipeline", side_effect=boom):
+    with patch("backend.api.run_pipeline_with_context", side_effect=boom):
         r = client.post("/jobs", json={"source": "x"})
     assert r.status_code == 202
     detail = client.get(r.json()["status_url"]).json()
@@ -96,7 +103,7 @@ def test_list_jobs_empty(client):
 
 
 def test_list_jobs_after_creation(client):
-    with patch("backend.api.run_pipeline", side_effect=_stub_pipeline):
+    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
         client.post("/jobs", json={"source": "x"})
         client.post("/jobs", json={"source": "y"})
     r = client.get("/jobs")
@@ -104,7 +111,7 @@ def test_list_jobs_after_creation(client):
 
 
 def test_list_jobs_limit(client):
-    with patch("backend.api.run_pipeline", side_effect=_stub_pipeline):
+    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
         for _ in range(3):
             client.post("/jobs", json={"source": "x"})
     r = client.get("/jobs?limit=1")
@@ -119,7 +126,7 @@ def test_get_job_404(client):
 
 
 def test_get_job_returns_settings_and_clips(client):
-    with patch("backend.api.run_pipeline", side_effect=_stub_pipeline):
+    with patch("backend.api.run_pipeline_with_context", side_effect=_stub_pipeline):
         post = client.post("/jobs", json={
             "source": "https://x",
             "num_clips": 3,
@@ -143,9 +150,16 @@ def test_progress_callback_updates_job_progress(client):
             f"/jobs/{kwargs.get('output_dir', '').split('/')[-1] if 'output_dir' in kwargs else ''}"
         ).status_code  # just trigger DB read
         on_progress("done", 100, "fin")
-        return []
+        return {
+            "clips": [],
+            "video_path": "/tmp/v.mp4",
+            "transcript": {"segments": [], "words": []},
+            "scenes": [],
+            "in_w": 1920,
+            "in_h": 1080,
+        }
 
-    with patch("backend.api.run_pipeline", side_effect=stub):
+    with patch("backend.api.run_pipeline_with_context", side_effect=stub):
         r = client.post("/jobs", json={"source": "x"})
     detail = client.get(r.json()["status_url"]).json()
     # After the run, final progress should reach 100 via complete_job

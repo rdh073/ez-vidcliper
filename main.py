@@ -9,14 +9,8 @@ from pipeline.audio_extractor import extract_audio
 from pipeline.transcriber import transcribe
 from pipeline.highlight_detector import detect_highlights
 from pipeline.scene_detector import detect_scenes, snap_to_scene
-from pipeline.face_tracker import track_face_centers
-from pipeline.subtitle_styler import generate_karaoke_ass
-from pipeline.clipper import (
-    cut_clip,
-    export_srt,
-    sanitize_filename,
-    probe_resolution,
-)
+from pipeline.clip_renderer import render_clip
+from pipeline.clipper import probe_resolution
 
 load_dotenv()
 
@@ -29,15 +23,39 @@ def run_pipeline(
     num_clips: int = 5,
     min_dur: int = 30,
     max_dur: int = 180,
-    reframe: str = "face",          # "face" | "blur" | "center" | "none"
+    reframe: str = "face",
     karaoke: bool = True,
     hook_overlay: bool = True,
     output_dir: str = "output",
     temp_dir: str = "temp",
     on_progress: Optional[ProgressCallback] = None,
 ) -> list[dict]:
-    """
-    Pipeline OpusClip-style.
+    """OpusClip-style pipeline. Returns just the clip metadata list."""
+    return run_pipeline_with_context(
+        source=source,
+        num_clips=num_clips, min_dur=min_dur, max_dur=max_dur,
+        reframe=reframe, karaoke=karaoke, hook_overlay=hook_overlay,
+        output_dir=output_dir, temp_dir=temp_dir,
+        on_progress=on_progress,
+    )["clips"]
+
+
+def run_pipeline_with_context(
+    source: str,
+    num_clips: int = 5,
+    min_dur: int = 30,
+    max_dur: int = 180,
+    reframe: str = "face",
+    karaoke: bool = True,
+    hook_overlay: bool = True,
+    output_dir: str = "output",
+    temp_dir: str = "temp",
+    on_progress: Optional[ProgressCallback] = None,
+) -> dict:
+    """Same as run_pipeline but also returns video_path, transcript, scenes, in_w, in_h.
+
+    The extra context lets a caller (e.g. backend rerender endpoint) re-cut a single
+    clip without paying for download/transcribe/scene-detect again.
     """
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     Path(temp_dir).mkdir(parents=True, exist_ok=True)
@@ -89,64 +107,25 @@ def run_pipeline(
     }.get(reframe, reframe)
     emit("render", 62, f"Rendering clips [{fmt_label}]")
 
-    is_vert = reframe in ("face", "blur", "center")
-    target_w, target_h = (1080, 1920) if is_vert else (in_w, in_h)
-
     results = []
     for i, h in enumerate(highlights, 1):
         start, end = snap_to_scene(h["start"], h["end"], scenes)
-        title = sanitize_filename(h["title"])
-        clip_filename = f"clip_{i:02d}_{title}.mp4"
-        clip_path = os.path.join(output_dir, clip_filename)
-
-        # Face track only if reframe=face
-        face_centers = None
-        if reframe == "face":
-            face_centers = track_face_centers(video_path, start, end, sample_fps=2.0)
-
-        # Karaoke ASS
-        karaoke_path = None
-        if karaoke and words:
-            karaoke_path = os.path.join(
-                temp_dir, f"_kara_{i:02d}_{title}.ass"
-            )
-            generate_karaoke_ass(
-                words, karaoke_path,
-                clip_start=start, clip_end=end,
-                width=target_w, height=target_h,
-            )
-
-        hook_text = h.get("hook") if hook_overlay else None
-
-        cut_clip(
-            video_path, start, end, clip_path,
-            reframe=reframe,
-            karaoke_ass_path=karaoke_path,
-            hook_text=hook_text,
-            face_centers=face_centers,
+        clip_info = render_clip(
+            video_path=video_path,
+            start=start, end=end,
+            title=h["title"],
+            hook=h.get("hook", ""),
+            reason=h["reason"],
+            virality_score=h["virality_score"],
+            index=i,
             in_w=in_w, in_h=in_h,
+            segments=segments, words=words,
+            reframe=reframe,
+            karaoke=karaoke,
+            hook_overlay=hook_overlay,
+            output_dir=output_dir,
             temp_dir=temp_dir,
         )
-
-        # Plain SRT for download
-        clip_segments = [s for s in segments if s["end"] > start and s["start"] < end]
-        srt_path = clip_path.replace(".mp4", ".srt")
-        export_srt(clip_segments, srt_path, offset=start)
-
-        clip_info = {
-            "index": i,
-            "title": h["title"],
-            "hook": h.get("hook", ""),
-            "reason": h["reason"],
-            "virality_score": h["virality_score"],
-            "start": start,
-            "end": end,
-            "duration": round(end - start, 2),
-            "format": "9:16" if is_vert else "16:9",
-            "reframe": reframe,
-            "clip_path": clip_path,
-            "srt_path": srt_path,
-        }
         results.append(clip_info)
         clip_pct = 62 + int((i / len(highlights)) * 36)
         emit(
@@ -162,7 +141,14 @@ def run_pipeline(
         json.dump(results, f, ensure_ascii=False, indent=2)
 
     emit("done", 100, f"Completed {len(results)} clips at {output_dir}")
-    return results
+    return {
+        "clips": results,
+        "video_path": video_path,
+        "transcript": {"segments": segments, "words": words},
+        "scenes": scenes,
+        "in_w": in_w,
+        "in_h": in_h,
+    }
 
 
 if __name__ == "__main__":
