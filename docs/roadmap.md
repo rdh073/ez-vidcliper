@@ -2,6 +2,20 @@
 
 This roadmap prioritizes turning the current working pipeline into an OpusClip-like product without overbuilding too early.
 
+## Status snapshot
+
+| Phase | Title | State |
+| --- | --- | --- |
+| 0 | Stabilize Current Engine | ✅ Done |
+| 1 | Job Backend | ✅ Done (FastAPI + SQLite + SSE; uses BackgroundTasks not Redis — sufficient local-first) |
+| 2 | Dashboard | ✅ MVP shipped (React + Vite + Tailwind under `frontend/`) |
+| 3 | Clip Review and Re-Render | ✅ Done (PATCH /clips, POST /clips/{id}/rerender, like/dislike, sort) |
+| 4 | Brand Templates | ⏳ Not started |
+| 5 | Better Scoring and Metadata | ✅ Done (hook/flow/value/trend sub-scores, caption/hashtags/cta, user_prompt) |
+| 6 | Smarter Reframe | 🟡 Partial (MediaPipe + Haar dispatch + deadzone done; multi-speaker / split-screen pending) |
+| 7 | B-Roll and Export | ⏳ Not started |
+| 8 | Social Scheduling | ⏳ Not started |
+
 ## Phase 0: Stabilize Current Engine
 
 Goal: Make the existing CLI/Streamlit pipeline reliable and easy to diagnose.
