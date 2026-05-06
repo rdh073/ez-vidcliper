@@ -25,21 +25,38 @@ VidCliper AI is an OpusClip-style auto-clipper for turning long-form videos into
 
 ## Setup
 
+One-shot — handles venv, pip install, npm install, copies `.env.example`, and
+starts both servers (backend on :8000, frontend on :5173):
+
+```bash
+bash scripts/dev.sh
+```
+
+Re-running on an already-set-up tree skips installs (the script tracks
+`requirements.txt`'s sha256 + `frontend/node_modules` mtime). Override with
+`CLIPER_BACKEND_PORT=8001 CLIPER_FRONTEND_PORT=5174 bash scripts/dev.sh`.
+
+Manual setup if you'd rather not use the runner:
+
 ```bash
 python -m venv venv
 source venv/bin/activate
 pip install -r requirements.txt
 cp .env.example .env
+cd frontend && npm install
 ```
 
-Fill `.env` with:
+Fill `.env` with at minimum:
 
 ```bash
 GROQ_API_KEY=...
-GEMINI_API_KEY=...
+GEMINI_API_KEY=...     # or skip if you have a Claude Code login
 ```
 
 ## Run The Web UI
+
+The modern dashboard is what `scripts/dev.sh` starts. The legacy Streamlit
+prototype is still around:
 
 ```bash
 streamlit run app.py
