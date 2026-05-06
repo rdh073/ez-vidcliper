@@ -18,7 +18,7 @@ Set `CLIPER_AGENT_RUNTIME`:
 | --- | --- |
 | `stub` | Local scripted stream, no LLM credentials. |
 | `langgraph` | Production graph using the selected LLM provider. Claude OAuth uses native Anthropic tool calls; other registered providers use a JSON tool-command protocol. |
-| `auto` | Uses `langgraph` when Claude Code credentials exist, otherwise `stub`. |
+| `auto` | Uses `langgraph` when an API-key provider or Claude Code credentials exist, otherwise `stub`. |
 
 There is no Pydantic AI runtime path. LangGraph is the only production agent
 orchestrator.

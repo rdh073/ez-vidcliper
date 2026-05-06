@@ -32,7 +32,8 @@ def detect_highlights(
 ) -> list[dict[str, Any]]:
     """Pick highlights using the configured LLM provider.
 
-    Selection order: explicit ``provider`` arg > ``CLIPER_LLM_PROVIDER`` env > "gemini".
+    Selection order: explicit ``provider`` arg > ``CLIPER_LLM_PROVIDER`` env
+    > API-key-backed provider > Claude OAuth > "gemini".
     Model: explicit ``model`` arg > ``CLIPER_LLM_MODEL`` env > provider default.
 
     Real-engagement boosters (both fail-open):

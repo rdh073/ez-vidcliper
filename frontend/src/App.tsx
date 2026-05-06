@@ -13,6 +13,7 @@ import { AgentProviderSwitch } from "./components/agent/AgentProviderSwitch";
 import { PaneSplitter } from "./components/layout/PaneSplitter";
 import { PaneHeader } from "./components/layout/PaneHeader";
 import { PaneStrip } from "./components/layout/PaneStrip";
+import { useAgentProviderCatalog } from "./hooks/useAgentProviderCatalog";
 import { useCmdK } from "./hooks/useCmdK";
 import { api } from "./lib/api";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
@@ -55,10 +56,16 @@ export default function App() {
     })),
   );
 
-  // Agent provider/model: persisted via the same store would be cleaner but
-  // for now, simple local state. Default = backend's CLIPER_AGENT_RUNTIME.
+  // Agent provider/model follows the backend catalog once, then stays under
+  // user control when the header switch is changed.
+  const {
+    providers: agentProviders,
+    defaultProvider: agentDefaultProvider,
+    defaultModel: agentDefaultModel,
+  } = useAgentProviderCatalog();
   const [agentProvider, setAgentProvider] = useState<string>("auto");
   const [agentModel, setAgentModel] = useState<string>("");
+  const [agentSelectionTouched, setAgentSelectionTouched] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
 
   const lastEvent = useLastEvent();
@@ -72,6 +79,14 @@ export default function App() {
   useCmdK(
     useCallback(() => setAgentVisible(!agentVisible), [agentVisible, setAgentVisible]),
   );
+
+  useEffect(() => {
+    if (agentSelectionTouched || agentDefaultProvider === "auto") return;
+
+    const spec = agentProviders.find((p) => p.id === agentDefaultProvider);
+    setAgentProvider(agentDefaultProvider);
+    setAgentModel(agentDefaultModel || spec?.default_model || "");
+  }, [agentDefaultModel, agentDefaultProvider, agentProviders, agentSelectionTouched]);
 
   // Initial + periodic job-list refresh
   useEffect(() => {
@@ -278,6 +293,7 @@ export default function App() {
                         provider={agentProvider}
                         model={agentModel}
                         onChange={(p, m) => {
+                          setAgentSelectionTouched(true);
                           setAgentProvider(p);
                           setAgentModel(m);
                         }}

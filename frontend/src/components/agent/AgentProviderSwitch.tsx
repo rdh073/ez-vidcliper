@@ -5,7 +5,7 @@
  * key-based remount in App.tsx.
  *
  * Provider choices come from the backend catalog. "auto" lets the backend
- * pick (claude_oauth if logged in, else gemini).
+ * pick the configured API-key provider, OAuth fallback, or Gemini fallback.
  */
 import { useState } from "react";
 
@@ -62,7 +62,8 @@ export function AgentProviderSwitch({ provider, model, onChange }: Props) {
                   type="button"
                   role="menuitem"
                   onClick={() => {
-                    onChange(p.id, p.id === "auto" ? "" : p.default_model);
+                    const nextModel = p.default_model || p.models[0] || "";
+                    onChange(p.id, p.id === "auto" ? "" : nextModel);
                     if (p.models.length === 0) setOpen(false);
                   }}
                   className={`flex w-full items-center justify-between rounded px-2 py-1.5 text-left text-xs transition ${

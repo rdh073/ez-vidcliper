@@ -12,7 +12,7 @@ Selection precedence:
 
 1. ``set_runtime(...)`` - programmatic injection for tests / DI
 2. ``CLIPER_AGENT_RUNTIME`` - ``auto`` (default) | ``langgraph`` | ``stub``
-3. ``auto`` - picks ``langgraph`` if Claude Code credentials exist, else ``stub``
+3. ``auto`` - picks ``langgraph`` when a live provider is configured, else ``stub``
 """
 from __future__ import annotations
 
@@ -1065,8 +1065,8 @@ def get_runtime() -> AgentRuntime:
     if _runtime is None:
         kind = os.environ.get("CLIPER_AGENT_RUNTIME", "auto").lower()
         if kind == "auto":
-            from pipeline._claude_oauth_auth import is_available
-            kind = "langgraph" if is_available() else "stub"
+            from pipeline.llm_providers import has_live_provider_config
+            kind = "langgraph" if has_live_provider_config() else "stub"
         if kind == "stub":
             _runtime = StubAgentRuntime()
         elif kind == "langgraph":

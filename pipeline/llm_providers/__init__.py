@@ -24,7 +24,8 @@ Selection precedence:
 
     detect_highlights(provider=...) > CLIPER_LLM_PROVIDER env > auto
 
-"auto" picks claude_oauth if credentials exist, else gemini.
+"auto" picks an API-key-backed provider when configured, then falls back to
+claude_oauth if credentials exist, else gemini.
 
 Model override: ``CLIPER_LLM_MODEL`` env or ``model=`` arg.
 """
@@ -36,6 +37,18 @@ from typing import Callable
 
 _FACTORIES: dict[str, Callable[[], Callable]] = {}
 
+_API_KEY_PROVIDER_ENVS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("anthropic_api", ("ANTHROPIC_API_KEY",)),
+    ("deepseek", ("DEEPSEEK_API_KEY",)),
+    ("gemini", ("GEMINI_API_KEY",)),
+    ("openai", ("OPENAI_API_KEY",)),
+    ("openrouter", ("OPENROUTER_API_KEY",)),
+    ("qwen", ("DASHSCOPE_API_KEY", "QWEN_API_KEY")),
+    ("kimi", ("MOONSHOT_API_KEY", "KIMI_API_KEY")),
+    ("xai", ("XAI_API_KEY",)),
+    ("minimax", ("MINIMAX_API_KEY",)),
+)
+
 
 def register(name: str, factory: Callable[[], Callable]) -> None:
     _FACTORIES[name] = factory
@@ -45,12 +58,49 @@ def available() -> list[str]:
     return sorted(_FACTORIES.keys())
 
 
+def default_provider_name() -> str:
+    """Return the backend default LLM provider.
+
+    Explicit configuration wins first. Without it, prefer providers backed by
+    API keys already present in the environment. Claude OAuth remains available
+    but is no longer selected ahead of API-key providers just because the CLI is
+    logged in on this machine.
+    """
+    name = os.environ.get("CLIPER_LLM_PROVIDER")
+    if name:
+        return name
+
+    api_key_provider = configured_api_key_provider()
+    if api_key_provider:
+        return api_key_provider
+
+    from .._claude_oauth_auth import is_available as _claude_logged_in
+    return "claude_oauth" if _claude_logged_in() else "gemini"
+
+
+def configured_api_key_provider() -> str | None:
+    """Return the first provider with credentials in the environment."""
+    for provider, env_names in _API_KEY_PROVIDER_ENVS:
+        if any(_env_has_value(env_name) for env_name in env_names):
+            return provider
+    return None
+
+
+def has_live_provider_config() -> bool:
+    """Whether auto runtime mode should use the live LangGraph adapter."""
+    if os.environ.get("CLIPER_LLM_PROVIDER"):
+        return True
+    if configured_api_key_provider():
+        return True
+    from .._claude_oauth_auth import is_available as _claude_logged_in
+    return bool(_claude_logged_in())
+
+
 def get_provider(name: str | None = None) -> Callable:
     """Return a callable ``(prompt: str, model: str | None) -> raw_text: str``.
 
-    When ``name`` is None (and CLIPER_LLM_PROVIDER is unset), prefer Claude
-    Code OAuth credentials if they exist locally, otherwise fall back to
-    Gemini. Pass an explicit name to override.
+    When ``name`` is None, use :func:`default_provider_name`. Pass an explicit
+    name to override.
 
     The returned callable is wrapped in a per-provider circuit breaker so a
     sustained outage on one provider doesn't keep eating timeouts across
@@ -59,11 +109,7 @@ def get_provider(name: str | None = None) -> Callable:
     upstream-flapping.
     """
     if name is None:
-        name = os.environ.get("CLIPER_LLM_PROVIDER")
-    if not name:
-        # Auto-select: free Claude OAuth if logged in, else Gemini
-        from .._claude_oauth_auth import is_available as _claude_logged_in
-        name = "claude_oauth" if _claude_logged_in() else "gemini"
+        name = default_provider_name()
     if name not in _FACTORIES:
         raise ValueError(
             f"Unknown LLM provider {name!r}. Available: {', '.join(available())}"
@@ -100,6 +146,10 @@ def _wrap_with_breaker(provider: str, fn: Callable) -> Callable:
     call.__qualname__ = getattr(fn, "__qualname__", call.__qualname__)
     call.__doc__ = getattr(fn, "__doc__", None)
     return call
+
+
+def _env_has_value(name: str) -> bool:
+    return bool((os.environ.get(name) or "").strip())
 
 
 # ── Built-in registrations ─────────────────────────────────────────────────────

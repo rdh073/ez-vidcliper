@@ -33,6 +33,25 @@ from backend.routes.agent import (
     _stream_session_loop,
 )
 
+_API_KEY_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENAI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "DASHSCOPE_API_KEY",
+    "QWEN_API_KEY",
+    "MOONSHOT_API_KEY",
+    "KIMI_API_KEY",
+    "XAI_API_KEY",
+    "MINIMAX_API_KEY",
+)
+
+
+def _clear_api_key_env(monkeypatch):
+    for name in _API_KEY_ENVS:
+        monkeypatch.delenv(name, raising=False)
+
 
 @pytest.fixture
 def client(tmp_path, monkeypatch):
@@ -116,9 +135,28 @@ def test_create_session_201_with_defaults(client, monkeypatch):
     assert body["tokensIn"] == 0 and body["costUsd"] == 0.0
 
 
-def test_create_session_auto_prefers_claude_oauth_when_logged_in(client, tmp_path, monkeypatch):
+def test_create_session_auto_prefers_api_key_provider_over_claude_oauth(
+    client, tmp_path, monkeypatch,
+):
     c, _ = client
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
+    creds = tmp_path / "credentials.json"
+    creds.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
+
+    r = c.post("/agent/sessions", json={})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["provider"] == "deepseek"
+    assert body["model"] == "deepseek-chat"
+
+
+def test_create_session_auto_uses_claude_oauth_when_no_api_key(client, tmp_path, monkeypatch):
+    c, _ = client
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
     creds = tmp_path / "credentials.json"
     creds.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
@@ -132,6 +170,7 @@ def test_create_session_auto_prefers_claude_oauth_when_logged_in(client, tmp_pat
 
 def test_default_provider_falls_back_to_gemini_without_claude_creds(tmp_path, monkeypatch):
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
     assert _default_provider() == "gemini"
 

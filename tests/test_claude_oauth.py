@@ -11,7 +11,7 @@ OAuth gate; misses cause silent 401s in production):
     attribution and the Agent SDK prefix are separate text blocks.
   - The highlight provider posts to ``api.anthropic.com/v1/messages`` with
     those headers and those system blocks.
-  - Auto-selection picks ``claude_oauth`` when credentials exist.
+  - Auto-selection picks configured API-key providers before ``claude_oauth``.
 """
 from __future__ import annotations
 
@@ -24,6 +24,25 @@ from unittest.mock import patch
 import pytest
 
 from pipeline import _claude_oauth_auth as oauth
+
+_API_KEY_ENVS = (
+    "ANTHROPIC_API_KEY",
+    "DEEPSEEK_API_KEY",
+    "GEMINI_API_KEY",
+    "OPENAI_API_KEY",
+    "OPENROUTER_API_KEY",
+    "DASHSCOPE_API_KEY",
+    "QWEN_API_KEY",
+    "MOONSHOT_API_KEY",
+    "KIMI_API_KEY",
+    "XAI_API_KEY",
+    "MINIMAX_API_KEY",
+)
+
+
+def _clear_api_key_env(monkeypatch):
+    for name in _API_KEY_ENVS:
+        monkeypatch.delenv(name, raising=False)
 
 
 # ── Fixtures ───────────────────────────────────────────────────────────────────
@@ -310,24 +329,33 @@ def test_claude_oauth_provider_raises_without_credentials(tmp_path, monkeypatch)
         call("hello")
 
 
-# ── Auto-selection: claude_oauth when creds exist ────────────────────────────
+# ── Auto-selection: API-key providers before claude_oauth ─────────────────────
 
-def test_provider_auto_select_picks_claude_oauth_when_logged_in(fake_creds_file, monkeypatch):
-    """With credentials present and no explicit provider env, get_provider()
-    should prefer claude_oauth over gemini."""
+def test_provider_auto_select_prefers_api_key_provider(fake_creds_file, monkeypatch):
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
 
     from pipeline import llm_providers
 
-    # We don't actually call the provider — just verify which factory it returns.
     fn = llm_providers.get_provider()
-    # Lazy-loaded module path — claude_oauth.call lives in pipeline.llm_providers.claude_oauth
+    assert fn.__module__ == "pipeline.llm_providers.deepseek"
+
+
+def test_provider_auto_select_picks_claude_oauth_when_logged_in(fake_creds_file, monkeypatch):
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
+
+    from pipeline import llm_providers
+
+    fn = llm_providers.get_provider()
     assert fn.__module__ == "pipeline.llm_providers.claude_oauth"
 
 
 def test_provider_auto_select_falls_back_to_gemini_without_creds(tmp_path, monkeypatch):
     monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
 
     from pipeline import llm_providers
 
@@ -339,6 +367,20 @@ def test_provider_auto_select_falls_back_to_gemini_without_creds(tmp_path, monke
 
 def test_agent_runtime_auto_picks_langgraph_when_logged_in(fake_creds_file, monkeypatch):
     monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
+    _clear_api_key_env(monkeypatch)
+    from backend.agent import runtime as runtime_mod
+
+    runtime_mod.reset_runtime()
+    rt = runtime_mod.get_runtime()
+    assert isinstance(rt, runtime_mod.LangGraphAgentRuntime)
+    runtime_mod.reset_runtime()
+
+
+def test_agent_runtime_auto_picks_langgraph_with_api_key(tmp_path, monkeypatch):
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
     from backend.agent import runtime as runtime_mod
 
     runtime_mod.reset_runtime()
@@ -350,6 +392,8 @@ def test_agent_runtime_auto_picks_langgraph_when_logged_in(fake_creds_file, monk
 def test_agent_runtime_auto_falls_back_to_stub_without_creds(tmp_path, monkeypatch):
     monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
     monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
     from backend.agent import runtime as runtime_mod
 
     runtime_mod.reset_runtime()

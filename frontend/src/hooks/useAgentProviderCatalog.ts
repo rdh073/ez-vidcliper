@@ -13,6 +13,7 @@ const FALLBACK_PROVIDERS: ProviderOption[] = [
 
 export function useAgentProviderCatalog() {
   const [providers, setProviders] = useState<ProviderOption[]>(FALLBACK_PROVIDERS);
+  const [defaultProvider, setDefaultProvider] = useState("auto");
   const [defaultModel, setDefaultModel] = useState("");
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -26,6 +27,7 @@ export function useAgentProviderCatalog() {
             ? catalog.providers.map(normalizeProvider)
             : FALLBACK_PROVIDERS,
         );
+        setDefaultProvider(catalog.default_provider || "auto");
         setDefaultModel(catalog.default_model || "");
         setLoadError(null);
       })
@@ -37,7 +39,7 @@ export function useAgentProviderCatalog() {
     };
   }, []);
 
-  return { providers, defaultModel, loadError };
+  return { providers, defaultProvider, defaultModel, loadError };
 }
 
 function normalizeProvider(provider: AgentProviderSpec): ProviderOption {

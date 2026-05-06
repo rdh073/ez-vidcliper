@@ -50,7 +50,7 @@ Fill `.env` with at minimum:
 
 ```bash
 GROQ_API_KEY=...
-GEMINI_API_KEY=...     # or skip if you have a Claude Code login
+GEMINI_API_KEY=...     # or another supported LLM API key
 ```
 
 ## Run The Web UI
@@ -106,7 +106,7 @@ Every pluggable slot has multiple backends. Default is the cheapest *managed* pa
 
 ### Highlight LLM (`--llm-provider` + `--llm-model` / `CLIPER_LLM_PROVIDER` + `CLIPER_LLM_MODEL`)
 
-Auto-selection: when `CLIPER_LLM_PROVIDER` is unset, picks `claude_oauth` if `~/.claude/.credentials.json` exists, otherwise `gemini`.
+Auto-selection: when `CLIPER_LLM_PROVIDER` is unset, picks a configured API-key provider first, then `claude_oauth` if `~/.claude/.credentials.json` exists, otherwise `gemini`.
 
 | Provider | Default model | Cost | Setup |
 | --- | --- | --- | --- |
@@ -128,9 +128,9 @@ The React dashboard ships with a sidebar agent (⌘K). Pick the runtime that bac
 
 | Runtime | Cost | Setup |
 | --- | --- | --- |
-| `auto` (default) | — | picks `langgraph` when Claude Code credentials exist, else `stub` |
+| `auto` (default) | — | picks `langgraph` when an API-key provider or Claude Code credentials exist, else `stub` |
 | `stub` | Free | none — emits a scripted demo stream so the UI works without an LLM |
-| `langgraph` | **Free for Pro/Max subscribers** | run `claude` CLI to log in — reuses `~/.claude/.credentials.json`; supports streaming + native tool calls |
+| `langgraph` | provider-dependent | uses the selected API-key provider or `claude_oauth`; supports streaming + dashboard tools |
 
 The LangGraph runtime sends Anthropic's required gate headers automatically: the
 Claude Code + OAuth `anthropic-beta` betas, the `x-anthropic-billing-header` for

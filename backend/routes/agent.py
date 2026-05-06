@@ -384,17 +384,9 @@ def _provider_catalog() -> list[AgentProviderSpec]:
 
 
 def _default_provider() -> str:
-    provider = os.environ.get("CLIPER_LLM_PROVIDER")
-    if provider:
-        return provider
+    from pipeline.llm_providers import default_provider_name
 
-    try:
-        from pipeline._claude_oauth_auth import is_available
-        if is_available():
-            return "claude_oauth"
-    except Exception:
-        pass
-    return "gemini"
+    return default_provider_name()
 
 
 def _serialize_session(s: dict) -> dict:
