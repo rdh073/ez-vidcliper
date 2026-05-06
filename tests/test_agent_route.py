@@ -490,6 +490,8 @@ def test_build_tool_specs_returns_expected_set(client):
     assert names == {
         # jobs
         "list_jobs", "get_job", "get_job_status", "get_job_transcript", "create_job",
+        # external video knowledge
+        "ytvid_ingest_video", "ytvid_get_summary", "ytvid_chat",
         # clips
         "list_clips", "get_clip", "patch_clip",
         "set_clip_reaction", "rerender_clip",
@@ -820,6 +822,74 @@ def test_tool_create_job_force_new_bypasses_idempotency(client, monkeypatch):
     assert second["job_id"] != first["job_id"]
     assert "idempotent_replay" not in second
     assert len(store.list_jobs(limit=10)) == 2
+
+
+def test_ytvid_tools_call_public_api_adapter(client, monkeypatch):
+    _, store = client
+    calls: list[tuple[str, dict]] = []
+
+    def fake_ingest(video_url):
+        calls.append(("ingest", {"video_url": video_url}))
+        return {"videoId": "abc123", "processingComplete": True}
+
+    def fake_summary(video_id):
+        calls.append(("summary", {"video_id": video_id}))
+        return {"status": "success", "summary": "# Summary"}
+
+    def fake_chat(*, video_id, user_id, query, chat_history):
+        calls.append((
+            "chat",
+            {
+                "video_id": video_id,
+                "user_id": user_id,
+                "query": query,
+                "chat_history": chat_history,
+            },
+        ))
+        return {"reply": "answer"}
+
+    monkeypatch.setattr("backend.agent.ytvid_chat.ingest_video", fake_ingest)
+    monkeypatch.setattr("backend.agent.ytvid_chat.get_summary", fake_summary)
+    monkeypatch.setattr("backend.agent.ytvid_chat.chat_with_video", fake_chat)
+
+    specs = build_tool_specs(store)
+    ingest = next(t for t in specs if t["name"] == "ytvid_ingest_video")
+    summary = next(t for t in specs if t["name"] == "ytvid_get_summary")
+    chat = next(t for t in specs if t["name"] == "ytvid_chat")
+
+    assert ingest["fn"]({"video_url": "https://youtu.be/abc123"})["videoId"] == "abc123"
+    assert summary["fn"]({"video_id": "abc123"})["summary"] == "# Summary"
+    assert chat["fn"]({"video_id": "abc123", "query": "What is it about?"}) == {
+        "reply": "answer"
+    }
+    assert calls == [
+        ("ingest", {"video_url": "https://youtu.be/abc123"}),
+        ("summary", {"video_id": "abc123"}),
+        (
+            "chat",
+            {
+                "video_id": "abc123",
+                "user_id": "cliper-agent",
+                "query": "What is it about?",
+                "chat_history": [],
+            },
+        ),
+    ]
+
+
+def test_ytvid_chat_validates_history_shape(client, monkeypatch):
+    _, store = client
+    specs = build_tool_specs(store)
+    chat = next(t for t in specs if t["name"] == "ytvid_chat")
+
+    out = chat["fn"]({
+        "video_id": "abc123",
+        "query": "What changed?",
+        "chat_history": [{"role": "assistant", "content": "bad role"}],
+    })
+
+    assert "error" in out
+    assert "role must be 'user' or 'bot'" in out["error"]
 
 
 def test_tool_list_clips_returns_persisted_rows(client):

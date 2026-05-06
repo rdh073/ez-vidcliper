@@ -139,6 +139,10 @@ attribution, and prepends the Agent SDK system-prompt prefix. Override the
 billing app id with `CLIPER_BILLING_APP_ID` and the credentials path with
 `CLIPER_CLAUDE_CREDS`.
 
+The dashboard agent also has YTVid.Chat tools for YouTube video knowledge:
+`ytvid_ingest_video`, `ytvid_get_summary`, and `ytvid_chat`. They use the public
+`https://ytvid.chat` API by default; override with `CLIPER_YTVID_BASE_URL`.
+
 ### Face tracker (`--tracker`)
 
 | Backend | License | Speed / accuracy | Install |

@@ -19,6 +19,9 @@ end-to-end without UI interaction:
   Prompt engineering
     refine_user_prompt — calls the configured LLM provider to upgrade the
     user's draft prompt into an OpusClip-quality brief.
+  External video knowledge
+    ytvid_ingest_video, ytvid_get_summary, ytvid_chat — public YTVid.Chat API
+    helpers for summarizing or asking questions about a YouTube video.
 
 The shape stays declarative on purpose: swapping orchestration runtimes does
 not touch tool implementations.
@@ -207,6 +210,94 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             # are backend-managed; we omit them from the LLM's surface.
             "parameters": _create_job_schema(),
             "fn": _create_job(store),
+        },
+
+        # ── External video knowledge ────────────────────────────────────────
+        {
+            "name": "ytvid_ingest_video",
+            "description": (
+                "Ingest and index a YouTube video in YTVid.Chat. Use this before "
+                "ytvid_get_summary or ytvid_chat when the user asks to summarize, "
+                "understand, or ask questions about a YouTube URL without creating "
+                "a local VidCliper render job. The operation is idempotent and safe "
+                "to repeat for the same URL."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "video_url": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Full YouTube video URL to ingest in YTVid.Chat.",
+                    },
+                },
+                "required": ["video_url"],
+            },
+            "fn": _ytvid_ingest_video(),
+        },
+        {
+            "name": "ytvid_get_summary",
+            "description": (
+                "Fetch a markdown AI summary for a video already ingested by "
+                "YTVid.Chat. Use this after ytvid_ingest_video returns a video_id, "
+                "or when the user provides a known YouTube video id and asks for "
+                "a summary rather than a new clip-rendering job."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "video_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "YouTube video id returned by ytvid_ingest_video.",
+                    },
+                },
+                "required": ["video_id"],
+            },
+            "fn": _ytvid_get_summary(),
+        },
+        {
+            "name": "ytvid_chat",
+            "description": (
+                "Ask a question about a video already processed by YTVid.Chat. Use "
+                "this when the user wants an answer grounded in a specific YouTube "
+                "video, not when they want local clip generation. If the video was "
+                "not ingested in this conversation, call ytvid_ingest_video first."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "video_id": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "YouTube video id returned by ytvid_ingest_video.",
+                    },
+                    "query": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "Question to ask about the processed video.",
+                    },
+                    "user_id": {
+                        "type": "string",
+                        "default": "cliper-agent",
+                        "description": "Arbitrary YTVid.Chat user id. Omit unless continuity is needed.",
+                    },
+                    "chat_history": {
+                        "type": "array",
+                        "default": [],
+                        "description": "Prior YTVid.Chat messages to include. Usually omit.",
+                        "items": {
+                            "type": "object",
+                            "properties": {
+                                "role": {"type": "string", "enum": ["user", "bot"]},
+                                "content": {"type": "string"},
+                            },
+                        },
+                    },
+                },
+                "required": ["video_id", "query"],
+            },
+            "fn": _ytvid_chat(),
         },
 
         # ── Clips ─────────────────────────────────────────────────────────────
@@ -750,6 +841,82 @@ def _create_job(store: JobStore) -> Callable:
             "settings": settings,
         }
     return call
+
+
+def _ytvid_ingest_video() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from .ytvid_chat import ingest_video
+
+        video_url = str(args.get("video_url") or "").strip()
+        if not video_url:
+            return {"error": "video_url is required"}
+        try:
+            return ingest_video(video_url)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"ytvid ingest failed: {exc}"}
+    return call
+
+
+def _ytvid_get_summary() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from .ytvid_chat import get_summary
+
+        video_id = str(args.get("video_id") or "").strip()
+        if not video_id:
+            return {"error": "video_id is required"}
+        try:
+            return get_summary(video_id)
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"ytvid summary failed: {exc}"}
+    return call
+
+
+def _ytvid_chat() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from .ytvid_chat import chat_with_video
+
+        video_id = str(args.get("video_id") or "").strip()
+        query = str(args.get("query") or "").strip()
+        if not video_id:
+            return {"error": "video_id is required"}
+        if not query:
+            return {"error": "query is required"}
+
+        chat_history, error = _normalize_ytvid_chat_history(args.get("chat_history"))
+        if error:
+            return {"error": error}
+
+        user_id = str(args.get("user_id") or "cliper-agent").strip() or "cliper-agent"
+        try:
+            return chat_with_video(
+                video_id=video_id,
+                user_id=user_id,
+                query=query,
+                chat_history=chat_history,
+            )
+        except Exception as exc:  # noqa: BLE001
+            return {"error": f"ytvid chat failed: {exc}"}
+    return call
+
+
+def _normalize_ytvid_chat_history(value: Any) -> tuple[list[dict[str, str]], str | None]:
+    if value is None:
+        return [], None
+    if not isinstance(value, list):
+        return [], "chat_history must be a list"
+
+    history: list[dict[str, str]] = []
+    for item in value:
+        if not isinstance(item, dict):
+            return [], "chat_history items must be objects"
+        role = str(item.get("role") or "").strip()
+        content = str(item.get("content") or "").strip()
+        if role not in {"user", "bot"}:
+            return [], "chat_history role must be 'user' or 'bot'"
+        if not content:
+            return [], "chat_history content is required"
+        history.append({"role": role, "content": content})
+    return history, None
 
 
 def _set_job_template(store: JobStore) -> Callable:
