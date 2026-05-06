@@ -38,10 +38,11 @@ def cut_clip(
     end: float,
     output_path: str,
     *,
-    reframe: str = "face",          # "face" | "blur" | "center" | "none"
+    reframe: str = "face",          # "face" | "blur" | "center" | "split" | "multi" | "none"
     karaoke_ass_path: str | None = None,
     hook_text: str | None = None,
     face_centers: list[tuple[float, float]] | None = None,
+    speaker_centers: list[float] | None = None,
     template: dict | None = None,
     in_w: int | None = None,
     in_h: int | None = None,
@@ -63,6 +64,7 @@ def cut_clip(
     fc, _vert = build_filter_graph(
         reframe=reframe,
         face_centers=face_centers,
+        speaker_centers=speaker_centers,
         in_w=in_w,
         in_h=in_h,
         karaoke_ass_path=karaoke_ass_path,

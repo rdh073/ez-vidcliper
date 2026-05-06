@@ -12,7 +12,7 @@ import os
 from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
-from pipeline.face_tracker import track_face_centers
+from pipeline.face_tracker import find_speaker_centers, track_face_centers
 from pipeline.subtitle_styler import generate_karaoke_ass
 from pipeline.clipper import cut_clip, export_srt, sanitize_filename
 from pipeline._filter_graph import resolve_target_dims
@@ -60,15 +60,29 @@ def render_clip(
     clip_filename = f"clip_{index:02d}_{safe_title}.mp4"
     clip_path = os.path.join(options.output_dir, clip_filename)
 
-    is_vert = options.reframe in ("face", "blur", "center")
+    is_vert = options.reframe in ("face", "blur", "center", "split", "multi")
     target_w, target_h = (
         resolve_target_dims(options.aspect_ratio, in_w, in_h)
         if is_vert
         else (in_w, in_h)
     )
 
+    # Multi-speaker: detect static speaker centers up front; degrade to single-
+    # face layout if we couldn't find at least 2 distinct speakers.
+    speaker_centers: list[float] | None = None
+    effective_reframe = options.reframe
+    if options.reframe == "multi":
+        speaker_centers = find_speaker_centers(
+            video_path, start, end,
+            sample_fps=1.0,
+            tracker=options.tracker,
+            max_speakers=2,
+        )
+        if len(speaker_centers) < 2:
+            effective_reframe = "face"
+
     face_centers = None
-    if options.reframe == "face":
+    if effective_reframe in ("face", "split"):
         face_centers = track_face_centers(
             video_path, start, end,
             sample_fps=2.0,
@@ -90,10 +104,11 @@ def render_clip(
     hook = str(highlight.get("hook", ""))
     cut_clip(
         video_path, start, end, clip_path,
-        reframe=options.reframe,
+        reframe=effective_reframe,
         karaoke_ass_path=karaoke_path,
         hook_text=hook if options.hook_overlay else None,
         face_centers=face_centers,
+        speaker_centers=speaker_centers,
         template=options.template,
         in_w=in_w, in_h=in_h,
         temp_dir=options.temp_dir,
@@ -138,7 +153,7 @@ def render_clip(
         "end": end,
         "duration": round(end - start, 2),
         "format": options.aspect_ratio if is_vert else "16:9",
-        "reframe": options.reframe,
+        "reframe": effective_reframe,
         "clip_path": clip_path,
         "srt_path": srt_path,
     }

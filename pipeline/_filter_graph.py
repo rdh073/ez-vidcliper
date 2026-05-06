@@ -43,6 +43,7 @@ def build_filter_graph(
     temp_dir: str,
     aspect_ratio: str = "9:16",
     clip_duration: float | None = None,
+    speaker_centers: list[float] | None = None,
 ) -> tuple[str, bool]:
     """Build a ``filter_complex`` graph that takes [0:v] and produces [vout].
 
@@ -53,9 +54,19 @@ def build_filter_graph(
     ``cta_text`` so the CTA drawtext can fade in for the last N seconds via
     ``enable='gte(t,duration-cta_duration_s)'``.
 
+    ``speaker_centers`` is required for ``reframe="multi"`` — a list of 1-2
+    static x-center positions (normalized 0..1) sorted left→right. If only one
+    is provided the function silently degrades to single-face layout.
+
     Returns ``(graph_string, is_vertical)``.
     """
-    is_vert = reframe in ("face", "blur", "center")
+    is_vert = reframe in ("face", "blur", "center", "split", "multi")
+
+    # Multi-speaker layout silently degrades to single-face if only one
+    # speaker was detected — the upstream caller passes whatever the tracker
+    # returned.
+    if reframe == "multi" and (not speaker_centers or len(speaker_centers) < 2):
+        reframe = "face"
 
     if is_vert:
         target_w, target_h = resolve_target_dims(aspect_ratio, in_w, in_h)
@@ -89,6 +100,36 @@ def build_filter_graph(
             f"crop={target_w}:{target_h},boxblur=20:5[bgblur];"
             f"[fg0]scale={target_w}:-2[fgs];"
             "[bgblur][fgs]overlay=(W-w)/2:(H-h)/2[vbase]"
+        )
+    elif reframe == "split":
+        # Podcast / screencast layout: top = downscaled full source (context),
+        # bottom = face-tracked tight crop. 40/60 split favors the speaker.
+        top_h = even(int(target_h * 0.40))
+        bot_h = target_h - top_h
+        x_expr = build_crop_expr(face_centers or [], in_w, crop_w)
+        chain.append(
+            "[0:v]split[ctx][det];"
+            f"[ctx]scale={target_w}:-2,"
+            f"pad={target_w}:{top_h}:(ow-iw)/2:(oh-ih)/2:black[topctx];"
+            f"[det]crop={crop_w}:{in_h}:{x_expr}:0,"
+            f"scale={target_w}:{bot_h}[botface];"
+            "[topctx][botface]vstack[vbase]"
+        )
+    elif reframe == "multi":
+        # Two speakers stacked. speaker_centers is sorted left→right; we crop
+        # the source twice (centered on each speaker) and stack the crops.
+        half_h = even(target_h // 2)
+        # 50/50 vertical stack.
+        sc = list(speaker_centers or [])
+        x1 = _static_crop_x(sc[0], in_w, crop_w)
+        x2 = _static_crop_x(sc[1], in_w, crop_w)
+        chain.append(
+            "[0:v]split[s1][s2];"
+            f"[s1]crop={crop_w}:{in_h}:{x1}:0,"
+            f"scale={target_w}:{half_h}[top];"
+            f"[s2]crop={crop_w}:{in_h}:{x2}:0,"
+            f"scale={target_w}:{target_h - half_h}[bot];"
+            "[top][bot]vstack[vbase]"
         )
     else:  # "none" — keep original frame
         chain.append("[0:v]null[vbase]")
@@ -192,6 +233,18 @@ def build_filter_graph(
         chain.append(f"[{last_label}]null[vout]")
 
     return ";".join(chain), is_vert
+
+
+def _static_crop_x(center_norm: float, in_w: int, crop_w: int) -> str:
+    """Return a literal ffmpeg x value for a static crop centered on a speaker.
+
+    Clamps to ``[0, in_w - crop_w]`` so the crop never runs off the left/right
+    edge of the source frame.
+    """
+    max_x = max(0, in_w - crop_w)
+    cx = max(0.0, min(1.0, float(center_norm)))
+    x = max(0.0, min(float(max_x), cx * in_w - crop_w / 2.0))
+    return f"{x:.2f}"
 
 
 def _logo_xy(position: str, margin: int) -> tuple[str, str]:

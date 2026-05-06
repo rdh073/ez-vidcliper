@@ -279,6 +279,196 @@ def _sample_scrfd(
     return raw
 
 
+# ── Multi-speaker support (Phase 6) ───────────────────────────────────────────
+
+def find_speaker_centers(
+    video_path: str,
+    start: float,
+    end: float,
+    sample_fps: float = 1.0,
+    tracker: str = "auto",
+    max_speakers: int = 2,
+) -> list[float]:
+    """Return up to ``max_speakers`` static x-center positions, sorted left→right.
+
+    Used by the multi-speaker layout: instead of per-frame tracking (which
+    would shake), we cluster every face we ever see during the clip into N
+    groups by horizontal position and return the median of each cluster.
+
+    Returns ``[]`` if no faces were ever detected. Returns 1 center if only
+    one speaker was seen — caller can decide to fall back to single-face
+    layout.
+    """
+    backend = _resolve_backend(tracker)
+    if backend == "mediapipe":
+        all_centers = _sample_all_centers_mediapipe(video_path, start, end, sample_fps)
+    elif backend == "scrfd":
+        all_centers = _sample_all_centers_scrfd(video_path, start, end, sample_fps)
+    else:
+        all_centers = _sample_all_centers_haar(video_path, start, end, sample_fps)
+
+    if not all_centers:
+        return []
+
+    return _cluster_speakers(all_centers, k=max_speakers)
+
+
+def _cluster_speakers(centers: list[float], k: int) -> list[float]:
+    """1-D k-medoids-ish clustering on x-centers. Tiny and deterministic.
+
+    Runs a few k-means iterations on x positions only, then returns each
+    cluster's median as the canonical speaker x-center, sorted left→right.
+    """
+    if not centers:
+        return []
+    sorted_xs = sorted(centers)
+    k = max(1, min(k, len(set(round(x, 2) for x in sorted_xs))))
+    if k == 1:
+        return [_median(sorted_xs)]
+
+    # Seed centroids by quantile (deterministic + reasonable for 1-D)
+    seeds = [sorted_xs[int(i * (len(sorted_xs) - 1) / (k - 1))] for i in range(k)]
+    seeds = sorted(set(seeds))
+    if len(seeds) < k:
+        # Degenerate (all values nearly equal) — collapse to single speaker.
+        return [_median(sorted_xs)]
+
+    for _ in range(8):  # ≤8 iters; converges fast on 1-D
+        clusters: list[list[float]] = [[] for _ in seeds]
+        for x in sorted_xs:
+            i = min(range(len(seeds)), key=lambda j: abs(x - seeds[j]))
+            clusters[i].append(x)
+        new_seeds = [_median(c) if c else seeds[i] for i, c in enumerate(clusters)]
+        if all(abs(a - b) < 1e-4 for a, b in zip(seeds, new_seeds)):
+            break
+        seeds = new_seeds
+
+    seeds = sorted(seeds)
+    # If all centers fit inside a single 10% window of the frame, the
+    # detector is seeing the same speaker twice — collapse to one center.
+    # (A real two-speaker shot has the faces at least ~15-20% apart.)
+    if len(seeds) >= 2 and (max(seeds) - min(seeds)) < 0.10:
+        return [_median(sorted_xs)]
+    return seeds
+
+
+def _median(xs: list[float]) -> float:
+    n = len(xs)
+    s = sorted(xs)
+    if n % 2:
+        return s[n // 2]
+    return (s[n // 2 - 1] + s[n // 2]) / 2.0
+
+
+def _sample_all_centers_haar(
+    video_path: str, start: float, end: float, sample_fps: float
+) -> list[float]:
+    """Yield x-center (normalized 0..1) of EVERY face Haar sees, not just the largest."""
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return []
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    src_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920.0
+    step = max(1, int(round(src_fps / sample_fps)))
+    cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+    cascade = _haar()
+    end_ms = end * 1000.0
+    centers: list[float] = []
+    frame_idx = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        if cap.get(cv2.CAP_PROP_POS_MSEC) > end_ms:
+            break
+        if frame_idx % step != 0:
+            frame_idx += 1
+            continue
+        frame_idx += 1
+        gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+        faces = cascade.detectMultiScale(gray, scaleFactor=1.2, minNeighbors=5, minSize=(60, 60))
+        for (x, _, w, _) in faces:
+            cx = (x + w / 2.0) / src_w
+            centers.append(max(0.0, min(1.0, cx)))
+    cap.release()
+    return centers
+
+
+def _sample_all_centers_mediapipe(
+    video_path: str, start: float, end: float, sample_fps: float
+) -> list[float]:
+    import mediapipe as mp
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return []
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    step = max(1, int(round(src_fps / sample_fps)))
+    cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+    end_ms = end * 1000.0
+    centers: list[float] = []
+    frame_idx = 0
+    detector = mp.solutions.face_detection.FaceDetection(
+        model_selection=1, min_detection_confidence=0.5
+    )
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            if cap.get(cv2.CAP_PROP_POS_MSEC) > end_ms:
+                break
+            if frame_idx % step != 0:
+                frame_idx += 1
+                continue
+            frame_idx += 1
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            result = detector.process(rgb)
+            if not result.detections:
+                continue
+            for det in result.detections:
+                box = det.location_data.relative_bounding_box
+                cx = box.xmin + box.width / 2.0
+                centers.append(max(0.0, min(1.0, cx)))
+    finally:
+        detector.close()
+        cap.release()
+    return centers
+
+
+def _sample_all_centers_scrfd(
+    video_path: str, start: float, end: float, sample_fps: float
+) -> list[float]:
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return []
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    src_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920.0
+    step = max(1, int(round(src_fps / sample_fps)))
+    cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+    app = _scrfd_app()
+    end_ms = end * 1000.0
+    centers: list[float] = []
+    frame_idx = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        if cap.get(cv2.CAP_PROP_POS_MSEC) > end_ms:
+            break
+        if frame_idx % step != 0:
+            frame_idx += 1
+            continue
+        frame_idx += 1
+        faces = app.get(frame)
+        for f in faces or []:
+            x1, _, x2, _ = f.bbox
+            cx = (x1 + (x2 - x1) / 2.0) / src_w
+            centers.append(max(0.0, min(1.0, cx)))
+    cap.release()
+    return centers
+
+
 # ── Smoothing helpers (pure logic, fully testable) ────────────────────────────
 
 def _face_actually_seen(samples: list[tuple[float, float]]) -> list[bool]:

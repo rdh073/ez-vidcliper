@@ -1,4 +1,5 @@
-export type ReframeMode = "face" | "blur" | "center" | "none";
+export type ReframeMode =
+  | "face" | "blur" | "center" | "split" | "multi" | "none";
 export type AspectRatio = "9:16" | "1:1" | "16:9";
 export type Tracker = "auto" | "mediapipe" | "haar" | "scrfd";
 export type SortMode = "chrono" | "score";

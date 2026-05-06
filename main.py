@@ -132,12 +132,14 @@ def run_pipeline_with_context(
 
     # 6. Cut clips
     fmt_label = {
-        "face": "9:16 face-tracked",
-        "blur": "9:16 blur-bg",
-        "center": "9:16 center-crop",
-        "none": "16:9 landscape",
+        "face": "face-tracked",
+        "blur": "blur-bg",
+        "center": "center-crop",
+        "split": "split (top context + bottom face)",
+        "multi": "multi-speaker (stacked)",
+        "none": "source",
     }.get(reframe, reframe)
-    emit("render", 62, f"Rendering clips [{fmt_label}]")
+    emit("render", 62, f"Rendering clips [{aspect_ratio} {fmt_label}]")
 
     render_opts = RenderOptions(
         reframe=reframe,
@@ -197,8 +199,11 @@ if __name__ == "__main__":
     parser.add_argument("--max-dur", type=int, default=180, help="Max durasi detik")
     parser.add_argument(
         "--reframe", default="face",
-        choices=["face", "blur", "center", "none"],
-        help="Mode reframe (default: face). 'none' = horizontal 16:9.",
+        choices=["face", "blur", "center", "split", "multi", "none"],
+        help="Reframe mode (default: face). "
+             "'split' = top context + bottom face (podcast/screencast), "
+             "'multi' = two speakers stacked, "
+             "'none' = source pass-through.",
     )
     parser.add_argument(
         "--aspect-ratio", default="9:16",

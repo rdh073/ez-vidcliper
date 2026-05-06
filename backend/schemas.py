@@ -13,7 +13,7 @@ class CreateJobRequest(BaseModel):
     num_clips: int = Field(5, ge=1, le=20)
     min_dur: int = Field(30, ge=5, le=600)
     max_dur: int = Field(90, ge=5, le=900)
-    reframe: Literal["face", "blur", "center", "none"] = "face"
+    reframe: Literal["face", "blur", "center", "split", "multi", "none"] = "face"
     aspect_ratio: Literal["9:16", "1:1", "16:9"] = Field(
         "9:16",
         description="Output aspect ratio. 9:16 vertical (default), 1:1 square, 16:9 horizontal.",

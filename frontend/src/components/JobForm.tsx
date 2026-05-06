@@ -10,6 +10,8 @@ const REFRAME_LABELS: Record<ReframeMode, string> = {
   face: "Face-tracked",
   blur: "Blur background",
   center: "Center crop",
+  split: "Split (top context + bottom face)",
+  multi: "Multi-speaker (stacked)",
   none: "Source (no reframe)",
 };
 
