@@ -1,15 +1,15 @@
 /**
- * PaneSplitter — draggable 1px line between two grid tracks.
+ * PaneSplitter: draggable 1px line between two grid tracks.
  *
  * - 6px hit-area (CSS) for easy grabbing without making the line itself thick.
  * - Mouse drag updates a width in the layout store via `onDelta(px)`.
  * - Keyboard `ArrowLeft` / `ArrowRight` resizes by 16px (Cursor convention).
  * - ARIA `role="separator"` + `aria-orientation="vertical"` for screen readers.
  *
- * The component itself doesn't know which pane it borders — caller passes
+ * The component itself doesn't know which pane it borders. Caller passes
  * `direction` ("growsLeft" | "growsRight") to indicate whether dragging
  * right grows the LEFT pane (typical: between pipeline/workspace) or the
- * RIGHT pane (between workspace/inspector — there the left pane is the
+ * RIGHT pane (between workspace/inspector where the left pane is the
  * elastic 1fr workspace, so we resize the RIGHT pane).
  */
 import { useCallback, useRef, useState } from "react";
@@ -26,9 +26,9 @@ interface Props {
   onChange: (px: number) => void;
   /**
    * Drag direction relative to the resized pane:
-   * "growsLeft"  — splitter is on the right edge of the resized pane
+   * "growsLeft": splitter is on the right edge of the resized pane
    *                (dragging right makes it bigger). Pipeline / Inspector.
-   * "growsRight" — splitter is on the left edge of the resized pane
+   * "growsRight": splitter is on the left edge of the resized pane
    *                (dragging right makes it smaller). Agent.
    */
   direction: "growsLeft" | "growsRight";
@@ -45,7 +45,7 @@ export function PaneSplitter({ label, current, min, max, onChange, direction }: 
   // pointerup events to this element until release, even if the cursor moves
   // off-window or onto an iframe. That's the only reliable way to avoid the
   // "stuck col-resize cursor leaking onto the inspector pane" bug that
-  // mousemove-on-window has — when the user releases off-screen, the
+  // mousemove-on-window has. When the user releases off-screen, the
   // window-level mouseup may never fire and body.style.cursor would stick.
   const onPointerDown = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {

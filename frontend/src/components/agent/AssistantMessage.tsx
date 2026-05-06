@@ -3,7 +3,7 @@ import { ToolCallCard } from "./ToolCallCard";
 import { StreamingDots } from "./StreamingDots";
 
 /**
- * Assistant turn — plain prose on the panel ground (no balloon, per design rule).
+ * Assistant turn: plain prose on the panel ground.
  * Tool cards render inline as collapsible recesses below the prose.
  */
 export function AssistantMessage({ turn }: { turn: AssistantTurn }) {

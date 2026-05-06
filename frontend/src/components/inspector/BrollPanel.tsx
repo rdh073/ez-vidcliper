@@ -1,5 +1,5 @@
 /**
- * B-roll asset library + Pexels search (Phase 7).
+ * B-roll asset library + Pexels search.
  *
  * Manages the global pool of B-roll assets:
  *   - upload a local file (multipart POST /broll/upload)
@@ -7,7 +7,7 @@
  *   - search Pexels (POST /broll/search/pexels) and save a hit as an asset
  *   - delete
  *
- * Attaching a B-roll asset to a specific clip happens in SelectedClipPanel —
+ * Attaching a B-roll asset to a specific clip happens in SelectedClipPanel.
  * this panel is just the library.
  */
 import { useEffect, useState } from "react";
@@ -103,13 +103,13 @@ export function BrollPanel() {
     }
   }
 
-  if (loading) return <p className="text-xs text-vc-muted">Loading B-roll…</p>;
+  if (loading) return <p className="text-xs text-vc-muted">Loading B-roll...</p>;
 
   return (
     <div className="space-y-4">
       {/* Upload local file */}
-      <label className="flex cursor-pointer flex-col items-center gap-1 rounded-lg border border-dashed border-vc-borderStrong px-3 py-4 text-center text-xs text-vc-muted transition hover:border-vc-accent hover:text-vc-accent">
-        <span>{uploading ? "Uploading…" : "Upload B-roll file"}</span>
+      <label className="flex cursor-pointer flex-col items-center gap-1 rounded-md border border-dashed border-vc-borderStrong px-3 py-4 text-center text-xs text-vc-muted transition hover:border-vc-accent hover:text-vc-accent">
+        <span>{uploading ? "Uploading..." : "Upload B-roll file"}</span>
         <span className="font-mono text-[0.62rem] text-vc-faint">
           mp4 / mov / webm
         </span>
@@ -123,8 +123,8 @@ export function BrollPanel() {
       </label>
 
       {/* Pexels search */}
-      <details className="rounded-xl border border-vc-border bg-vc-bg p-3 text-xs">
-        <summary className="cursor-pointer select-none font-mono text-[0.65rem] uppercase tracking-[0.18em] text-vc-faint">
+      <details className="rounded-md border border-vc-border bg-vc-bg p-3 text-xs [&>summary::-webkit-details-marker]:hidden">
+        <summary className="cursor-pointer select-none font-mono text-[0.65rem] uppercase text-vc-faint">
           Pexels stock search
         </summary>
         <div className="mt-3 space-y-3">
@@ -134,15 +134,15 @@ export function BrollPanel() {
               onChange={(e) => setPexelsQuery(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") runPexels(); }}
               placeholder="e.g. urban skyline, ocean waves, espresso pour"
-              className="flex-1 rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-xs outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="flex-1 rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-xs outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
             <button
               type="button"
               onClick={runPexels}
               disabled={searching || !pexelsQuery.trim()}
-              className="rounded-lg bg-vc-accent px-3 py-2 text-[0.7rem] font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+              className="rounded-md bg-vc-accent px-3 py-2 text-[0.7rem] font-semibold text-[#06201d] transition hover:bg-vc-accent/90 disabled:opacity-40"
             >
-              {searching ? "…" : "Search"}
+              {searching ? "Searching..." : "Search"}
             </button>
           </div>
 
@@ -151,7 +151,7 @@ export function BrollPanel() {
               {pexelsHits.map((h) => (
                 <li
                   key={h.id}
-                  className="overflow-hidden rounded-lg border border-vc-border bg-vc-soft"
+                  className="overflow-hidden rounded-md border border-vc-border bg-vc-soft"
                 >
                   <img
                     src={h.thumbnail}
@@ -160,7 +160,7 @@ export function BrollPanel() {
                   />
                   <div className="flex items-center justify-between gap-1 p-2">
                     <p className="truncate font-mono text-[0.62rem] text-vc-faint">
-                      {Math.round(h.duration)}s · {h.width}×{h.height}
+                      {Math.round(h.duration)}s, {h.width}x{h.height}
                     </p>
                     <button
                       type="button"
@@ -187,13 +187,13 @@ export function BrollPanel() {
           {assets.map((a) => (
             <li
               key={a.id}
-              className="flex items-center justify-between gap-2 rounded-xl border border-vc-border bg-vc-soft p-3"
+              className="flex items-center justify-between gap-2 rounded-md border border-vc-border bg-vc-soft p-3"
             >
               <div className="min-w-0">
                 <p className="truncate text-sm text-vc-text">{a.name}</p>
                 <p className="truncate font-mono text-[0.62rem] text-vc-faint">
-                  {a.source_type} · {Math.round(a.duration || 0)}s
-                  {a.width > 0 && a.height > 0 ? ` · ${a.width}×${a.height}` : ""}
+                  {a.source_type}, {Math.round(a.duration || 0)}s
+                  {a.width > 0 && a.height > 0 ? `, ${a.width}x${a.height}` : ""}
                 </p>
               </div>
               <button
@@ -201,7 +201,7 @@ export function BrollPanel() {
                 onClick={() => handleDelete(a.id)}
                 className="shrink-0 rounded-md border border-vc-border bg-vc-bg px-2 py-1 text-[0.7rem] text-vc-muted transition hover:border-vc-error/40 hover:text-vc-error"
               >
-                ✕
+                Delete
               </button>
             </li>
           ))}

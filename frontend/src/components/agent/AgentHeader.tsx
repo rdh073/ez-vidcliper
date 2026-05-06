@@ -22,12 +22,12 @@ export function AgentHeader({ session, onNewSession, onClose }: Props) {
           className="truncate font-display text-sm font-semibold text-vc-text hover:text-vc-accent"
           title="Switch model (coming soon)"
         >
-          {session?.model ?? "—"}
+          {session?.model ?? "No session"}
         </button>
         {session && (
-          <span className="ml-1 shrink-0 font-mono text-[0.62rem] uppercase tracking-[0.18em] text-vc-faint">
+          <span className="ml-1 shrink-0 font-mono text-[0.62rem] uppercase text-vc-faint">
             {tokensTotal >= 1000 ? `${(tokensTotal / 1000).toFixed(1)}k` : tokensTotal} tk
-            {" · "}
+            {", "}
             ${cost.toFixed(4)}
           </span>
         )}
@@ -39,16 +39,16 @@ export function AgentHeader({ session, onNewSession, onClose }: Props) {
           title="New chat"
           className="rounded-lg border border-vc-border px-2 py-1 text-xs text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
         >
-          + New
+          New chat
         </button>
         <button
           type="button"
           onClick={onClose}
-          title="Close (⌘K)"
+          title="Close agent panel"
           aria-label="Close agent panel"
-          className="rounded-lg px-2 py-1 text-vc-faint transition hover:text-vc-text"
+          className="rounded-lg px-2 py-1 text-xs text-vc-faint transition hover:text-vc-text"
         >
-          ✕
+          Close
         </button>
       </div>
     </header>

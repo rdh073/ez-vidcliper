@@ -54,7 +54,7 @@ export default function App() {
     })),
   );
 
-  // Agent provider/model — persisted via the same store would be cleaner but
+  // Agent provider/model: persisted via the same store would be cleaner but
   // for now, simple local state. Default = backend's CLIPER_AGENT_RUNTIME.
   const [agentProvider, setAgentProvider] = useState<string>("auto");
   const [agentModel, setAgentModel] = useState<string>("");
@@ -63,8 +63,8 @@ export default function App() {
   const lastEvent = useLastEvent();
   const unsubRef = useRef<(() => void) | null>(null);
 
-  // ⌘K toggles agent pane visibility. Pull the two fields it actually
-  // depends on so the keydown listener only re-binds when those flip — not
+  // Cmd/Ctrl+K toggles agent pane visibility. Pull the two fields it actually
+  // depends on so the keydown listener only re-binds when those flip, not
   // on every pane drag (which mutates the bigger layout slice above).
   const agentVisible = usePaneLayout((s) => s.agentVisible);
   const setAgentVisible = usePaneLayout((s) => s.setAgentVisible);
@@ -80,7 +80,7 @@ export default function App() {
         const r = await api.listJobs();
         if (!cancelled) setJobs(r.jobs);
       } catch {
-        // ignore — backend may not be up yet
+        // Ignore while the backend may not be up yet.
       }
     }
     refresh();
@@ -160,13 +160,13 @@ export default function App() {
     <main className="flex h-screen min-h-0 flex-col bg-vc-bg text-vc-text">
       <Header onNewJob={handleNewJob} />
 
-      {/* Desktop ≥lg — IDE-style 4-pane grid driven by usePaneLayout. */}
+        {/* Desktop lg and up: IDE-style 4-pane grid driven by usePaneLayout. */}
       {isDesktop && (
         <div
           className="grid min-h-0 flex-1"
           style={{ gridTemplateColumns: gridTemplate }}
         >
-          {/* PIPELINE — leftmost pane */}
+          {/* Pipeline pane */}
           {layout.pipelineCollapsed ? (
             <PaneStrip
               label="Pipeline"
@@ -184,7 +184,7 @@ export default function App() {
             </aside>
           )}
 
-          {/* Splitter — between Pipeline and Workspace */}
+          {/* Splitter between Pipeline and Workspace */}
           <PaneSplitter
             label="Resize Pipeline"
             current={layout.pipelineW}
@@ -194,7 +194,7 @@ export default function App() {
             direction="growsLeft"
           />
 
-          {/* WORKSPACE — center pane, always visible, gets `1fr` */}
+          {/* Workspace pane: center pane, always visible, gets `1fr`. */}
           <section className="vc-stage-gradient flex min-h-0 min-w-0 flex-col">
             <PaneHeader label="Workspace" />
             <div className="flex-1 space-y-4 overflow-auto p-6">
@@ -221,7 +221,7 @@ export default function App() {
             </div>
           </section>
 
-          {/* Splitter — between Workspace and Inspector */}
+          {/* Splitter between Workspace and Inspector */}
           <PaneSplitter
             label="Resize Inspector"
             current={layout.inspectorW}
@@ -231,7 +231,7 @@ export default function App() {
             direction="growsRight"
           />
 
-          {/* INSPECTOR — third pane */}
+          {/* Inspector pane */}
           {layout.inspectorCollapsed ? (
             <PaneStrip
               label="Inspector"
@@ -249,7 +249,7 @@ export default function App() {
             </aside>
           )}
 
-          {/* AGENT — fourth pane, only when visible */}
+          {/* Agent pane: fourth pane, only when visible. */}
           {layout.agentVisible && (
             <>
               <PaneSplitter
@@ -284,7 +284,7 @@ export default function App() {
                     }
                   />
                   <div className="flex-1 min-h-0">
-                    {/* key by provider+model so the agent session is recreated
+                    {/* Key by provider+model so the agent session is recreated
                         from scratch when the user picks a different LLM. */}
                     <AgentPanel
                       key={`${agentProvider}::${agentModel}`}
@@ -300,7 +300,7 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile <lg — single-column stack, agent appears as bottom-sheet
+      {/* Mobile below lg: single-column stack, agent appears as bottom sheet
           when visible (existing pattern). */}
       {!isDesktop && (
         <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">

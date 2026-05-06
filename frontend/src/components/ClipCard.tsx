@@ -9,8 +9,6 @@ interface ClipCardProps {
 }
 
 function scoreColor(score: number): string {
-  // ≥80 earns the reserved "vital" coral — the on-air light, sparingly used
-  // (per ui-ux-inspire-max research, two-color discipline).
   if (score >= 80) return "text-vc-vital";
   if (score >= 60) return "text-vc-score";
   if (score >= 40) return "text-vc-warn";
@@ -59,11 +57,11 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
   return (
     <article
       onClick={() => selectClip(clip.id)}
-      className={`group cursor-pointer rounded-vc border bg-vc-panel p-4 shadow-vc-flat transition hover:border-vc-borderStrong hover:shadow-vc ${
+      className={`group cursor-pointer rounded-vc border bg-vc-panel p-3 shadow-vc-flat transition hover:border-vc-borderStrong hover:shadow-vc ${
         isSelected ? "border-vc-accent shadow-vc" : "border-vc-border"
       }`}
     >
-      <div className="aspect-[9/16] overflow-hidden rounded-lg bg-vc-soft">
+      <div className="aspect-[9/16] overflow-hidden rounded-md bg-vc-soft">
         <video
           src={api.clipFileUrl(clip.id, "mp4")}
           poster={
@@ -77,22 +75,22 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
 
       <div className="mt-3 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className={`vc-tabular font-mono text-[0.65rem] uppercase tracking-[0.18em] ${scoreColor(score)}`}>
-            ⚡ {score}/100 {score >= 80 && "🔥"}
+          <p className={`vc-tabular font-mono text-[0.65rem] uppercase ${scoreColor(score)}`}>
+            Score {score}/100
           </p>
-          <h3 className="mt-0.5 truncate font-display text-lg italic leading-tight">
+          <h3 className="mt-0.5 truncate font-display text-base font-semibold leading-tight">
             {clip.title}
           </h3>
           {clip.hook && (
-            <p className="mt-1 text-xs text-vc-muted">🪝 {clip.hook}</p>
+            <p className="mt-1 text-xs text-vc-muted">Hook: {clip.hook}</p>
           )}
         </div>
       </div>
 
       <div className="mt-3 flex flex-wrap gap-2 text-[0.7rem] text-vc-faint">
-        <span>⏱ {fmtTime(clip.start)} → {fmtTime(clip.end)}</span>
+        <span>{fmtTime(clip.start)} to {fmtTime(clip.end)}</span>
         <span>{clip.duration.toFixed(1)}s</span>
-        <span className="rounded-full border border-vc-accent/30 bg-vc-accent/10 px-2 py-0.5 text-vc-accent">
+        <span className="rounded-md border border-vc-accent/30 bg-vc-accent/10 px-2 py-0.5 text-vc-accent">
           {clip.format}
         </span>
       </div>
@@ -102,10 +100,10 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
           {subScores.map(([label, v]) => (
             <div
               key={label}
-              className="rounded-lg border border-vc-border bg-vc-soft px-2 py-1.5 text-center"
+              className="rounded-md border border-vc-border bg-vc-soft px-2 py-1.5 text-center"
             >
-              <div className="font-mono text-vc-text">{v ?? "—"}</div>
-              <div className="text-[0.6rem] uppercase tracking-wide text-vc-faint">
+              <div className="font-mono text-vc-text">{v ?? "n/a"}</div>
+              <div className="text-[0.6rem] uppercase text-vc-faint">
                 {label}
               </div>
             </div>
@@ -129,44 +127,44 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
         <button
           disabled={busy}
           onClick={() => react(clip.liked === 1 ? null : true)}
-          className={`flex-1 rounded-lg border px-3 py-2 text-xs transition ${
+          className={`flex-1 rounded-md border px-3 py-2 text-xs transition ${
             clip.liked === 1
               ? "border-vc-success/50 bg-vc-success/10 text-vc-success"
               : "border-vc-border bg-vc-soft text-vc-muted hover:border-vc-borderStrong"
           }`}
         >
-          ▲ Like
+          Like
         </button>
         <button
           disabled={busy}
           onClick={() => react(clip.liked === 0 ? null : false)}
-          className={`flex-1 rounded-lg border px-3 py-2 text-xs transition ${
+          className={`flex-1 rounded-md border px-3 py-2 text-xs transition ${
             clip.liked === 0
               ? "border-vc-error/50 bg-vc-error/10 text-vc-error"
               : "border-vc-border bg-vc-soft text-vc-muted hover:border-vc-borderStrong"
           }`}
         >
-          ▼ Skip
+          Skip
         </button>
         <button
           disabled={busy}
           onClick={rerender}
-          className="rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong"
+          className="rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong"
           title="Re-render this clip"
         >
-          ↻
+          Render
         </button>
         <a
           href={api.clipFileUrl(clip.id, "mp4")}
           download
-          className="rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong"
+          className="rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong"
         >
           MP4
         </a>
         <a
           href={api.clipFileUrl(clip.id, "srt")}
           download
-          className="rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong"
+          className="rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong"
         >
           SRT
         </a>

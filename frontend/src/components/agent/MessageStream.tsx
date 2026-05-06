@@ -11,7 +11,7 @@ interface Props {
 
 /**
  * Scrollable message stream with auto-scroll-to-bottom that respects user intent:
- * if the user has scrolled up >200px, surface a "scroll to latest" pill instead
+ * if the user has scrolled up, surface a "scroll to latest" pill instead
  * of hijacking their position.
  */
 export function MessageStream({ messages, isStreaming }: Props) {
@@ -61,7 +61,7 @@ export function MessageStream({ messages, isStreaming }: Props) {
           onClick={jumpToBottom}
           className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-vc-borderStrong bg-vc-raised px-3 py-1 text-[0.7rem] font-medium text-vc-muted shadow-vc transition hover:text-vc-text"
         >
-          ↓ Scroll to latest
+          Scroll to latest
         </button>
       )}
     </div>
@@ -71,9 +71,9 @@ export function MessageStream({ messages, isStreaming }: Props) {
 function EmptyState() {
   return (
     <div className="flex flex-1 flex-col justify-end px-5 pb-5 text-vc-muted">
-      <div className="rounded-xl border border-dashed border-vc-border bg-vc-soft/40 p-4 text-[0.78rem] leading-relaxed">
-        <p className="mb-2 font-mono text-[0.62rem] uppercase tracking-[0.18em] text-vc-faint">
-          ask anything
+      <div className="rounded-md border border-dashed border-vc-border bg-vc-soft/40 p-4 text-[0.78rem] leading-relaxed">
+        <p className="mb-2 font-mono text-[0.62rem] uppercase text-vc-faint">
+          Ask anything
         </p>
         <p>
           I can read your jobs, explain why a clip scored low, or rerender a clip

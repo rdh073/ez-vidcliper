@@ -1,10 +1,10 @@
 /**
- * Inspector — right column when the agent panel is closed.
+ * Inspector: right column when the agent panel is closed.
  *
  * Three tabs per the design system wireframe:
- *   Job        — read-only summary of the active job's settings
- *   Brand      — caption template manager (create / edit / delete)
- *   Clip       — selected clip editor (title / hook / window / rerender)
+ *   Job        - read-only summary of the active job's settings
+ *   Brand      - caption template manager (create / edit / delete)
+ *   Clip       - selected clip editor (title / hook / window / rerender)
  *
  * Default tab follows context: selecting a clip switches to Clip; otherwise
  * we land on Job when one is active, else Brand.
@@ -42,31 +42,30 @@ export function Inspector() {
   // This component renders only the tab nav + content; no own header.
   return (
     <div className="flex h-full flex-col" aria-label="Inspector">
-      <nav
-        className="flex gap-1 border-b border-vc-divider bg-vc-panel px-3 py-2"
-        role="tablist"
-      >
-        {(["job", "brand", "broll", "clip"] as Tab[]).map((t) => (
-          <button
-            key={t}
-            type="button"
-            role="tab"
-            aria-selected={tab === t}
-            onClick={() => setTab(t)}
-            className={`rounded-md px-2.5 py-1 text-[0.7rem] transition ${
-              tab === t
-                ? "bg-vc-accent/15 text-vc-accent"
-                : "text-vc-muted hover:text-vc-text"
-            }`}
-          >
-            {LABELS[t]}
-            {t === "clip" && selectedClip && (
-              <span className="ml-1 font-mono text-[0.62rem] text-vc-score">
-                ⚡{selectedClip.virality_score}
-              </span>
-            )}
-          </button>
-        ))}
+      <nav className="border-b border-vc-divider bg-vc-panel px-3 py-2" role="tablist">
+        <div className="grid grid-cols-4 gap-1 rounded-md border border-vc-border bg-vc-soft p-0.5">
+          {(["job", "brand", "broll", "clip"] as Tab[]).map((t) => (
+            <button
+              key={t}
+              type="button"
+              role="tab"
+              aria-selected={tab === t}
+              onClick={() => setTab(t)}
+              className={`rounded px-2 py-1.5 text-[0.7rem] transition ${
+                tab === t
+                  ? "bg-vc-accent/15 text-vc-accent"
+                  : "text-vc-muted hover:bg-vc-panel hover:text-vc-text"
+              }`}
+            >
+              {LABELS[t]}
+              {t === "clip" && selectedClip && (
+                <span className="ml-1 font-mono text-[0.62rem] text-vc-score">
+                  {selectedClip.virality_score}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
       </nav>
 
       <div className="flex-1 overflow-auto p-4" role="tabpanel">

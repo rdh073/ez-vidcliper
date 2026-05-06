@@ -11,7 +11,7 @@ interface Props {
 }
 
 /**
- * Horizontal-scroll chip row above the composer. Job-scoped suggestions only —
+ * Horizontal-scroll chip row above the composer. Job-scoped suggestions only:
  * never generic "How can I help?" copy (per anti-pattern #6).
  */
 export function SuggestionChips({ suggestions, onPick, disabled }: Props) {

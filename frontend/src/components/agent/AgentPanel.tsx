@@ -7,7 +7,7 @@ import { MessageStream } from "./MessageStream";
 import { SuggestionChips, type Suggestion } from "./SuggestionChips";
 
 interface Props {
-  /** Optional job context — agent can call get_job/get_clip with this binding. */
+  /** Optional job context: agent can call get_job/get_clip with this binding. */
   jobId?: string | null;
   /** LLM provider override (e.g. "claude_oauth", "openai"). None = backend default. */
   provider?: string;
@@ -16,7 +16,7 @@ interface Props {
 }
 
 /**
- * Agent panel — peer of Inspector in the 4-pane IDE layout.
+ * Agent panel: peer of Inspector in the 4-pane IDE layout.
  *
  * The PaneHeader chyron in App.tsx provides the "Agent" label + close
  * button + context chip. This component renders only the body:
@@ -54,7 +54,7 @@ export function AgentPanel({ jobId, provider, model }: Props) {
       className="relative flex h-full min-h-0 flex-col overflow-hidden bg-vc-raised"
       aria-label="Agent assistant"
     >
-      {/* 4px accent rail on the left — only --accent bleed in this panel */}
+      {/* 4px accent rail on the left. */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 z-0 h-full w-[3px] bg-vc-accent/[0.08]"

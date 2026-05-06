@@ -1,5 +1,5 @@
 /**
- * Brand template manager — list / create / edit / delete saved caption styles.
+ * Brand template manager: list / create / edit / delete saved caption styles.
  *
  * Templates are sent as `template_id` on the next job submission (handled by
  * JobForm) and applied at render time. This panel is the editor for them; it
@@ -48,7 +48,7 @@ export function BrandTemplatePanel() {
   }
 
   if (loading) {
-    return <p className="text-xs text-vc-muted">Loading templates…</p>;
+    return <p className="text-xs text-vc-muted">Loading templates...</p>;
   }
 
   if (creating) {
@@ -72,13 +72,13 @@ export function BrandTemplatePanel() {
   }
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       <button
         type="button"
         onClick={() => setCreating(true)}
-        className="w-full rounded-lg border border-dashed border-vc-borderStrong px-3 py-3 text-sm text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
+        className="w-full rounded-md border border-dashed border-vc-borderStrong px-3 py-3 text-sm text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
       >
-        + New brand template
+        New brand template
       </button>
 
       {templates.length === 0 && (
@@ -90,13 +90,13 @@ export function BrandTemplatePanel() {
       <ul className="space-y-1.5">
         {templates.map((t) => (
           <li key={t.id}>
-            <div className="flex items-center justify-between gap-2 rounded-xl border border-vc-border bg-vc-soft p-3">
+            <div className="flex items-center justify-between gap-2 rounded-md border border-vc-border bg-vc-soft p-3">
               <div className="flex min-w-0 items-center gap-3">
                 <Swatch hex={ass2css(t.caption_primary_color)} />
                 <div className="min-w-0">
                   <p className="truncate text-sm text-vc-text">{t.name}</p>
                   <p className="truncate font-mono text-[0.65rem] text-vc-faint">
-                    {t.caption_font_name} · {Math.round(t.caption_font_size_pct * 1000) / 10}%
+                    {t.caption_font_name}, {Math.round(t.caption_font_size_pct * 1000) / 10}%
                   </p>
                 </div>
               </div>
@@ -113,7 +113,7 @@ export function BrandTemplatePanel() {
                   onClick={() => handleDelete(t.id)}
                   className="rounded-md border border-vc-border bg-vc-bg px-2 py-1 text-[0.7rem] text-vc-muted transition hover:border-vc-error/40 hover:text-vc-error"
                 >
-                  ✕
+                  Delete
                 </button>
               </div>
             </div>
@@ -124,7 +124,7 @@ export function BrandTemplatePanel() {
   );
 }
 
-// ── editor ────────────────────────────────────────────────────────────────────
+// Editor
 
 interface EditorProps {
   template: BrandTemplate | null;
@@ -164,7 +164,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
         caption_outline_color: css2ass(outline),
         caption_font_size_pct: parseFloat(fontPct),
         caption_outline_width: parseInt(outlineW, 10),
-        // Phase 4 — empty strings tell the renderer to skip the overlay
+        // Empty strings tell the renderer to skip the overlay.
         logo_path: logoPath.trim(),
         logo_position: logoPos,
         logo_scale_pct: parseFloat(logoScale) || 0.08,
@@ -196,7 +196,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           onChange={(e) => setName(e.target.value)}
           maxLength={80}
           placeholder="e.g. Hormozi Pop"
-          className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+          className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
         />
       </Field>
 
@@ -206,7 +206,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             type="color"
             value={primary}
             onChange={(e) => setPrimary(e.target.value)}
-            className="block h-10 w-full cursor-pointer rounded-lg border border-vc-border bg-vc-soft"
+            className="block h-10 w-full cursor-pointer rounded-md border border-vc-border bg-vc-soft"
           />
         </Field>
         <Field label="Outline color">
@@ -214,7 +214,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             type="color"
             value={outline}
             onChange={(e) => setOutline(e.target.value)}
-            className="block h-10 w-full cursor-pointer rounded-lg border border-vc-border bg-vc-soft"
+            className="block h-10 w-full cursor-pointer rounded-md border border-vc-border bg-vc-soft"
           />
         </Field>
       </div>
@@ -228,7 +228,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             max="0.49"
             value={fontPct}
             onChange={(e) => setFontPct(e.target.value)}
-            className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
         </Field>
         <Field label="Outline width">
@@ -239,29 +239,29 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             max="20"
             value={outlineW}
             onChange={(e) => setOutlineW(e.target.value)}
-            className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
         </Field>
       </div>
 
       {/* Preview */}
-      <div className="rounded-xl border border-vc-border bg-vc-bg p-4 text-center">
+      <div className="rounded-md border border-vc-border bg-vc-bg p-4 text-center">
         <p
           className="inline-block font-bold uppercase"
           style={{
             color: primary,
             WebkitTextStroke: `${parseInt(outlineW, 10) || 1}px ${outline}`,
             fontSize: "1.25rem",
-            letterSpacing: "0.01em",
+            letterSpacing: "0",
           }}
         >
           PREVIEW
         </p>
       </div>
 
-      {/* Phase 4 — Branding overlays */}
-      <details className="rounded-xl border border-vc-border bg-vc-bg p-3 text-xs">
-        <summary className="cursor-pointer select-none font-mono text-[0.65rem] uppercase tracking-[0.18em] text-vc-faint">
+      {/* Branding overlays */}
+      <details className="rounded-md border border-vc-border bg-vc-bg p-3 text-xs [&>summary::-webkit-details-marker]:hidden">
+        <summary className="cursor-pointer select-none font-mono text-[0.65rem] uppercase text-vc-faint">
           Logo + CTA + intro/outro
         </summary>
         <div className="mt-3 space-y-3">
@@ -269,8 +269,8 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             <input
               value={logoPath}
               onChange={(e) => setLogoPath(e.target.value)}
-              placeholder="/abs/path/to/logo.png  (leave blank to disable)"
-              className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              placeholder="/abs/path/to/logo.png (leave blank to disable)"
+              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
           </Field>
 
@@ -281,7 +281,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 onChange={(e) =>
                   setLogoPos(e.target.value as BrandTemplate["logo_position"])
                 }
-                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-2 py-2 text-xs outline-none focus:border-vc-accent"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 text-xs outline-none focus:border-vc-accent"
               >
                 <option value="top-left">Top-left</option>
                 <option value="top-right">Top-right</option>
@@ -294,7 +294,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 type="number" step="0.01" min="0.01" max="0.49"
                 value={logoScale}
                 onChange={(e) => setLogoScale(e.target.value)}
-                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
               />
             </Field>
             <Field label="Opacity">
@@ -302,7 +302,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 type="number" step="0.05" min="0" max="1"
                 value={logoOpacity}
                 onChange={(e) => setLogoOpacity(e.target.value)}
-                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
               />
             </Field>
           </div>
@@ -314,7 +314,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 onChange={(e) => setCtaText(e.target.value)}
                 placeholder="e.g. FOLLOW @CLIPER"
                 maxLength={120}
-                className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
               />
             </Field>
             <Field label="Duration (s)">
@@ -322,7 +322,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 type="number" step="0.5" min="0" max="15"
                 value={ctaDur}
                 onChange={(e) => setCtaDur(e.target.value)}
-                className="block w-20 rounded-lg border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+                className="block w-20 rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
               />
             </Field>
           </div>
@@ -332,7 +332,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
               value={introPath}
               onChange={(e) => setIntroPath(e.target.value)}
               placeholder="/abs/path/to/intro.mp4"
-              className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
           </Field>
           <Field label="Outro file (mp4, optional)">
@@ -340,7 +340,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
               value={outroPath}
               onChange={(e) => setOutroPath(e.target.value)}
               placeholder="/abs/path/to/outro.mp4"
-              className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
           </Field>
         </div>
@@ -351,14 +351,14 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           type="button"
           onClick={save}
           disabled={busy}
-          className="flex-1 rounded-lg bg-vc-accent px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90 disabled:opacity-40"
+          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-[#06201d] transition hover:bg-vc-accent/90 disabled:opacity-40"
         >
-          {busy ? "Saving…" : template ? "Save" : "Create"}
+          {busy ? "Saving..." : template ? "Save" : "Create"}
         </button>
         <button
           type="button"
           onClick={onCancel}
-          className="rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+          className="rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-xs text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
         >
           Cancel
         </button>
@@ -367,12 +367,12 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
   );
 }
 
-// ── helpers ──────────────────────────────────────────────────────────────────
+// Helpers
 
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block font-mono text-[0.6rem] uppercase tracking-[0.18em] text-vc-faint">
+      <span className="mb-1 block font-mono text-[0.6rem] uppercase text-vc-faint">
         {label}
       </span>
       {children}

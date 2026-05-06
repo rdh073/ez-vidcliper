@@ -1,5 +1,5 @@
 /**
- * PipelineSidebar — left column.
+ * PipelineSidebar: left column.
  *
  * Top section: pipeline stage list with status indicators (pending / active /
  * done / failed), driven by the SSE event stream.
@@ -25,12 +25,14 @@ export function PipelineSidebar({ onSelectJob }: Props) {
   const showStages = view === "running" && activeJobId !== null;
 
   return (
-    <aside className="flex h-full flex-col gap-4">
+    <aside className="flex h-full flex-col gap-3 p-3">
       {showStages && (
-        <section className="rounded-vc border border-vc-border bg-vc-panel p-4">
-          <p className="mb-3 text-[0.62rem] font-semibold uppercase tracking-[0.18em] text-vc-faint">
-            Pipeline
-          </p>
+        <section className="rounded-vc border border-vc-border bg-vc-panel">
+          <div className="border-b border-vc-divider px-3 py-2">
+            <p className="text-[0.68rem] font-semibold uppercase text-vc-faint">
+              Pipeline
+            </p>
+          </div>
           <ol className="space-y-1">
             {stages.map((s, i) => (
               <StageRow key={s.id} stage={s} index={i + 1} />
@@ -49,7 +51,7 @@ export function PipelineSidebar({ onSelectJob }: Props) {
   );
 }
 
-// ── Stage row ──────────────────────────────────────────────────────────────────
+// Stage row
 
 function StageRow({ stage, index }: { stage: StageItem; index: number }) {
   const dot = STATUS_DOT[stage.status];
@@ -57,8 +59,8 @@ function StageRow({ stage, index }: { stage: StageItem; index: number }) {
 
   return (
     <li
-      className={`flex items-start gap-2.5 rounded-lg px-2 py-1.5 ${
-        stage.status === "active" ? "bg-vc-progress/5" : ""
+      className={`flex items-start gap-2.5 px-3 py-2 ${
+        stage.status === "active" ? "bg-vc-progress/10" : ""
       }`}
     >
       <span
@@ -68,12 +70,12 @@ function StageRow({ stage, index }: { stage: StageItem; index: number }) {
         <span className={`block h-2 w-2 rounded-full ${dot}`} />
       </span>
       <div className="min-w-0 flex-1">
-        <p className={`text-[0.78rem] leading-tight ${text}`}>
+        <p className={`text-xs leading-tight ${text}`}>
           <span className="mr-1.5 font-mono text-[0.65rem] text-vc-faint">{index}</span>
           {stage.label}
         </p>
         {stage.message && stage.status === "active" && (
-          <p className="mt-0.5 truncate font-mono text-[0.66rem] text-vc-faint">
+          <p className="mt-1 truncate font-mono text-[0.66rem] text-vc-faint">
             {stage.message}
           </p>
         )}
@@ -96,7 +98,7 @@ const STATUS_TEXT: Record<StageItem["status"], string> = {
   failed: "text-vc-error",
 };
 
-// ── Job history ────────────────────────────────────────────────────────────────
+// Job history
 
 const JOB_STATUS_COLOR: Record<Job["status"], string> = {
   queued: "text-vc-faint",
@@ -119,20 +121,22 @@ function JobHistorySection({
   const [open, setOpen] = useState(!compact);
 
   return (
-    <section className="flex min-h-0 flex-1 flex-col rounded-vc border border-vc-border bg-vc-panel p-4">
+    <section className="flex min-h-0 flex-1 flex-col rounded-vc border border-vc-border bg-vc-panel">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
-        className="mb-3 flex w-full items-center justify-between text-[0.62rem] font-semibold uppercase tracking-[0.18em] text-vc-faint transition hover:text-vc-text"
+        className="flex w-full items-center justify-between border-b border-vc-divider px-3 py-2 text-[0.68rem] font-semibold uppercase text-vc-faint transition hover:text-vc-text"
       >
         <span>Job history ({jobs.length})</span>
-        <span aria-hidden="true">{open ? "▾" : "▸"}</span>
+        <span className="text-[0.68rem] normal-case text-vc-muted">
+          {open ? "Hide" : "Show"}
+        </span>
       </button>
 
       {open && (
-        <>
-          {jobs.length === 0 && <p className="text-xs text-vc-muted">No jobs yet.</p>}
-          <ol className="space-y-1.5 overflow-auto pr-1 text-sm">
+        <div className="min-h-0 flex-1 p-2">
+          {jobs.length === 0 && <p className="px-1 py-2 text-xs text-vc-muted">No jobs yet.</p>}
+          <ol className="space-y-1.5 overflow-auto text-sm">
             {jobs.map((j) => {
               const active = j.id === activeJobId;
               return (
@@ -140,7 +144,7 @@ function JobHistorySection({
                   <button
                     type="button"
                     onClick={() => onSelect(j.id)}
-                    className={`group w-full rounded-lg border px-3 py-2 text-left transition ${
+                    className={`group w-full rounded-md border px-3 py-2 text-left transition ${
                       active
                         ? "border-vc-accent/40 bg-vc-accent/10"
                         : "border-transparent bg-vc-soft hover:border-vc-borderStrong"
@@ -156,14 +160,14 @@ function JobHistorySection({
                     </div>
                     <p className="mt-1 truncate text-xs text-vc-text">{j.source}</p>
                     <p className="mt-0.5 text-[0.62rem] text-vc-faint">
-                      {j.clip_count ?? 0} clips · {j.progress}%
+                      {j.clip_count ?? 0} clips, {j.progress}%
                     </p>
                   </button>
                 </li>
               );
             })}
           </ol>
-        </>
+        </div>
       )}
     </section>
   );

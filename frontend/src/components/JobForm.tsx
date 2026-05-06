@@ -24,7 +24,7 @@ const ASPECT_LABELS: Record<AspectRatio, string> = {
 };
 
 const TRACKER_LABELS: Record<Tracker, string> = {
-  auto: "Auto (MediaPipe → Haar)",
+  auto: "Auto (MediaPipe to Haar)",
   mediapipe: "MediaPipe BlazeFace",
   haar: "OpenCV Haar (fallback)",
   scrfd: "InsightFace SCRFD",
@@ -42,7 +42,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [hookOverlay, setHookOverlay] = useState(true);
   const [userPrompt, setUserPrompt] = useState("");
 
-  // File-upload state for the "Browse..." button.
+  // File-upload state for the Browse button.
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingPct, setUploadingPct] = useState<number | null>(null);
   const [uploadedInfo, setUploadedInfo] = useState<{ name: string; size: number } | null>(null);
@@ -94,10 +94,15 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   }
 
   return (
-    <section className="rounded-vc border border-vc-border bg-vc-panel p-5">
-      <p className="mb-3 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-vc-faint">
-        Source
-      </p>
+    <section className="rounded-vc border border-vc-border bg-vc-panel p-4 shadow-vc-flat">
+      <div className="mb-3 flex items-end justify-between gap-3">
+        <div>
+          <p className="text-[0.68rem] font-semibold uppercase text-vc-faint">
+            Source
+          </p>
+          <p className="mt-1 text-xs text-vc-muted">Queue a video from a URL, path, or local file.</p>
+        </div>
+      </div>
 
       <div className="flex gap-2">
         <input
@@ -110,8 +115,8 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
             // Manual edit clears any previous upload context.
             if (uploadedInfo) setUploadedInfo(null);
           }}
-          placeholder="https://youtube.com/watch?v=…  or  /path/to/video.mp4"
-          className="flex-1 rounded-xl border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none transition focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+          placeholder="https://youtube.com/watch?v=... or /path/to/video.mp4"
+          className="flex-1 rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none transition focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
         />
         <button
           type="button"
@@ -119,9 +124,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
           disabled={uploadingPct !== null}
           aria-label="Browse for a local video file"
           title="Browse local files (MP4 / MOV / WebM / MKV)"
-          className="shrink-0 rounded-xl border border-vc-border bg-vc-soft px-4 py-3 text-sm text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:opacity-50"
+          className="shrink-0 rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:opacity-50"
         >
-          {uploadingPct !== null ? `${uploadingPct}%` : "Browse…"}
+          {uploadingPct !== null ? `${uploadingPct}%` : "Browse"}
         </button>
         <input
           ref={fileInputRef}
@@ -134,7 +139,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
 
       {uploadedInfo && (
         <p className="mt-2 truncate text-xs text-vc-faint">
-          ✓ <span className="text-vc-success">uploaded</span>{" "}
+          <span className="text-vc-success">Uploaded</span>{" "}
           <span className="font-mono">{uploadedInfo.name}</span>{" "}
           <span className="font-mono">({fmtSize(uploadedInfo.size)})</span>
         </p>
@@ -143,7 +148,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         <p className="mt-2 text-xs text-vc-error">Upload failed: {uploadError}</p>
       )}
 
-      <p className="mb-3 mt-6 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-vc-faint">
+      <p className="mb-3 mt-5 text-[0.68rem] font-semibold uppercase text-vc-faint">
         Output settings
       </p>
 
@@ -184,7 +189,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         <Toggle label="Hook overlay" value={hookOverlay} onChange={setHookOverlay} />
       </div>
 
-      <p className="mb-2 mt-6 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-vc-faint">
+      <p className="mb-2 mt-5 text-[0.68rem] font-semibold uppercase text-vc-faint">
         Prompt (optional)
       </p>
       <textarea
@@ -195,7 +200,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         onChange={(e) => setUserPrompt(e.target.value)}
         rows={2}
         placeholder="e.g. Focus on moments where the speaker discusses pricing strategy"
-        className="w-full resize-none rounded-xl border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+        className="w-full resize-none rounded-md border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
       />
 
       {minDur >= maxDur && (
@@ -206,9 +211,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         type="button"
         onClick={submit}
         disabled={!valid || disabled}
-        className="mt-5 w-full rounded-xl bg-vc-accent px-4 py-3 text-sm font-semibold text-white shadow-vc transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+        className="mt-5 w-full rounded-md bg-vc-accent px-4 py-3 text-sm font-semibold text-[#06201d] shadow-vc-flat transition hover:bg-vc-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
       >
-        Generate clips →
+        Generate clips
       </button>
     </section>
   );
@@ -232,7 +237,7 @@ function NumberInput({
         max={max}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full rounded-xl border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent"
+        className="w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent"
       />
     </label>
   );
@@ -258,7 +263,7 @@ function SelectInput<T extends string>({
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         disabled={disabled}
-        className="w-full rounded-xl border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent disabled:opacity-50"
+        className="w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent disabled:opacity-50"
       >
         {(Object.keys(options) as T[]).map((k) => (
           <option key={k} value={k}>{options[k]}</option>
@@ -275,7 +280,7 @@ function Toggle({
     <button
       type="button"
       onClick={() => onChange(!value)}
-      className={`flex items-center gap-2 rounded-xl border px-3 py-2 text-xs transition ${
+      className={`flex items-center gap-2 rounded-md border px-3 py-2 text-xs transition ${
         value
           ? "border-vc-accent/50 bg-vc-accent/10 text-vc-text"
           : "border-vc-border bg-vc-soft text-vc-muted"

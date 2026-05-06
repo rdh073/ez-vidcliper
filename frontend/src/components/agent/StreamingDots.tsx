@@ -1,5 +1,5 @@
 /**
- * 3-dot pulse animator — the only motion allowed for "agent is thinking".
+ * 3-dot pulse animator for "agent is thinking".
  * Honors prefers-reduced-motion via Tailwind's motion-safe variant.
  */
 export function StreamingDots() {

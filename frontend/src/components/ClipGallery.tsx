@@ -15,32 +15,38 @@ export function ClipGallery({ clips, sort, onSortChange, onClipUpdated }: ClipGa
 
   if (clips.length === 0) {
     return (
-      <section className="rounded-vc border border-dashed border-vc-border bg-vc-panel p-10 text-center text-sm text-vc-muted">
-        No clips yet — submit a job to get started.
+      <section className="rounded-vc border border-dashed border-vc-border bg-vc-panel p-8 text-center text-sm text-vc-muted">
+        No clips yet. Submit a job to get started.
       </section>
     );
   }
 
   return (
-    <section>
-      <div className="mb-3 flex items-center justify-between">
-        <h2 className="font-display text-lg font-semibold">
-          {visible.length} {visible.length === 1 ? "clip" : "clips"}
-        </h2>
-        <div className="flex gap-2 text-xs">
-          <Toggle label="All" active={filter === "all"} onClick={() => setFilter("all")} />
-          <Toggle label="Liked" active={filter === "liked"} onClick={() => setFilter("liked")} />
-          <span className="mx-2 text-vc-faint">|</span>
-          <Toggle
-            label="By score"
-            active={sort === "score"}
-            onClick={() => onSortChange("score")}
-          />
-          <Toggle
-            label="By time"
-            active={sort === "chrono"}
-            onClick={() => onSortChange("chrono")}
-          />
+    <section className="space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <p className="text-[0.68rem] font-semibold uppercase text-vc-faint">Review queue</p>
+          <h2 className="mt-1 font-display text-lg font-semibold">
+            {visible.length} {visible.length === 1 ? "clip" : "clips"}
+          </h2>
+        </div>
+        <div className="flex flex-wrap gap-2 text-xs">
+          <div className="flex rounded-md border border-vc-border bg-vc-panel p-0.5">
+            <Toggle label="All" active={filter === "all"} onClick={() => setFilter("all")} />
+            <Toggle label="Liked" active={filter === "liked"} onClick={() => setFilter("liked")} />
+          </div>
+          <div className="flex rounded-md border border-vc-border bg-vc-panel p-0.5">
+            <Toggle
+              label="Score"
+              active={sort === "score"}
+              onClick={() => onSortChange("score")}
+            />
+            <Toggle
+              label="Time"
+              active={sort === "chrono"}
+              onClick={() => onSortChange("chrono")}
+            />
+          </div>
         </div>
       </div>
 
@@ -60,10 +66,10 @@ function Toggle({
     <button
       type="button"
       onClick={onClick}
-      className={`rounded-lg border px-3 py-1.5 transition ${
+      className={`rounded px-3 py-1.5 transition ${
         active
-          ? "border-vc-accent/50 bg-vc-accent/10 text-vc-accent"
-          : "border-vc-border bg-vc-soft text-vc-muted hover:border-vc-borderStrong"
+          ? "bg-vc-accent/15 text-vc-accent"
+          : "text-vc-muted hover:bg-vc-soft hover:text-vc-text"
       }`}
     >
       {label}

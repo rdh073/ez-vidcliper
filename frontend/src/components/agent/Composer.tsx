@@ -10,16 +10,16 @@ interface Props {
  * Chat composer.
  *
  * Behaviour rules from design system:
- * - Cyan focus ring (--accent-cyan) is the ONLY saturated color in the panel.
+ * - Teal focus ring is the saturated action color in the panel.
  * - Submit on Enter; Shift+Enter inserts a newline.
  * - "/" at start of an empty composer opens the command palette.
- * - data-agent-composer="true" so global ⌘K still closes the panel from inside.
+ * - data-agent-composer="true" so global Cmd/Ctrl+K still closes the panel from inside.
  */
 export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const [text, setText] = useState("");
 
-  // Auto-grow between MIN_PX (≈3 rows) and MAX_PX (≈10 rows). Past that the
+  // Auto-grow between MIN_PX and MAX_PX. Past that the
   // textarea scrolls internally instead of pushing the message stream.
   const MIN_PX = 72;
   const MAX_PX = 280;
@@ -70,7 +70,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
         placeholder="Describe the clip you want, paste a URL, or ask the agent anything. Type / for commands."
         disabled={disabled}
         data-agent-composer="true"
-        className="block w-full resize-none rounded-md border border-vc-border bg-vc-bg/40 px-3 py-2 text-sm leading-relaxed text-vc-text outline-none transition placeholder:text-vc-faint focus:border-vc-accent focus:[box-shadow:0_0_0_2px_rgb(99_102_241_/_0.25)]"
+        className="block w-full resize-none rounded-md border border-vc-border bg-vc-bg/40 px-3 py-2 text-sm leading-relaxed text-vc-text outline-none transition placeholder:text-vc-faint focus:border-vc-accent focus:[box-shadow:0_0_0_2px_rgb(20_184_166_/_0.25)]"
         style={{ minHeight: `${MIN_PX}px`, maxHeight: `${MAX_PX}px` }}
       />
       <div className="mt-2 flex items-center justify-between">
@@ -84,15 +84,15 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
             /
           </button>
           <span className="font-mono text-[0.6rem] text-vc-faint/60">
-            ↵ send · ⇧↵ newline
+            Enter sends, Shift+Enter newline
           </span>
         </div>
         <button
           type="submit"
           disabled={!text.trim() || disabled}
-          className="rounded-lg bg-vc-accent px-3 py-1.5 text-xs font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md bg-vc-accent px-3 py-1.5 text-xs font-semibold text-[#06201d] transition hover:bg-vc-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          Send ⏎
+          Send
         </button>
       </div>
     </form>

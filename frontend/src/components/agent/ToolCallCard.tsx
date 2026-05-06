@@ -1,8 +1,8 @@
 import type { ToolCall } from "./types";
 
 /**
- * Recessed mono card — one per tool call, collapsed by default.
- * Per design system: tool name · latency · cost always visible (no hidden side-effects).
+ * Recessed mono card, one per tool call.
+ * Tool name, status, latency, and cost stay visible.
  */
 export function ToolCallCard({ call }: { call: ToolCall }) {
   const status = statusLabel(call);
@@ -14,14 +14,16 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
     ? call.costUsd
     : undefined;
   return (
-    <details className="mt-3 rounded-xl border border-vc-border bg-vc-bg px-3 py-2">
-      <summary className="cursor-pointer select-none font-mono text-[0.72rem] text-vc-muted">
-        <span className="text-vc-faint">▶ tool · </span>
-        <span className="text-vc-text">{name}</span>
-        <span className="text-vc-faint">
-          {" · "}{status}
-          {latencyMs !== undefined && ` · ${latencyMs}ms`}
-          {costUsd !== undefined && ` · $${costUsd.toFixed(5)}`}
+    <details className="mt-3 rounded-md border border-vc-border bg-vc-bg px-3 py-2 [&>summary::-webkit-details-marker]:hidden">
+      <summary className="flex cursor-pointer select-none flex-wrap items-center justify-between gap-2 font-mono text-[0.72rem] text-vc-muted">
+        <span className="min-w-0 truncate">
+          <span className="text-vc-faint">tool </span>
+          <span className="text-vc-text">{name}</span>
+        </span>
+        <span className="shrink-0 text-vc-faint">
+          {status}
+          {latencyMs !== undefined && `, ${latencyMs}ms`}
+          {costUsd !== undefined && `, $${costUsd.toFixed(5)}`}
         </span>
       </summary>
 
@@ -45,7 +47,7 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
 function Block({ label, body }: { label: string; body: string }) {
   return (
     <div>
-      <p className="mb-1 font-mono text-[0.6rem] uppercase tracking-[0.18em] text-vc-faint">
+      <p className="mb-1 font-mono text-[0.6rem] uppercase text-vc-faint">
         {label}
       </p>
       <pre className="overflow-x-auto rounded-md bg-vc-soft px-3 py-2 font-mono text-vc-muted">
@@ -56,7 +58,7 @@ function Block({ label, body }: { label: string; body: string }) {
 }
 
 function statusLabel(call: ToolCall): string {
-  if (call.status === "running") return "running…";
-  if (call.status === "error") return "✗ error";
-  return "✓";
+  if (call.status === "running") return "running";
+  if (call.status === "error") return "error";
+  return "done";
 }

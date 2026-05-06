@@ -16,7 +16,7 @@ const STATUS_COLOR: Record<Job["status"], string> = {
 export function JobHistory({ jobs, activeId, onSelect }: JobHistoryProps) {
   return (
     <aside className="rounded-vc border border-vc-border bg-vc-panel p-4">
-      <p className="mb-3 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-vc-faint">
+      <p className="mb-3 text-[0.68rem] font-semibold uppercase text-vc-faint">
         Job history
       </p>
 
@@ -32,7 +32,7 @@ export function JobHistory({ jobs, activeId, onSelect }: JobHistoryProps) {
               <button
                 type="button"
                 onClick={() => onSelect(j.id)}
-                className={`group w-full rounded-lg border px-3 py-2 text-left transition ${
+                className={`group w-full rounded-md border px-3 py-2 text-left transition ${
                   active
                     ? "border-vc-accent/40 bg-vc-accent/10"
                     : "border-transparent bg-vc-soft hover:border-vc-borderStrong"
@@ -48,7 +48,7 @@ export function JobHistory({ jobs, activeId, onSelect }: JobHistoryProps) {
                 </div>
                 <p className="mt-1 truncate text-xs text-vc-text">{j.source}</p>
                 <p className="mt-0.5 text-[0.65rem] text-vc-faint">
-                  {j.clip_count ?? 0} clips · {j.progress}%
+                  {j.clip_count ?? 0} clips, {j.progress}%
                 </p>
               </button>
             </li>

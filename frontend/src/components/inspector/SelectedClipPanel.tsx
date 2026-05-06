@@ -1,5 +1,5 @@
 /**
- * Selected clip editor — title / hook / start / end edit + rerender.
+ * Selected clip editor: title / hook / start / end edit + rerender.
  *
  * Wires backend's PATCH /clips/{id} (title, hook, reason, start, end,
  * virality_score) and POST /clips/{id}/rerender. Validates start < end
@@ -34,8 +34,8 @@ export function SelectedClipPanel() {
 
   if (!clip) {
     return (
-      <div className="rounded-xl border border-dashed border-vc-border bg-vc-soft/40 p-4 text-[0.78rem] text-vc-muted">
-        Click a clip in the gallery to edit its title, hook, and timing — then
+      <div className="rounded-md border border-dashed border-vc-border bg-vc-soft/40 p-4 text-[0.78rem] text-vc-muted">
+        Click a clip in the gallery to edit its title, hook, and timing, then
         re-render with one click.
       </div>
     );
@@ -88,15 +88,17 @@ export function SelectedClipPanel() {
 
   return (
     <div className="space-y-3">
-      <div className="rounded-xl border border-vc-border bg-vc-soft p-3">
+      <div className="rounded-md border border-vc-border bg-vc-soft p-3">
         <div className="mb-1 flex items-center justify-between">
-          <p className="font-mono text-[0.6rem] uppercase tracking-[0.18em] text-vc-faint">
+          <p className="font-mono text-[0.6rem] uppercase text-vc-faint">
             Clip {clip.clip_index}
           </p>
-          <span className="font-mono text-[0.65rem] text-vc-score">⚡ {clip.virality_score}</span>
+          <span className="font-mono text-[0.65rem] text-vc-score">
+            Score {clip.virality_score}
+          </span>
         </div>
         <p className="font-mono text-[0.65rem] text-vc-muted">
-          {fmtTime(clip.start)} → {fmtTime(clip.end)} · {clip.duration.toFixed(1)}s · {clip.format}
+          {fmtTime(clip.start)} to {fmtTime(clip.end)}, {clip.duration.toFixed(1)}s, {clip.format}
         </p>
       </div>
 
@@ -150,24 +152,24 @@ export function SelectedClipPanel() {
           type="button"
           onClick={save}
           disabled={!dirty || !windowValid || busy}
-          className="flex-1 rounded-lg bg-vc-accent px-3 py-2 text-xs font-semibold text-white shadow-vc transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40"
+          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-[#06201d] shadow-vc-flat transition hover:bg-vc-accent/90 disabled:cursor-not-allowed disabled:opacity-40"
         >
-          {busy ? "Saving…" : "Save edits"}
+          {busy ? "Saving..." : "Save edits"}
         </button>
         <button
           type="button"
           onClick={rerender}
           disabled={busy}
-          className="rounded-lg border border-vc-borderStrong bg-vc-soft px-3 py-2 text-xs text-vc-text transition hover:border-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md border border-vc-borderStrong bg-vc-soft px-3 py-2 text-xs text-vc-text transition hover:border-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
           title="Queue a re-render with current edits"
         >
-          ↻ Re-render
+          Re-render
         </button>
       </div>
 
       {savedAt && (
         <p className="text-[0.7rem] text-vc-success">
-          ✓ Updated {timeSince(savedAt)} ago.
+          Updated {timeSince(savedAt)} ago.
         </p>
       )}
     </div>
@@ -177,7 +179,7 @@ export function SelectedClipPanel() {
 function Field({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <label className="block">
-      <span className="mb-1 block font-mono text-[0.6rem] uppercase tracking-[0.18em] text-vc-faint">
+      <span className="mb-1 block font-mono text-[0.6rem] uppercase text-vc-faint">
         {label}
       </span>
       {children}

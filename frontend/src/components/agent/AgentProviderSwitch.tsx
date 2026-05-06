@@ -1,5 +1,5 @@
 /**
- * AgentProviderSwitch — small dropdown in the Agent pane header chyron
+ * AgentProviderSwitch: small dropdown in the Agent pane header chyron
  * that lets the user pick the LLM provider + model for the current
  * session. Changing either re-creates the session via the parent's
  * key-based remount in App.tsx.
@@ -63,11 +63,11 @@ export function AgentProviderSwitch({ provider, model, onChange }: Props) {
         title="Switch agent provider / model"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-1.5 py-0.5 font-mono text-[0.6rem] tracking-[0.12em] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+        className="flex items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-2 py-1 font-mono text-[0.6rem] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
       >
-        <span className="normal-case tracking-normal">{current.label}</span>
-        {model && <span className="text-vc-faint">· {shortModel(model)}</span>}
-        <span aria-hidden className="text-[0.6rem]">▾</span>
+        <span className="normal-case">{current.label}</span>
+        {model && <span className="text-vc-faint">/ {shortModel(model)}</span>}
+        <span className="text-vc-faint">Change</span>
       </button>
 
       {open && (
@@ -138,5 +138,5 @@ export function AgentProviderSwitch({ provider, model, onChange }: Props) {
 function shortModel(m: string): string {
   // Strip provider prefix and trim long names so the chip stays compact.
   const trimmed = m.includes("/") ? m.split("/").pop()! : m;
-  return trimmed.length > 16 ? `${trimmed.slice(0, 14)}…` : trimmed;
+  return trimmed.length > 16 ? `${trimmed.slice(0, 14)}...` : trimmed;
 }

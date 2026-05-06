@@ -1,7 +1,7 @@
 /**
- * Agent message + event types — mirrors backend SSE event shape.
+ * Agent message + event types: mirrors backend SSE event shape.
  *
- * The backend (Pydantic AI wrapper) emits a stream of events; the frontend
+ * The backend agent runtime emits a stream of events; the frontend
  * accumulates them into Message objects. See docs/agent-runtime.md.
  */
 
@@ -37,7 +37,7 @@ export interface ToolCall {
   error?: string;
 }
 
-// ── SSE events the frontend expects ──────────────────────────────────────────
+// SSE events the frontend expects.
 
 export type AgentEvent =
   | { type: "token"; text: string }
@@ -48,7 +48,7 @@ export type AgentEvent =
   | { type: "done" }
   | { type: "error"; error: string };
 
-// ── Session metadata ─────────────────────────────────────────────────────────
+// Session metadata.
 
 export interface AgentSession {
   id: string;

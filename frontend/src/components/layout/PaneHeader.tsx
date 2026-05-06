@@ -1,11 +1,7 @@
 /**
- * PaneHeader — 32px chyron above each pane's content.
+ * PaneHeader: 32px chyron above each pane's content.
  *
- *   ┌──────────────────────────────────────────────┐
- *   │ LABEL · 3 active        [chip]            ▾ │   ← collapse button
- *   └──────────────────────────────────────────────┘
- *
- * Caller passes a `label` (uppercase letterspaced text), an optional
+ * Caller passes a `label` (uppercase text), an optional
  * `chip` (e.g. "Clip #2 attached"), and an `onCollapse` handler that
  * toggles the pane to its 36px strip variant.
  */
@@ -26,7 +22,7 @@ export function PaneHeader({ label, chip, onCollapse, actions }: Props) {
       <span className="truncate">{label}</span>
       <div className="flex items-center gap-2">
         {chip && (
-          <span className="rounded-sm bg-vc-accent/15 px-1.5 py-0.5 font-mono text-[0.6rem] tracking-[0.12em] text-vc-accent">
+          <span className="rounded-sm bg-vc-accent/15 px-1.5 py-0.5 font-mono text-[0.6rem] text-vc-accent">
             {chip}
           </span>
         )}
@@ -36,10 +32,10 @@ export function PaneHeader({ label, chip, onCollapse, actions }: Props) {
             type="button"
             onClick={onCollapse}
             aria-label={`Collapse ${label}`}
-            title="Collapse pane (⌘[)"
-            className="grid h-5 w-5 place-items-center rounded text-vc-faint transition hover:bg-vc-raised hover:text-vc-text"
+            title={`Collapse ${label}`}
+            className="rounded px-2 py-1 text-[0.65rem] text-vc-faint transition hover:bg-vc-raised hover:text-vc-text"
           >
-            <span aria-hidden className="text-[0.7rem]">‹</span>
+            Hide
           </button>
         )}
       </div>

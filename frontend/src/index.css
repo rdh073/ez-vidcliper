@@ -5,47 +5,39 @@
 @layer base {
   html, body, #root {
     height: 100%;
-    background: #0A0A14;
-    color: #F4F1FA;
+    background: #11130F;
+    color: #F6F3EA;
   }
   ::selection {
-    background: rgba(99, 102, 241, 0.35); /* electric indigo */
+    background: rgba(20, 184, 166, 0.35);
   }
-  /* thin scrollbar in dark theme */
   ::-webkit-scrollbar {
     width: 8px;
     height: 8px;
   }
   ::-webkit-scrollbar-track {
-    background: #0D0D18;
+    background: #151914;
   }
   ::-webkit-scrollbar-thumb {
-    background: #25253A;
+    background: #343C32;
     border-radius: 8px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: #3B3B5A;
+    background: #4B5848;
   }
 
-  /* Visible keyboard focus on dark panels — design-system pre-delivery item.
-     Mouse / touch interactions stay clean (no ring), keyboard nav gets the
-     accent ring. Buttons / inputs / textareas / links / [tabindex] covered. */
   :focus { outline: none; }
   :focus-visible {
-    outline: 2px solid #6366F1;  /* electric indigo */
+    outline: 2px solid #14B8A6;
     outline-offset: 2px;
     border-radius: 6px;
   }
-  /* Inputs/textareas already get a focus ring from their own utility classes;
-     suppress the global one there to avoid double-rings. */
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
     outline: none;
   }
 
-  /* Honor prefers-reduced-motion globally — Tailwind's motion-safe variant is
-     opt-in per element; this catches CSS transitions too. */
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after {
       animation-duration: 0.01ms !important;
@@ -57,22 +49,14 @@
 }
 
 @layer utilities {
-  /* Workspace stage gradient — Frame.io atmospheric depth.
-     Dual radial: indigo from top, faint coral hint from bottom-right. */
   .vc-stage-gradient {
-    background:
-      radial-gradient(ellipse 80% 50% at 50% 0%, rgba(99, 102, 241, 0.08), transparent 60%),
-      radial-gradient(ellipse 60% 30% at 100% 100%, rgba(249, 67, 88, 0.04), transparent 70%),
-      #0A0A14;
+    background: linear-gradient(180deg, #12150f 0%, #151914 48%, #10130f 100%);
   }
-  /* Tabular numerals — for timecodes, scores, durations */
   .vc-tabular {
     font-feature-settings: "tnum" 1, "lnum" 1;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
-  /* IDE-style splitter — 6px invisible hit-area, 1px visible line.
-     Drag = col-resize cursor, hover/active widens the visible line. */
   .vc-splitter {
     position: relative;
     width: 6px;
@@ -88,60 +72,66 @@
     bottom: 0;
     left: 2px;
     right: 2px;
-    background: #1F2138;
+    background: #2A3129;
     transition: background 120ms ease-out;
   }
-  .vc-splitter:hover::after { background: #3D406A; }
+  .vc-splitter:hover::after { background: #4B5848; }
   .vc-splitter:focus-visible {
     outline: none;
   }
   .vc-splitter:focus-visible::after {
-    background: #6366F1;
+    background: #14B8A6;
     left: 1px;
     right: 1px;
   }
-  .vc-splitter[data-active="true"]::after { background: #6366F1; }
+  .vc-splitter[data-active="true"]::after { background: #14B8A6; }
 
-  /* Pane chyron header — 32px tall, broadcast-style label */
   .vc-pane-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    height: 32px;
+    height: 36px;
     padding: 0 10px 0 12px;
-    background: #0E0F1A;
-    border-bottom: 1px solid #1F2138;
-    font-family: "Inter", system-ui;
+    background: #151914;
+    border-bottom: 1px solid #2A3129;
+    font-family: "Plus Jakarta Sans", Inter, system-ui;
     font-size: 11px;
     font-weight: 600;
     line-height: 1;
-    letter-spacing: 0.16em;
+    letter-spacing: 0;
     text-transform: uppercase;
-    color: #9491AC;
+    color: #94978C;
     flex-shrink: 0;
   }
 
-  /* Collapsed pane strip — 36px wide vertical column with rotated label */
   .vc-pane-strip {
     width: 36px;
     height: 100%;
-    background: #13141F;
+    background: #1E231C;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
     transition: background 120ms ease-out;
   }
-  .vc-pane-strip:hover { background: #1A1B2A; }
+  .vc-pane-strip:hover { background: #252B22; }
   .vc-pane-strip > span {
     writing-mode: vertical-rl;
     transform: rotate(180deg);
-    font-family: "Inter", system-ui;
+    font-family: "Plus Jakarta Sans", Inter, system-ui;
     font-size: 10px;
     font-weight: 600;
-    letter-spacing: 0.2em;
+    letter-spacing: 0;
     text-transform: uppercase;
-    color: #9491AC;
+    color: #94978C;
   }
-  .vc-pane-strip:hover > span { color: #F4F1FA; }
+  .vc-pane-strip:hover > span { color: #F6F3EA; }
+
+  [class*="tracking-"] {
+    letter-spacing: 0 !important;
+  }
+
+  .rounded-xl {
+    border-radius: 8px;
+  }
 }

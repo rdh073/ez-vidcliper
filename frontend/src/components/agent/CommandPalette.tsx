@@ -24,7 +24,7 @@ interface Props {
 }
 
 /**
- * Modal command palette — list of slash commands with keyboard arrow nav.
+ * Modal command palette: list of slash commands with keyboard arrow nav.
  * Triggered by the "/" hint button or by typing "/" at start of an empty composer.
  */
 export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMANDS }: Props) {
@@ -76,13 +76,13 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-start justify-center bg-vc-bg/70 px-4 pt-[20vh]"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-vc-bg/75 px-4 pt-[20vh]"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
     >
       <div
-        className="w-full max-w-md overflow-hidden rounded-vc border border-vc-border bg-vc-raised shadow-vc"
+        className="w-full max-w-md overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised shadow-vc"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="border-b border-vc-border px-3 py-2">
@@ -90,13 +90,13 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
             ref={inputRef}
             value={query}
             onChange={(e) => { setQuery(e.target.value); setActiveIdx(0); }}
-            placeholder="Type a command…"
+            placeholder="Type a command..."
             className="block w-full bg-transparent font-mono text-sm text-vc-text outline-none placeholder:text-vc-faint"
           />
         </div>
         <ul className="max-h-72 overflow-auto py-1.5">
           {filtered.length === 0 && (
-            <li className="px-3 py-2 text-sm text-vc-faint">No matching commands.</li>
+            <li className="px-3 py-3 text-sm text-vc-faint">No matching commands.</li>
           )}
           {filtered.map((c, i) => (
             <li key={c.command}>
