@@ -10,13 +10,14 @@ interface Props {
  * Chat composer.
  *
  * Behaviour rules from design system:
- * - Teal focus ring is the saturated action color in the panel.
+ * - Focus ring uses the saturated action color in the panel.
  * - Submit on Enter; Shift+Enter inserts a newline.
  * - "/" at start of an empty composer opens the command palette.
  * - data-agent-composer="true" so global Cmd/Ctrl+K still closes the panel from inside.
  */
 export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
+  const wasDisabledRef = useRef(Boolean(disabled));
   const [text, setText] = useState("");
 
   // Auto-grow between MIN_PX and MAX_PX. Past that the
@@ -34,6 +35,18 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
   useEffect(() => {
     autoSize();
   }, []);
+
+  useEffect(() => {
+    const wasDisabled = wasDisabledRef.current;
+    const isDisabled = Boolean(disabled);
+    wasDisabledRef.current = isDisabled;
+    if (!wasDisabled || isDisabled) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      ref.current?.focus();
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [disabled]);
 
   function handleKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -67,6 +80,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
         value={text}
         onChange={(e) => { setText(e.target.value); autoSize(); }}
         onKeyDown={handleKey}
+        name="agentPrompt"
         placeholder="Describe the clip you want, paste a URL, or ask the agent anything. Type / for commands."
         disabled={disabled}
         data-agent-composer="true"
@@ -90,7 +104,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
         <button
           type="submit"
           disabled={!text.trim() || disabled}
-            className="rounded-md bg-vc-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+          className="rounded-md bg-vc-accent px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
         >
           Send
         </button>
