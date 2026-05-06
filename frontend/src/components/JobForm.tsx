@@ -243,8 +243,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               onClick={refinePrompt}
               disabled={!canRefinePrompt}
               aria-label="Improve prompt clarity"
-              className="rounded-md border border-vc-border bg-vc-soft px-3 py-1.5 text-xs font-medium text-vc-muted transition-colors hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-40"
+              className="inline-flex items-center gap-1.5 rounded-md border border-vc-accent/70 bg-vc-accent px-3 py-1.5 text-xs font-semibold text-white shadow-[0_0_18px_rgba(91,126,248,0.42),inset_0_1px_0_rgba(255,255,255,0.24)] transition hover:border-vc-accentHover hover:bg-vc-accentHover hover:shadow-[0_0_24px_rgba(122,150,255,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:border-vc-border disabled:bg-vc-soft disabled:text-vc-faint disabled:shadow-none"
             >
+              <SparkleIcon active={canRefinePrompt} />
               {refiningPrompt ? "Improving..." : "Improve clarity"}
             </button>
           </div>
@@ -314,6 +315,27 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         </aside>
       </div>
     </section>
+  );
+}
+
+function SparkleIcon({ active }: { active: boolean }) {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 20 20"
+      className={`h-3.5 w-3.5 shrink-0 ${active ? "text-vc-vital" : "text-vc-faint"}`}
+      fill="none"
+    >
+      <path
+        d="M10 2.8 11.7 7l4.3 1.7-4.3 1.6L10 14.7l-1.7-4.4L4 8.7 8.3 7 10 2.8Z"
+        fill="currentColor"
+      />
+      <path
+        d="m15.5 12.8.7 1.6 1.6.6-1.6.7-.7 1.6-.6-1.6-1.6-.7 1.6-.6.6-1.6ZM4.7 3.7l.5 1.2 1.2.5-1.2.5-.5 1.2-.5-1.2L3 5.4l1.2-.5.5-1.2Z"
+        fill="currentColor"
+        opacity="0.85"
+      />
+    </svg>
   );
 }
 
