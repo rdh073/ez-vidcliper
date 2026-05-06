@@ -26,4 +26,32 @@
   ::-webkit-scrollbar-thumb:hover {
     background: #3B3B5A;
   }
+
+  /* Visible keyboard focus on dark panels — design-system pre-delivery item.
+     Mouse / touch interactions stay clean (no ring), keyboard nav gets the
+     accent ring. Buttons / inputs / textareas / links / [tabindex] covered. */
+  :focus { outline: none; }
+  :focus-visible {
+    outline: 2px solid #8B5CF6;
+    outline-offset: 2px;
+    border-radius: 6px;
+  }
+  /* Inputs/textareas already get a focus ring from their own utility classes;
+     suppress the global one there to avoid double-rings. */
+  input:focus-visible,
+  textarea:focus-visible,
+  select:focus-visible {
+    outline: none;
+  }
+
+  /* Honor prefers-reduced-motion globally — Tailwind's motion-safe variant is
+     opt-in per element; this catches CSS transitions too. */
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }

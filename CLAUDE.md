@@ -22,7 +22,19 @@ Requires `ffmpeg` and `ffprobe` installed system-wide.
 
 ## Running
 
-**Web UI:**
+**Modern dashboard (FastAPI + React):**
+```bash
+# backend
+uvicorn backend.api:app --reload
+# frontend (in another shell)
+cd frontend && npm install && npm run dev
+```
+The dashboard is a 3-pane layout: PipelineSidebar (left) | Workspace (center) |
+Inspector or Agent (right, toggle via ⌘K). State lives in a Zustand store
+(`frontend/src/store/useAppStore.ts`); the agent panel has its own state
+machine (`frontend/src/hooks/useAgent.ts`).
+
+**Streamlit (legacy prototype):**
 ```bash
 streamlit run app.py
 ```
@@ -75,11 +87,18 @@ React dashboard (`frontend/`).
 | `backend/routes/jobs.py` | POST/GET/SSE `/jobs` |
 | `backend/routes/clips.py` | GET / PATCH / reaction / file-stream / rerender for `/clips/{id}` |
 | `backend/routes/templates.py` | CRUD for `/brand-templates` |
+| `backend/routes/agent.py` | POST/GET sessions, POST messages, GET SSE stream for `/agent/sessions/{id}` |
+| `backend/agent/runtime.py` | `AgentRuntime` Protocol + StubAgentRuntime (default) + PydanticAIAgentRuntime shell |
+| `backend/agent/tools.py` | Declarative JSON-schema specs wrapping JobStore methods (list_jobs, get_clip, patch_clip, rerender_clip…) |
 
 ### Frontend (`frontend/`)
 
-React + Vite + Tailwind dashboard. Tokens come straight from
-`docs/design-system/vidcliper-dashboard-design.md`. See `frontend/README.md`.
+React + Vite + Tailwind + Zustand dashboard. Tokens come from
+`docs/design-system/vidcliper-dashboard-design.md`. State in
+`frontend/src/store/useAppStore.ts`; agent panel state in
+`frontend/src/hooks/useAgent.ts`. Three-pane layout:
+PipelineSidebar | Workspace | (Inspector or AgentPanel — ⌘K toggle).
+See `frontend/README.md`.
 
 ### Entry points
 

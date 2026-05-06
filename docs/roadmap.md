@@ -8,9 +8,10 @@ This roadmap prioritizes turning the current working pipeline into an OpusClip-l
 | --- | --- | --- |
 | 0 | Stabilize Current Engine | ✅ Done |
 | 1 | Job Backend | ✅ Done (FastAPI + SQLite + SSE; uses BackgroundTasks not Redis — sufficient local-first) |
-| 2 | Dashboard | ✅ MVP shipped (React + Vite + Tailwind under `frontend/`) |
-| 3 | Clip Review and Re-Render | ✅ Done (PATCH /clips, POST /clips/{id}/rerender, like/dislike, sort) |
-| 4 | Brand Templates | 🟡 Partial (CRUD + caption styling done; logo/CTA/intro/outro pending) |
+| 2 | Dashboard | ✅ Full (Zustand + 3-pane: PipelineSidebar / Workspace / Inspector or AgentPanel) |
+| 3 | Clip Review and Re-Render | ✅ Done (PATCH /clips, POST /clips/{id}/rerender, like/dislike, sort, in-Inspector edit form) |
+| 4 | Brand Templates | 🟡 Mostly (CRUD + caption styling + frontend editor done; logo/CTA/intro/outro pending) |
+| Bonus | Sidebar Agent Assistant | ✅ Frontend tree + backend routes + StubAgentRuntime; PydanticAIAgentRuntime is a documented shell |
 | 5 | Better Scoring and Metadata | ✅ Done (hook/flow/value/trend sub-scores, caption/hashtags/cta, user_prompt) |
 | 6 | Smarter Reframe | 🟡 Partial (MediaPipe + Haar dispatch + deadzone done; multi-speaker / split-screen pending) |
 | 7 | B-Roll and Export | ⏳ Not started |
