@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 
 from pipeline.llm_providers import get_provider
 from pipeline.llm_providers._validation import (
+    CANONICAL_VIDEO_CLIPPER_PROMPT,
     PROMPT_TEMPLATE,
     build_prompt,
     parse_and_validate,
@@ -142,4 +143,4 @@ def _apply_length_nudge(
 
 
 # Re-export for tests that previously patched these symbols
-__all__ = ["detect_highlights", "PROMPT_TEMPLATE"]
+__all__ = ["detect_highlights", "PROMPT_TEMPLATE", "CANONICAL_VIDEO_CLIPPER_PROMPT"]

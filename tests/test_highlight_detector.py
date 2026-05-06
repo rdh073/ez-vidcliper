@@ -4,6 +4,7 @@ from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
 from pipeline.highlight_detector import detect_highlights
+from pipeline.llm_providers._validation import build_prompt
 
 
 def _make_segments(end_t=200.0):
@@ -19,6 +20,22 @@ def _patch_gemini(json_text: str):
     fake_client = MagicMock()
     fake_client.models.generate_content.return_value = fake_response
     return patch("pipeline.llm_providers.gemini.genai.Client", return_value=fake_client)
+
+
+def test_build_prompt_includes_canonical_video_clipper_brief():
+    prompt = build_prompt(
+        _make_segments(),
+        num_clips=2,
+        min_dur=15,
+        max_dur=45,
+        user_prompt="Find emotionally intense reactions",
+    )
+
+    assert "BUILT-IN CANONICAL PROMPT" in prompt
+    assert "Be instruction-driven" in prompt
+    assert "Do not invent visual/audio events" in prompt
+    assert "Find emotionally intense reactions" in prompt
+    assert "FFMPEG TIME CONTRACT" in prompt
 
 
 def test_basic_validation_and_sort(monkeypatch):

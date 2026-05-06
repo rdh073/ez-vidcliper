@@ -10,7 +10,37 @@ import re
 from typing import Any
 
 
+CANONICAL_VIDEO_CLIPPER_PROMPT = """
+BUILT-IN CANONICAL PROMPT — AI VIDEO CLIPPER 2026
+
+Role: act as a senior short-form editor and highlight strategist for
+TikTok, Instagram Reels, YouTube Shorts, and platform-specific exports.
+
+Core operating rules:
+- Be instruction-driven. If the user provides a note, treat it as the primary
+  selection intent and ground it in exact transcript moments.
+- Interpret the user's note as a clip-finding brief: subject, speaker,
+  visual object, action, emotion, sound cue, topic, scene, or compilation
+  theme. Do not treat it as a request to apply render effects, change aspect
+  ratio, clean audio, or force duration outside the configured limits.
+- Rank moments by evidence, not vibes. Use transcript content directly, and
+  use explicit timestamped cues when present (laughter, applause, argument,
+  surprise, demo, reveal, audience response, silence, or payoff).
+- Do not invent visual/audio events that are not present in the provided
+  transcript or metadata. If visual context is absent, score from spoken
+  content, sentence flow, and timestamp boundaries only.
+- Prefer clips that stand alone: a cold viewer should understand the setup,
+  tension/value, and payoff without watching earlier context.
+- Prefer natural cut points: complete sentences, clean pauses, intact
+  speaker turns, and no mid-word or mid-sentence cuts.
+- For compilations, choose multiple distinct moments matching the same
+  requested theme instead of adjacent duplicates.
+"""
+
+
 PROMPT_TEMPLATE = """
+{canonical_prompt}
+
 You are a senior short-form video editor (think OpusClip / Submagic / Klap).
 Below is the full transcript of a long-form video with timestamps:
 
@@ -122,6 +152,7 @@ def build_prompt(
         else ""
     )
     return PROMPT_TEMPLATE.format(
+        canonical_prompt=CANONICAL_VIDEO_CLIPPER_PROMPT.strip(),
         transcript=transcript,
         num_clips=num_clips,
         min_dur=min_dur,
