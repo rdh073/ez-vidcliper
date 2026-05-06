@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { useAgentProviderCatalog } from "../hooks/useAgentProviderCatalog";
 import { api } from "../lib/api";
@@ -53,11 +53,13 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [promptRefineError, setPromptRefineError] = useState<string | null>(null);
   const {
     providers,
+    defaultProvider,
     defaultModel,
     loadError: providerLoadError,
   } = useAgentProviderCatalog();
   const [llmProvider, setLlmProvider] = useState<LlmProvider | "auto">("auto");
   const [llmModel, setLlmModel] = useState("");
+  const [llmSelectionTouched, setLlmSelectionTouched] = useState(false);
 
   // File-upload state for the Browse button.
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -107,9 +109,20 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
     ? defaultModel
     : llmModel || selectedProvider.default_model;
 
+  useEffect(() => {
+    if (llmSelectionTouched || defaultProvider === "auto") return;
+
+    const spec = providers.find((provider) => provider.id === defaultProvider);
+    if (!spec || spec.id === "auto") return;
+
+    setLlmProvider(spec.id as LlmProvider);
+    setLlmModel(defaultModel || spec.default_model || spec.models[0] || "");
+  }, [defaultModel, defaultProvider, llmSelectionTouched, providers]);
+
   function handleProviderChange(provider: string) {
     const next = provider as LlmProvider | "auto";
     const spec = providers.find((item) => item.id === provider);
+    setLlmSelectionTouched(true);
     setLlmProvider(next);
     setLlmModel(next === "auto" ? "" : spec?.default_model || spec?.models[0] || "");
   }
