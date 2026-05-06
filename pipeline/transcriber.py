@@ -5,10 +5,14 @@ from dotenv import load_dotenv
 load_dotenv()
 
 
-def transcribe(audio_path: str) -> list[dict]:
+def transcribe(audio_path: str) -> dict:
     """
-    Transcribe audio pake Groq Whisper.
-    Return list of segments: [{"start": float, "end": float, "text": str}]
+    Transcribe audio pake Groq Whisper dengan word-level timestamps.
+    Return dict:
+      {
+        "segments": [{"start", "end", "text"}, ...],
+        "words":    [{"start", "end", "word"}, ...]
+      }
     """
     client = Groq(api_key=os.environ["GROQ_API_KEY"])
 
@@ -17,26 +21,29 @@ def transcribe(audio_path: str) -> list[dict]:
             file=(os.path.basename(audio_path), f),
             model="whisper-large-v3-turbo",
             response_format="verbose_json",
-            timestamp_granularities=["segment"],
+            timestamp_granularities=["segment", "word"],
         )
 
-    segments = []
-    for seg in response.segments:
-        # Groq SDK bisa return object atau dict tergantung versi
-        if isinstance(seg, dict):
-            segments.append({
-                "start": float(seg["start"]),
-                "end": float(seg["end"]),
-                "text": seg["text"].strip(),
-            })
-        else:
-            segments.append({
-                "start": float(seg.start),
-                "end": float(seg.end),
-                "text": seg.text.strip(),
-            })
+    segments = [_norm(seg, text_key="text") for seg in (getattr(response, "segments", None) or [])]
+    words_raw = getattr(response, "words", None) or []
+    words = [_norm(w, text_key="word") for w in words_raw]
 
-    return segments
+    return {"segments": segments, "words": words}
+
+
+def _norm(item, text_key: str) -> dict:
+    """Groq SDK kadang return dict, kadang object — normalisasi."""
+    if isinstance(item, dict):
+        return {
+            "start": float(item["start"]),
+            "end": float(item["end"]),
+            text_key: str(item[text_key]).strip(),
+        }
+    return {
+        "start": float(item.start),
+        "end": float(item.end),
+        text_key: str(getattr(item, text_key)).strip(),
+    }
 
 
 def segments_to_text(segments: list[dict]) -> str:

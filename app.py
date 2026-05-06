@@ -344,16 +344,32 @@ st.markdown("""
 # ── Settings ───────────────────────────────────────────────────────────────────
 st.markdown('<div class="section-label">Output Settings</div>', unsafe_allow_html=True)
 
-sa, sb, sc, sd = st.columns([1.2, 1, 1, 1.4])
+sa, sb, sc = st.columns([1, 1, 1])
 with sa:
     num_clips = st.number_input("Jumlah Clip", min_value=1, max_value=20, value=5, step=1)
 with sb:
     min_dur = st.number_input("Min Durasi (dtk)", min_value=10, max_value=300, value=30, step=5)
 with sc:
-    max_dur = st.number_input("Max Durasi (dtk)", min_value=10, max_value=300, value=180, step=5)
-with sd:
-    vertical = st.toggle("📱 Vertical 9:16 — Reels / Shorts", value=True)
-    burn_subs = st.toggle("💬 Burn subtitle ke video", value=False)
+    max_dur = st.number_input("Max Durasi (dtk)", min_value=10, max_value=300, value=90, step=5)
+
+ra, rb, rc = st.columns([1.2, 1, 1])
+_REFRAME_LABELS = {
+    "face":   "🎯 Face-tracked 9:16 (rekomendasi)",
+    "blur":   "🌫 Blur background 9:16",
+    "center": "✂️ Center crop 9:16",
+    "none":   "🖥 Landscape 16:9",
+}
+with ra:
+    reframe_label = st.selectbox(
+        "Reframe Mode",
+        list(_REFRAME_LABELS.values()),
+        index=0,
+    )
+    reframe = next(k for k, v in _REFRAME_LABELS.items() if v == reframe_label)
+with rb:
+    karaoke = st.toggle("💬 Karaoke captions", value=True)
+with rc:
+    hook_overlay = st.toggle("🪝 Hook overlay", value=True)
 
 st.markdown('<div style="height:0.5rem"></div>', unsafe_allow_html=True)
 
@@ -441,33 +457,37 @@ if run:
         from pipeline.transcriber import transcribe
         from pipeline.highlight_detector import detect_highlights
         from pipeline.scene_detector import detect_scenes, snap_to_scene
-        from pipeline.clipper import cut_clip, export_srt, burn_subtitles, sanitize_filename
+        from pipeline.face_tracker import track_face_centers
+        from pipeline.subtitle_styler import generate_karaoke_ass
+        from pipeline.clipper import cut_clip, export_srt, sanitize_filename, probe_resolution
 
         log("Mengambil video...", 0.05, "📥")
         if source.startswith("http://") or source.startswith("https://"):
             video_path = download_video(source, "temp")
         else:
             video_path = use_local_file(source)
-        log(f"Video siap — {Path(video_path).name}", 0.15, "✓")
+        in_w, in_h = probe_resolution(video_path)
+        log(f"Video siap — {Path(video_path).name}  ({in_w}x{in_h})", 0.12, "✓")
 
-        log("Mengekstrak audio...", 0.18, "🔊")
+        log("Mengekstrak audio...", 0.15, "🔊")
         audio_path = extract_audio(video_path, "temp")
-        log("Audio extracted", 0.25, "✓")
 
-        log("Mentranskrip dengan Groq Whisper...", 0.28, "🎙")
-        segments = transcribe(audio_path)
-        log(f"{len(segments)} segmen transkrip ditemukan", 0.45, "✓")
+        log("Mentranskrip word-level (Groq Whisper)...", 0.20, "🎙")
+        tx = transcribe(audio_path)
+        segments, words = tx["segments"], tx["words"]
+        log(f"{len(segments)} segmen, {len(words)} kata", 0.40, "✓")
 
-        log(f"Mendeteksi {num_clips} highlight terbaik via Gemini...", 0.48, "🤖")
+        log(f"Memilih {num_clips} highlight viral (Gemini)...", 0.42, "🤖")
         highlights = detect_highlights(segments, num_clips, min_dur, max_dur)
-        log(f"{len(highlights)} highlight dipilih AI", 0.60, "✓")
+        log(f"{len(highlights)} highlight (sorted by virality)", 0.55, "✓")
 
-        log("Menganalisis scene boundaries...", 0.62, "🎬")
+        log("Menganalisis scene boundaries...", 0.57, "🎬")
         scenes = detect_scenes(video_path)
-        log(f"{len(scenes)} scene terdeteksi", 0.65, "✓")
+        log(f"{len(scenes)} scene", 0.60, "✓")
 
-        fmt = "9:16 vertikal" if vertical else "16:9 landscape"
-        log(f"Memotong clips [{fmt}]...", 0.65, "✂️")
+        is_vert = reframe in ("face", "blur", "center")
+        target_w, target_h = (1080, 1920) if is_vert else (in_w, in_h)
+        log(f"Memotong clips [{_REFRAME_LABELS[reframe]}]...", 0.62, "✂️")
 
         results = []
         for i, h in enumerate(highlights, 1):
@@ -475,28 +495,52 @@ if run:
             title = sanitize_filename(h["title"])
             clip_path = os.path.join(output_dir, f"clip_{i:02d}_{title}.mp4")
 
-            cut_clip(video_path, start, end, clip_path, vertical=vertical)
+            face_centers = None
+            if reframe == "face":
+                face_centers = track_face_centers(video_path, start, end, sample_fps=2.0)
+
+            karaoke_path = None
+            if karaoke and words:
+                karaoke_path = os.path.join("temp", f"_kara_{i:02d}_{title}.ass")
+                generate_karaoke_ass(
+                    words, karaoke_path,
+                    clip_start=start, clip_end=end,
+                    width=target_w, height=target_h,
+                )
+
+            hook_text = h.get("hook") if hook_overlay else None
+
+            cut_clip(
+                video_path, start, end, clip_path,
+                reframe=reframe,
+                karaoke_ass_path=karaoke_path,
+                hook_text=hook_text,
+                face_centers=face_centers,
+                in_w=in_w, in_h=in_h,
+                temp_dir="temp",
+            )
 
             clip_segs = [s for s in segments if s["end"] > start and s["start"] < end]
             srt_path = clip_path.replace(".mp4", ".srt")
             export_srt(clip_segs, srt_path, offset=start)
 
-            if burn_subs and clip_segs:
-                burn_subtitles(clip_path, srt_path, clip_path.replace(".mp4", "_subbed.mp4"))
-
             results.append({
                 "index": i,
                 "title": h["title"],
+                "hook": h.get("hook", ""),
                 "reason": h["reason"],
+                "virality_score": h["virality_score"],
                 "start": start,
                 "end": end,
                 "duration": round(end - start, 2),
-                "format": "9:16" if vertical else "16:9",
+                "format": "9:16" if is_vert else "16:9",
+                "reframe": reframe,
                 "clip_path": clip_path,
                 "srt_path": srt_path,
             })
-            pct = 0.65 + (i / len(highlights)) * 0.34
-            log(f"Clip {i}/{len(highlights)} selesai — {round(end-start)}s", pct, "✓")
+            pct = 0.62 + (i / len(highlights)) * 0.36
+            log(f"Clip {i}/{len(highlights)} score={h['virality_score']} — {round(end-start)}s",
+                pct, "✓")
 
         with open(os.path.join(output_dir, "clips_metadata.json"), "w", encoding="utf-8") as f:
             json.dump(results, f, ensure_ascii=False, indent=2)
@@ -550,16 +594,32 @@ if results:
         m, sec = divmod(int(s), 60)
         return f"{m:02d}:{sec:02d}"
 
+    def _score_color(s):
+        if s >= 85: return "#34d399"
+        if s >= 70: return "#a78bfa"
+        if s >= 50: return "#fbbf24"
+        return "#f87171"
+
     for clip in results:
-        with st.expander(f"Clip {clip['index']}  ·  {clip['title']}", expanded=True):
+        score = clip.get("virality_score", 0)
+        score_col = _score_color(score)
+        title_line = f"Clip {clip['index']}  ·  {clip['title']}  ·  ⚡ {score}"
+        with st.expander(title_line, expanded=True):
             # Info + download row
             left, right = st.columns([3, 1])
             with left:
+                hook_html = (
+                    f"<div style=\"font-size:0.92rem;font-weight:600;color:#e2e2f0;"
+                    f"margin-bottom:0.5rem;letter-spacing:0.01em;\">🪝 {clip['hook']}</div>"
+                    if clip.get("hook") else ""
+                )
                 st.markdown(f"""
+                {hook_html}
                 <div class="clip-meta">
                     <span>⏱ {fmt_time(clip['start'])} → {fmt_time(clip['end'])}</span>
                     <span>⏳ {clip['duration']}s</span>
                     <span class="badge-format">{clip['format']}</span>
+                    <span style="color:{score_col};font-weight:600;">⚡ {score}/100</span>
                 </div>
                 <div class="clip-reason">{clip['reason']}</div>
                 """, unsafe_allow_html=True)
