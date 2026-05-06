@@ -4,7 +4,7 @@ import { Header } from "./components/Header";
 import { JobForm } from "./components/JobForm";
 import { ProgressPanel } from "./components/ProgressPanel";
 import { ClipGallery } from "./components/ClipGallery";
-import { JobHistory } from "./components/JobHistory";
+import { PipelineSidebar } from "./components/PipelineSidebar";
 import { Inspector } from "./components/Inspector";
 import { AgentPanel } from "./components/agent";
 import { useCmdK } from "./hooks/useCmdK";
@@ -12,8 +12,10 @@ import { api } from "./lib/api";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
 import type { Clip, CreateJobRequest, SortMode } from "./types";
 
+// JobHistory was inlined into PipelineSidebar; the standalone component is no
+// longer rendered but stays exported from its file for legacy imports.
+
 export default function App() {
-  const jobs = useAppStore((s) => s.jobs);
   const setJobs = useAppStore((s) => s.setJobs);
   const activeJobId = useAppStore((s) => s.activeJobId);
   const activeJob = useAppStore((s) => s.activeJob);
@@ -139,7 +141,7 @@ export default function App() {
       />
 
       <div className={`mx-auto grid max-w-[1400px] gap-4 p-4 ${gridClass}`}>
-        <JobHistory jobs={jobs} activeId={activeJobId} onSelect={handleSelectJob} />
+        <PipelineSidebar onSelectJob={handleSelectJob} />
 
         <div className="space-y-4">
           {error && (
