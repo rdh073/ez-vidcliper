@@ -63,6 +63,8 @@ export interface CreateJobRequest {
   hook_overlay: boolean;
   user_prompt?: string | null;
   template_id?: number | null;
+  llm_provider?: LlmProvider | null;
+  llm_model?: string | null;
 }
 
 export interface PromptRefineRequest {
@@ -89,6 +91,8 @@ export interface JobSettings {
   hook_overlay: boolean;
   user_prompt?: string | null;
   template_id?: number | null;
+  llm_provider?: LlmProvider | null;
+  llm_model?: string | null;
 }
 
 export interface Job {

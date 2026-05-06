@@ -1,7 +1,8 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { api } from "../lib/api";
-import type { AspectRatio, CreateJobRequest, ReframeMode, Tracker } from "../types";
+import { agentApi, type AgentProviderSpec } from "../lib/agent-api";
+import type { AspectRatio, CreateJobRequest, LlmProvider, ReframeMode, Tracker } from "../types";
 
 interface JobFormProps {
   onSubmit: (req: CreateJobRequest) => void;
@@ -37,6 +38,10 @@ const BEAT_MAP = [
   { label: "CTA", range: "50-60s", tone: "bg-vc-success" },
 ];
 
+const FALLBACK_PROVIDERS: AgentProviderSpec[] = [
+  { id: "auto", label: "Auto", default_model: "", models: [] },
+];
+
 export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [source, setSource] = useState("");
   const [numClips, setNumClips] = useState(5);
@@ -50,12 +55,34 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [userPrompt, setUserPrompt] = useState("");
   const [refiningPrompt, setRefiningPrompt] = useState(false);
   const [promptRefineError, setPromptRefineError] = useState<string | null>(null);
+  const [providers, setProviders] = useState<AgentProviderSpec[]>(FALLBACK_PROVIDERS);
+  const [defaultModel, setDefaultModel] = useState("");
+  const [providerLoadError, setProviderLoadError] = useState<string | null>(null);
+  const [llmProvider, setLlmProvider] = useState<LlmProvider | "auto">("auto");
+  const [llmModel, setLlmModel] = useState("");
 
   // File-upload state for the Browse button.
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [uploadingPct, setUploadingPct] = useState<number | null>(null);
   const [uploadedInfo, setUploadedInfo] = useState<{ name: string; size: number } | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let ignore = false;
+    agentApi.getProviderCatalog()
+      .then((catalog) => {
+        if (ignore) return;
+        setProviders(catalog.providers.length > 0 ? catalog.providers : FALLBACK_PROVIDERS);
+        setDefaultModel(catalog.default_model);
+        setProviderLoadError(null);
+      })
+      .catch((error) => {
+        if (!ignore) setProviderLoadError(String(error));
+      });
+    return () => {
+      ignore = true;
+    };
+  }, []);
 
   async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -87,6 +114,24 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
     source.trim().length > 0 && minDur < maxDur && numClips >= 1 && numClips <= 20;
   const durationWindow = `${minDur}-${maxDur}s`;
   const canRefinePrompt = userPrompt.trim().length > 0 && !refiningPrompt && !disabled;
+  const selectedProvider = providers.find((provider) => provider.id === llmProvider) ?? providers[0];
+  const modelOptions = llmProvider === "auto"
+    ? []
+    : selectedProvider.models.length > 0
+      ? selectedProvider.models
+      : selectedProvider.default_model
+        ? [selectedProvider.default_model]
+        : [];
+  const previewModel = llmProvider === "auto"
+    ? defaultModel
+    : llmModel || selectedProvider.default_model;
+
+  function handleProviderChange(provider: string) {
+    const next = provider as LlmProvider | "auto";
+    const spec = providers.find((item) => item.id === provider);
+    setLlmProvider(next);
+    setLlmModel(next === "auto" ? "" : spec?.default_model || spec?.models[0] || "");
+  }
 
   async function refinePrompt() {
     const draft = userPrompt.trim();
@@ -117,6 +162,8 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
       karaoke,
       hook_overlay: hookOverlay,
       user_prompt: userPrompt.trim() || null,
+      llm_provider: llmProvider === "auto" ? null : llmProvider,
+      llm_model: llmProvider === "auto" ? null : llmModel.trim() || null,
     });
   }
 
@@ -278,9 +325,62 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               <SummaryRow label="Window" value={durationWindow} />
               <SummaryRow label="Frame" value={reframe === "none" ? "source" : aspectRatio} />
               <SummaryRow label="Tracker" value={reframe === "face" ? tracker : "not used"} />
+              <SummaryRow label="LLM" value={llmProvider === "auto" ? "auto" : selectedProvider.label} />
+              <SummaryRow label="Model" value={previewModel || "backend default"} />
               <SummaryRow label="Captions" value={karaoke ? "enabled" : "off"} />
               <SummaryRow label="Hook" value={hookOverlay ? "enabled" : "off"} />
             </dl>
+
+            <div className="mt-4">
+              <p className="mb-2 font-mono text-[0.6rem] uppercase text-vc-faint">
+                Model controls
+              </p>
+              <div className="grid gap-2">
+                <label className="block" htmlFor="job-llm-provider">
+                  <span className="mb-1 block text-xs text-vc-muted">Provider</span>
+                  <select
+                    id="job-llm-provider"
+                    name="llm_provider"
+                    value={llmProvider}
+                    onChange={(event) => handleProviderChange(event.target.value)}
+                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent"
+                  >
+                    {providers.map((provider) => (
+                      <option key={provider.id} value={provider.id}>
+                        {provider.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+
+                <label className="block" htmlFor="job-llm-model">
+                  <span className="mb-1 block text-xs text-vc-muted">Model</span>
+                  <select
+                    id="job-llm-model"
+                    name="llm_model"
+                    value={llmProvider === "auto" ? "" : llmModel}
+                    onChange={(event) => setLlmModel(event.target.value)}
+                    disabled={llmProvider === "auto" || modelOptions.length === 0}
+                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent disabled:opacity-50"
+                  >
+                    {llmProvider === "auto" ? (
+                      <option value="">{defaultModel || "Backend default"}</option>
+                    ) : modelOptions.length > 0 ? (
+                      modelOptions.map((model) => (
+                        <option key={model} value={model}>
+                          {model}
+                        </option>
+                      ))
+                    ) : (
+                      <option value="">Provider default</option>
+                    )}
+                  </select>
+                </label>
+              </div>
+              {providerLoadError && (
+                <p className="mt-2 text-xs text-vc-warn">Model catalog unavailable</p>
+              )}
+            </div>
 
             <div className="mt-4">
               <p className="mb-2 font-mono text-[0.6rem] uppercase text-vc-faint">
