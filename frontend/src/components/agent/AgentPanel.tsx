@@ -37,6 +37,7 @@ export function AgentPanel({ jobId, provider, model }: Props) {
       ];
     }
     return [
+      { label: "/ytvid_ingest_video", prompt: "Use ytvid_ingest_video to ingest a YouTube video for summary or video Q&A. Ask me for the YouTube URL if I did not include one.", allowTools: true },
       { label: "/list jobs", prompt: "Show me my 5 most recent jobs with their statuses.", allowTools: true },
       { label: "/help",      prompt: "What can you do?" },
     ];
