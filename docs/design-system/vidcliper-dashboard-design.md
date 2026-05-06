@@ -282,3 +282,309 @@ Mobile:
 ## Confidence
 
 Medium-high — three Tier 1 Mobbin gallery references with vision analysis converge on the creative-tool layout, and Tier 2 progress UX sources support the job-state decisions. Confidence is not fully high because the best AI video dashboard references outside Mobbin are mostly Behance/Dribbble concepts rather than shipped product case studies.
+
+---
+
+# Sidebar Agent Assistant (extension)
+
+The dashboard gains an inline AI assistant panel that lives on the right edge of the workspace. It is the operator's command surface: ask questions about the current job ("why was clip 3 scored 92?"), trigger tool runs ("re-render clip 2 with `--reframe blur`"), edit pipeline settings ("set min duration to 45"), and read agent reasoning inline. This section extends the base design system — it does NOT introduce a new palette.
+
+## Preflight
+
+| Check | Result |
+| --- | --- |
+| Mode | synthesize (extension) |
+| Named brand | no — generic AI-sidebar pattern |
+| Top-ref coverage | strong — Cursor + Raycast + Linear converge on restraint pattern |
+| Two query shapes | yes — rationale (Refero design-system case studies) + gallery (Mobbin Airbnb dashboard with sidebar pattern) |
+| Vision-augment | yes — top 3 results from each query analyzed via vision.py |
+| Anti-pattern hunt | yes — Page Flows chatbot UI + dark-patterns + Dribbble UX-failure sources |
+
+## Reference tier table
+
+| Reference | Tier | Date | Contribution |
+| --- | --- | --- | --- |
+| https://styles.refero.design/style/4e3b4717…/cursor — Cursor | Tier 1 | 2025-11 | Warm-ivory studio aesthetic; orange accent **only on outlined borders**, never solid fill — establishes restraint pattern |
+| https://styles.refero.design/style/3b6a17f0…/raycast — Raycast | Tier 1 | 2025-11 | Obsidian command-terminal palette; depth via shadow-layering not color; brand red **only as status signal**, primary CTA is inverted near-white pill |
+| https://styles.refero.design/style/a5cc9b0f…/linear-changelog — Linear | Tier 1 | 2025-11 | Frosted-glass dark layering; 9999px radius for interactive pills, 8px for cards — two-radius system |
+| https://styles.refero.design/style/3b83dfe4…/xai — xAI | Tier 1 | 2025-11 | "Electric blue accent reserved for interactive input states. **Do not promote it to the primary CTA color.**" — directly informs our agent-input-focus rule |
+| https://styles.refero.design/style/50aa2b8e…/v0 — v0 by Vercel | Tier 1 | 2025-11 | Mono headline with tight tracking; "user input is the only source of color" — agent panel takes its color from the user, not from chrome |
+| https://mobbin.com/explore/screens/cfcc8412 — Airbnb Web Task Dashboard | Tier 1 | 2025-05 | Sidebar + central card + secondary surface — the 3-region container-shape we're integrating into |
+| https://pageflows.com/resources/chatbot-ui/ — Page Flows | Tier 2 | 2024-11 | Function-vs-personality balance, error handling, conversation flow rules |
+| https://pageflows.com/resources/dark-patterns/ — Page Flows | Tier 2 | 2025-01 | Dark-pattern catalog → translates to "show token cost, never hide AI failure mode" |
+| https://www.behance.net/gallery/185753617 — Andres Gonzalez ChatGPT redesign | Tier 3 | 2023-11 | Jakob's Law application + visual-hierarchy reasoning for sidebar nav |
+
+## Design Direction
+
+The sidebar agent should feel like **a quiet operator inside the workstation, not a chatbot bolted on**. Three rules from the references that drive every other decision:
+
+1. **Restrained accent (xAI rule).** The cyan input-focus glow is the only saturated color the agent panel may use. The panel itself sits in `--panel-raised` (`#171729`) — 6 lumens above the workspace, signaling context without contrast.
+2. **No chat-bubble cliché (Cursor / v0 rule).** Assistant messages render as flowing prose on the panel ground; user messages get a faint `--soft` left-margin block to mark turn ownership. We borrow Linear's frosted-glass layering instead of generic chat-app bubbles.
+3. **Tool transparency (Raycast rule).** Every model call, tool invocation, and token counter is visible in mono with restraint — the user always knows what the agent did and what it cost. This is the design-side anti-dark-pattern.
+
+## Extended Tokens
+
+These extend `:root` from the base design system. All values resolve to existing `vc-*` tokens — no new hues.
+
+| Token | Value | Source / Why |
+| --- | --- | --- |
+| `--agent-surface` | `var(--panel-raised)` `#171729` | Slightly elevated panel — signals "agent context" (Linear layering) |
+| `--agent-surface-2` | `var(--soft)` `#0D0D18` | Inset blocks (user message background, code blocks) |
+| `--agent-border` | `var(--border-strong)` `#3B3B5A` | One-pixel border between panel and workspace (1px > shadow rule) |
+| `--agent-rail` | `rgba(139, 92, 246, 0.08)` | 4px-wide vertical accent rail on the panel's left edge — the only purple bleed |
+| `--agent-input-focus` | `var(--accent-cyan)` `#22D3EE` | Cyan glow at composer focus state — **only saturated color in the panel** |
+| `--agent-thinking` | `var(--accent-cyan)` 50% | Streaming indicator dot color, soft pulse |
+| `--user-msg-bg` | `var(--soft)` `#0D0D18` | Subtle inset for user turns |
+| `--user-msg-border-l` | `var(--accent)` 40% | 2px left rule on user message — "this side is yours" |
+| `--agent-msg-fg` | `var(--text)` `#F5F3FF` | Plain prose, no bubble |
+| `--tool-call-bg` | `var(--bg)` `#080810` | Tool/code blocks darker than panel — recess, not elevation |
+| `--tool-call-border` | `var(--border)` `#25253A` | Hairline border on tool cards |
+| `--token-counter-fg` | `var(--text-faint)` `#65617F` | Cost transparency — visible but quiet |
+
+## Typography Rules (agent-specific)
+
+- **User input** — Inter 400 / 14px / line-height 1.5
+- **Assistant prose** — Inter 400 / 14px / line-height 1.65 (slightly looser than UI for readability)
+- **Tool name + model name** — Inter Tight 600 / 11px / uppercase / letter-spacing 0.16em
+- **Code, tool args, tool output** — JetBrains Mono 12.5px / line-height 1.55 (looser than v0's headline mono — these are for reading, not branding)
+- **Token counter / cost** — JetBrains Mono 10.5px / `--text-faint`
+- **Slash command names** — JetBrains Mono 13px / `--accent` 80% in palette, `--accent-cyan` on focus
+
+## Layout Preview
+
+### Desktop integration
+
+The agent panel **replaces** the Inspector pane when toggled (`⌘K` or sidebar-toggle button). Inspector returns when agent is collapsed. There is never a 4-pane layout — operator focus is binary.
+
+```text
+┌────────────────────────────────────────────────────────────────────────────────┐
+│ Top bar: VidCliper AI │ New Job │ ⌘K Ask Agent │ API status │                  │
+├──────────────┬───────────────────────────────────┬─────────────────────────────┤
+│ Pipeline     │ Main workspace                    │ ▎Agent ⚡ ⌘K          [✕] │
+│              │                                   │ ▎─────────────────────────│
+│ 1 Source ✓   │ ┌ Progress + log ──────────────┐  │ ▎ ⏼ Claude 4.7 · 2.4k tk │
+│ 2 Audio  ✓   │ │ Rendering clip 3/5    74%    │  │ ▎─────────────────────────│
+│ 3 Trans  ✓   │ │ ████████████████░░░░░        │  │ ▎ ‹you›                  │
+│ 4 Score  ●   │ └─────────────────────────────-┘  │ ▎ ┃ why is clip 2 only   │
+│ 5 Render ○   │                                   │ ▎ ┃ scored 71?           │
+│              │ ┌ Clip gallery ────────────────┐  │ ▎                        │
+│ History      │ │ ┌──────┐ ┌──────┐ ┌──────┐  │  │ ▎ Clip 2 lost points on │
+│ ─ job_a8fd…  │ │ │ ⚡92 │ │ ⚡71 │ │ ⚡88 │  │  │ ▎ flow_score (52). The   │
+│ ─ job_b201…  │ │ │ 9:16 │ │ 9:16 │ │ 9:16 │  │  │ ▎ clip cuts mid-sentence │
+│              │ │ └──────┘ └──────┘ └──────┘  │  │ ▎ at 1:04. Want me to    │
+│              │ └─────────────────────────────-┘  │ ▎ extend by +3s?         │
+│              │                                   │ ▎                        │
+│              │                                   │ ▎ ╭─ tool call ─────╮    │
+│              │                                   │ ▎ │ get_clip(id=2)  │    │
+│              │                                   │ ▎ │ ✓ 47ms · $0.00012│    │
+│              │                                   │ ▎ ╰──────────────────╯    │
+│              │                                   │ ▎─────────────────────────│
+│              │                                   │ ▎ [/extend] [/rerender]   │
+│              │                                   │ ▎ ┌─────────────────────┐│
+│              │                                   │ ▎ │ Ask anything…  ⏎    ││
+│              │                                   │ ▎ └─────────────────────┘│
+└──────────────┴───────────────────────────────────┴─────────────────────────────┘
+   220px               flexible                              360px
+```
+
+### Tablet (lg breakpoint, 1024–1279px)
+
+Pipeline collapses into a left-icon rail; Agent panel narrows to 320px and supports a draggable resize handle.
+
+### Mobile (≤768px)
+
+Agent slides up as a **bottom sheet** at 80vh, dismissable. The dashboard content sits behind, gently dimmed (`bg/40` overlay). On mobile there is no Inspector — agent IS the inspector.
+
+```text
+┌─────────────────────────────┐
+│ Top bar + ⌘K floating btn   │
+├─────────────────────────────┤
+│ Job content (scroll)        │
+│ ─ progress                  │
+│ ─ clip_01                   │
+│ ─ clip_02                   │
+├─────────────────────────────┤
+│  ╭───────────────────────╮  │   ← ⌘K opens this sheet
+│  │ ▌ Agent · Claude 4.7  │  │
+│  │ ─────────────────────│  │
+│  │ message stream …     │  │
+│  │ ─────────────────────│  │
+│  │ [/extend] [/rerender]│  │
+│  │ ┌─────────────────┐  │  │
+│  │ │ Ask anything ⏎  │  │  │
+│  │ └─────────────────┘  │  │
+│  ╰───────────────────────╯  │
+└─────────────────────────────┘
+```
+
+## HTML / Tailwind Wireframe Stub
+
+Paste-and-render reference. Uses the `vc-*` tokens already defined in the base config — no new tailwind keys.
+
+```html
+<!-- Right-docked agent panel — replaces Inspector when active -->
+<aside class="flex h-full w-[360px] flex-col border-l border-vc-border bg-vc-raised">
+  <!-- Left rail = the only purple bleed -->
+  <div aria-hidden="true" class="absolute left-0 top-0 h-full w-[3px] bg-vc-accent/8"></div>
+
+  <!-- Header: model selector + token counter + close -->
+  <header class="flex items-center justify-between border-b border-vc-border px-4 py-3">
+    <div class="flex items-center gap-2">
+      <span class="h-2 w-2 rounded-full bg-vc-success"></span>
+      <button class="font-display text-sm font-semibold text-vc-text">
+        Claude 4.7 ⌄
+      </button>
+      <span class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-vc-faint">
+        2.4k tk · $0.0036
+      </span>
+    </div>
+    <div class="flex items-center gap-2">
+      <button title="New chat" class="rounded-lg border border-vc-border px-2 py-1 text-xs text-vc-muted hover:border-vc-borderStrong">
+        +
+      </button>
+      <button title="Close (⌘K)" class="rounded-lg px-2 py-1 text-vc-faint hover:text-vc-text">✕</button>
+    </div>
+  </header>
+
+  <!-- Message stream — assistant prose, user inset -->
+  <div class="flex-1 space-y-5 overflow-auto px-5 py-5 text-[0.875rem] leading-[1.65] text-vc-text">
+
+    <!-- USER turn: subtle inset, left-rule, no balloon -->
+    <div class="border-l-2 border-vc-accent/40 bg-vc-soft px-3 py-2 text-vc-text">
+      <p class="font-mono text-[0.65rem] uppercase tracking-[0.18em] text-vc-faint mb-1">
+        you
+      </p>
+      <p>why is clip 2 only scored 71?</p>
+    </div>
+
+    <!-- AGENT turn: plain prose on panel ground (no bubble) -->
+    <article class="text-vc-text">
+      <p>
+        Clip 2 lost points on <strong class="text-vc-score">flow_score</strong> (52).
+        The clip cuts mid-sentence at <span class="font-mono text-vc-progress">1:04</span>.
+        Want me to extend by <span class="font-mono">+3s</span>?
+      </p>
+
+      <!-- Tool call card — recessed, mono, collapsed by default -->
+      <details class="mt-3 rounded-xl border border-vc-border bg-vc-bg px-3 py-2">
+        <summary class="cursor-pointer font-mono text-[0.72rem] text-vc-muted">
+          ▶ tool · get_clip(id=2) · 47ms · $0.00012
+        </summary>
+        <pre class="mt-2 overflow-x-auto font-mono text-[0.72rem] text-vc-muted">
+{
+  "id": 2,
+  "title": "Backup",
+  "virality_score": 71,
+  "scores": { "hook": 80, "flow": 52, "value": 75, "trend": 65 }
+}</pre>
+      </details>
+    </article>
+
+    <!-- Streaming indicator (when active) -->
+    <div class="flex items-center gap-1 text-vc-progress">
+      <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-vc-progress/80"></span>
+      <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-vc-progress/60 [animation-delay:120ms]"></span>
+      <span class="h-1.5 w-1.5 animate-pulse rounded-full bg-vc-progress/40 [animation-delay:240ms]"></span>
+    </div>
+  </div>
+
+  <!-- Suggestion chips — horizontal scroll, never wrap -->
+  <div class="flex gap-2 overflow-x-auto border-t border-vc-border px-4 py-3">
+    <button class="shrink-0 rounded-full border border-vc-border bg-vc-soft px-3 py-1 font-mono text-xs text-vc-muted hover:border-vc-accent/50 hover:text-vc-accent">
+      /extend +3s
+    </button>
+    <button class="shrink-0 rounded-full border border-vc-border bg-vc-soft px-3 py-1 font-mono text-xs text-vc-muted hover:border-vc-accent/50 hover:text-vc-accent">
+      /rerender clip_02
+    </button>
+    <button class="shrink-0 rounded-full border border-vc-border bg-vc-soft px-3 py-1 font-mono text-xs text-vc-muted hover:border-vc-accent/50 hover:text-vc-accent">
+      /retry with reframe=blur
+    </button>
+  </div>
+
+  <!-- Composer — cyan glow only at focus -->
+  <form class="border-t border-vc-border bg-vc-soft p-3">
+    <label class="block">
+      <textarea
+        rows="2"
+        placeholder="Ask anything, or type / for commands"
+        class="block w-full resize-none bg-transparent text-sm text-vc-text placeholder:text-vc-faint outline-none focus:[box-shadow:0_0_0_2px_var(--accent-cyan)/30]"
+      ></textarea>
+    </label>
+    <div class="mt-2 flex items-center justify-between">
+      <div class="flex gap-1.5 text-vc-faint">
+        <button type="button" title="Attach" class="rounded-md p-1 hover:text-vc-text">📎</button>
+        <button type="button" title="Slash commands" class="rounded-md p-1 hover:text-vc-text font-mono text-xs">/</button>
+      </div>
+      <button type="submit"
+              class="rounded-lg bg-vc-accent px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90">
+        Send ⏎
+      </button>
+    </div>
+  </form>
+</aside>
+```
+
+## UX Rules (sidebar agent)
+
+| Rule | Why | Source |
+| --- | --- | --- |
+| Cyan glow appears **only** at composer focus state | Restraint preserves cyan as a high-signal indicator for "input is live" | xAI design system |
+| Assistant prose uses **no chat balloon** | Bubbles infantilize the AI; flowing prose treats it as an operator | Cursor + v0 |
+| User turns get a **2px left rule + soft bg**, not a bubble | Mark turn ownership minimally without re-introducing chat-cliché | Linear layering |
+| Token counter is **always visible** in header | Anti-dark-pattern: cost transparency by default | Page Flows dark-pattern guide |
+| Every tool call renders a **collapsed card** with name, latency, cost | Tool transparency builds trust; collapse keeps stream skimmable | Raycast tool-status pattern |
+| Slash commands appear as **chips above composer** | Discoverability without modal interruption | Linear command-bar |
+| `⌘K` opens / closes / focuses agent globally | Single keystroke is the operator's lifeline | Raycast convention |
+| Streaming uses 3 dots in `--accent-cyan`, never spinning glyphs | Consistent with progress state in main workspace | Internal consistency |
+| Long agent turns get a **sticky "scroll to bottom" pill** when scrolled up | Don't hijack scroll position when streaming | ChatGPT redesign post-Behance |
+| Mobile = bottom-sheet at 80vh; desktop = right-docked replacing Inspector | Avoid 4-pane density on tablet/desktop | Mobbin Airbnb dashboard |
+| Reduced-motion: disable streaming dot pulse + sheet slide-up | Accessibility | a11y baseline |
+
+## Anti-Patterns (must avoid)
+
+- ❌ **Saturated chat bubbles in `--accent` purple.** Every Tier-1 reference uses accent restraint; vibrant chatbot balloons read as 2022 chatbot. The agent is an operator, not a mascot.
+- ❌ **Hidden token cost / model name.** Treat cost like a flight price — visible, never buried in a sub-menu. Hiding cost is the 2026 dark pattern.
+- ❌ **Decorative "AI is thinking" sparkles, gradient shimmers, or particle effects.** Use the established 3-dot cyan pulse only.
+- ❌ **Blocking modal "AI is busy" overlays.** The dashboard must remain interactive while the agent works — the user can still preview clips, edit titles, etc.
+- ❌ **Fake progress bars during streaming.** Stream the tokens; if you can't, show the dots — never a fake bar.
+- ❌ **Generic "How can I help you today?" empty state.** Replace with a concrete suggestion list scoped to the current job: "Why was clip 3 scored highest?", "Re-render clip 2 with blur background", "Add hashtags for tech-Twitter".
+- ❌ **Tool calls hidden from the user.** Even when collapsed, the tool name and cost must be in the message stream. No invisible side-effects.
+- ❌ **Auto-pop-up agent on first job complete.** Operator opens the agent when ready (`⌘K` or button); it should never steal focus.
+- ❌ **Lime-green / phosphor / matrix code-rain styling.** The category cliché. Stay with established cyan-on-charcoal palette.
+- ❌ **Right-aligned user bubbles.** Inherits chat-app cliché. Left-align everything; mark turn ownership via the 2px rule + label.
+
+## Pre-Delivery Checklist
+
+- [ ] Toggling `⌘K` opens, focuses, and closes the agent panel
+- [ ] Inspector pane returns when agent is closed (no permanent loss of settings panel)
+- [ ] Composer focus shows cyan ring; no other element uses saturated cyan in this panel
+- [ ] Token counter updates after each agent turn and is visible without scrolling
+- [ ] Every tool call renders a collapsible card with `name · latency · cost`
+- [ ] User and agent turns are visually distinct without using bubble shapes
+- [ ] Streaming indicator respects `prefers-reduced-motion`
+- [ ] Mobile layout transitions to bottom-sheet at ≤768px
+- [ ] Slash command chips are reachable via Tab and the keyboard arrow keys cycle them
+- [ ] Empty-state replaced with at-most-3 job-scoped suggestions, not generic copy
+- [ ] Agent panel closes when the user clicks "New job" so the new submission sees the Inspector
+- [ ] Long messages get a "scroll to latest" pill once user scrolls > 200px from the bottom
+- [ ] Failed tool call renders the error inline in `--error` with retry button — never silently swallowed
+
+## Confidence
+
+**High** — five Tier-1 case studies (Cursor, Raycast, Linear, xAI, v0) all dated within the last 60 days converge on the *restraint* pattern, and they explicitly call out the anti-patterns we'd otherwise drift toward (xAI: "do not promote accent to primary CTA"; Cursor: orange only on outlined borders; Linear: 9999px-radius pills). The token system extends the existing `vc-*` palette without introducing new hues, so visual coherence with the base dashboard is structurally guaranteed. Confidence is not "Highest" only because we vision-grounded refero screenshots rather than the live Cursor / Linear agent panels via chrome-devtools-mcp — minor pixel drift possible at ship time.
+
+## Brand fidelity check
+
+- **VidCliper signature preserved:** purple `#8B5CF6` accent + yellow `#FACC15` virality scores remain the brand mark. The agent panel introduces no new color, just elevation.
+- **Category cliché to AVOID:** generic chatbot UI (saturated bubbles, gradient avatars, "Hi! I'm Cliper-bot 🤖" empty state, lime-green agent-thinking shimmer).
+- **Differentiator we're preserving:** restraint inherited from the base dashboard ("editor/workstation, not hacker-themed toy" per the original anti-pattern list) — the agent extends that posture rather than breaking it.
+
+## Suggested next step
+
+**1.** Ship to `frontend-design` — produce a React component tree (`AgentPanel`, `MessageStream`, `ToolCallCard`, `Composer`, `SuggestionChips`, `CommandPalette`) from this spec.
+**2.** Live-ground via `chrome-devtools-mcp` against Cursor.com and Linear.app to verify pixel-level fidelity before code.
+**3.** Iterate one axis — reply with the change ("warmer accent on user rule", "remove suggestion chips", "fixed-width vs draggable resize", "split-view with Inspector instead of toggle").
+**4.** Audit accessibility — `chrome-devtools-mcp:a11y-debugging` against the wireframe stub (focus order through composer→chips→stream→header).
+**5.** Document only — fold the section into a separate `docs/design-system/sidebar-agent-design.md` if the doc grows unwieldy.
+
+Reply with a number (or describe a different direction).
