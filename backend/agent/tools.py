@@ -254,6 +254,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 },
                 "required": ["video_id"],
             },
+            "result_policy": "final_answer",
             "fn": _ytvid_get_summary(),
         },
         {
@@ -297,6 +298,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 },
                 "required": ["video_id", "query"],
             },
+            "result_policy": "final_answer",
             "fn": _ytvid_chat(),
         },
 

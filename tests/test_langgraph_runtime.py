@@ -367,8 +367,96 @@ async def test_langgraph_runtime_stops_duplicate_generic_tool_call(monkeypatch):
         "ToolCallEvent", "ToolResultEvent", "TokenEvent", "DoneEvent",
     ]
     assert tool_args == [{"value": 3}]
-    assert "already ran echo_tool" in next(e.text for e in events if isinstance(e, TokenEvent))
+    assert '"echo": 3' in next(e.text for e in events if isinstance(e, TokenEvent))
     assert len(prompts) == 2
+
+
+@pytest.mark.asyncio
+async def test_langgraph_runtime_finalizes_from_ytvid_summary_on_duplicate_tool(monkeypatch):
+    prompts: list[str] = []
+    tool_args: list[tuple[str, dict]] = []
+
+    def fake_get_provider(name=None):
+        assert name == "deepseek"
+
+        def call(prompt: str, model: str | None = None) -> str:
+            prompts.append(prompt)
+            if len(prompts) == 1:
+                return json.dumps({
+                    "answer": None,
+                    "tool_call": {
+                        "name": "ytvid_ingest_video",
+                        "args": {"video_url": "https://www.youtube.com/watch?v=CEvIs9y1uog"},
+                    },
+                })
+            if len(prompts) == 2:
+                return json.dumps({
+                    "answer": None,
+                    "tool_call": {
+                        "name": "ytvid_get_summary",
+                        "args": {"video_id": "CEvIs9y1uog"},
+                    },
+                })
+            return json.dumps({
+                "answer": None,
+                "tool_call": {
+                    "name": "ytvid_ingest_video",
+                    "args": {"video_url": "https://www.youtube.com/watch?v=CEvIs9y1uog"},
+                },
+            })
+
+        return call
+
+    def ingest(args: dict) -> dict:
+        tool_args.append(("ytvid_ingest_video", args))
+        return {"videoId": "CEvIs9y1uog", "processingComplete": True}
+
+    def summary(args: dict) -> dict:
+        tool_args.append(("ytvid_get_summary", args))
+        return {"status": "success", "summary": "# Video Summary\n\nKey points."}
+
+    monkeypatch.setattr("pipeline.llm_providers.get_provider", fake_get_provider)
+
+    runtime = LangGraphAgentRuntime()
+    events = [event async for event in runtime.stream(
+        user_text="summarize this video",
+        history=[],
+        provider="deepseek",
+        model="deepseek-chat",
+        tools=[
+            {
+                "name": "ytvid_ingest_video",
+                "description": "Ingest a video.",
+                "parameters": {"type": "object", "properties": {}},
+                "fn": ingest,
+            },
+            {
+                "name": "ytvid_get_summary",
+                "description": "Get summary.",
+                "parameters": {"type": "object", "properties": {}},
+                "result_policy": "final_answer",
+                "fn": summary,
+            },
+        ],
+        deps={},
+    )]
+
+    names = [type(event).__name__ for event in events]
+    assert names == [
+        "ToolCallEvent",
+        "ToolResultEvent",
+        "ToolCallEvent",
+        "ToolResultEvent",
+        "TokenEvent",
+        "DoneEvent",
+    ]
+    assert tool_args == [
+        ("ytvid_ingest_video", {"video_url": "https://www.youtube.com/watch?v=CEvIs9y1uog"}),
+        ("ytvid_get_summary", {"video_id": "CEvIs9y1uog"}),
+    ]
+    text = next(e.text for e in events if isinstance(e, TokenEvent))
+    assert text == "# Video Summary\n\nKey points."
+    assert "already ran" not in text
 
 
 @pytest.mark.asyncio
@@ -429,7 +517,7 @@ async def test_langgraph_runtime_closes_pending_tool_on_loop_cap(monkeypatch):
     ]
     assert tool_args == [{"value": 1}]
     assert "MAX_TOOL_LOOPS=2" in next(e.error for e in events if isinstance(e, ToolErrorEvent))
-    assert "MAX_TOOL_LOOPS=2" in next(e.text for e in events if isinstance(e, TokenEvent))
+    assert '"echo": 1' in next(e.text for e in events if isinstance(e, TokenEvent))
 
 
 def test_runtime_factory_picks_langgraph_when_env_set(monkeypatch):
