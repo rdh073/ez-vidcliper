@@ -117,7 +117,16 @@ async def stream_job_events(job_id: str) -> StreamingResponse:
 
 
 def _run_job(job_id: str, settings: dict[str, object]) -> None:
-    store.mark_running(job_id, "Pipeline is running. Detailed logs are printed by the worker process.")
+    store.mark_running(job_id, "Starting pipeline")
+
+    def progress_sink(stage: str, percent: int, message: str) -> None:
+        store.update_job(
+            job_id,
+            status="processing",
+            progress=int(percent),
+            message=f"{stage}: {message}",
+        )
+
     try:
         clips = run_pipeline(
             source=str(settings["source"]),
@@ -129,6 +138,7 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
             hook_overlay=bool(settings["hook_overlay"]),
             output_dir=str(settings["output_dir"]),
             temp_dir=str(settings["temp_dir"]),
+            on_progress=progress_sink,
         )
     except Exception as exc:
         store.fail_job(job_id, str(exc))

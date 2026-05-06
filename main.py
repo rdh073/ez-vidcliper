@@ -1,6 +1,7 @@
 import os
 import json
 from pathlib import Path
+from typing import Callable, Optional
 from dotenv import load_dotenv
 
 from pipeline.downloader import download_video, use_local_file
@@ -19,6 +20,9 @@ from pipeline.clipper import (
 
 load_dotenv()
 
+# (stage, percent, message) — percent is integer 0-100
+ProgressCallback = Callable[[str, int, str], None]
+
 
 def run_pipeline(
     source: str,
@@ -30,6 +34,7 @@ def run_pipeline(
     hook_overlay: bool = True,
     output_dir: str = "output",
     temp_dir: str = "temp",
+    on_progress: Optional[ProgressCallback] = None,
 ) -> list[dict]:
     """
     Pipeline OpusClip-style.
@@ -37,34 +42,43 @@ def run_pipeline(
     Path(output_dir).mkdir(parents=True, exist_ok=True)
     Path(temp_dir).mkdir(parents=True, exist_ok=True)
 
+    def emit(stage: str, percent: int, message: str) -> None:
+        print(f"[{percent:3d}%] {stage}: {message}")
+        if on_progress is not None:
+            try:
+                on_progress(stage, percent, message)
+            except Exception:
+                # Never let a progress sink break the pipeline
+                pass
+
     # 1. Ambil video
-    print("\n[1/7] Mengambil video...")
+    emit("source", 5, "Fetching video")
     if source.startswith(("http://", "https://")):
         video_path = download_video(source, temp_dir)
     else:
         video_path = use_local_file(source)
     in_w, in_h = probe_resolution(video_path)
-    print(f"      Video: {video_path}  ({in_w}x{in_h})")
+    emit("source", 12, f"Video ready ({in_w}x{in_h})")
 
     # 2. Extract audio
-    print("\n[2/7] Mengekstrak audio...")
+    emit("audio", 15, "Extracting audio")
     audio_path = extract_audio(video_path, temp_dir)
 
     # 3. Transcribe (segment + word level)
-    print("\n[3/7] Mentranskrip audio (Groq Whisper word-level)...")
+    emit("transcribe", 20, "Transcribing with Groq Whisper")
     tx = transcribe(audio_path)
     segments, words = tx["segments"], tx["words"]
-    print(f"      {len(segments)} segmen, {len(words)} kata")
+    emit("transcribe", 40, f"{len(segments)} segments, {len(words)} words")
 
     # 4. Detect highlights with virality score + hook
-    print(f"\n[4/7] Memilih {num_clips} highlight viral (Gemini)...")
+    emit("highlights", 42, f"Scoring {num_clips} highlights via Gemini")
     highlights = detect_highlights(segments, num_clips, min_dur, max_dur)
-    print(f"      {len(highlights)} highlight (sorted by virality)")
+    emit("highlights", 55, f"{len(highlights)} highlights selected")
 
     # 5. Scene boundaries
-    print("\n[5/7] Mendeteksi scene boundaries...")
+    emit("scenes", 57, "Detecting scene boundaries")
     scenes = detect_scenes(video_path)
-    print(f"      {len(scenes)} scene")
+    emit("scenes", 60, f"{len(scenes)} scenes detected")
 
     # 6. Cut clips
     fmt_label = {
@@ -73,7 +87,7 @@ def run_pipeline(
         "center": "9:16 center-crop",
         "none": "16:9 landscape",
     }.get(reframe, reframe)
-    print(f"\n[6/7] Memotong clips [{fmt_label}, karaoke={karaoke}, hook={hook_overlay}]...")
+    emit("render", 62, f"Rendering clips [{fmt_label}]")
 
     is_vert = reframe in ("face", "blur", "center")
     target_w, target_h = (1080, 1920) if is_vert else (in_w, in_h)
@@ -134,16 +148,20 @@ def run_pipeline(
             "srt_path": srt_path,
         }
         results.append(clip_info)
-        print(f"      [{i}/{len(highlights)}] {clip_filename}  "
-              f"score={h['virality_score']}  ({clip_info['duration']}s)")
+        clip_pct = 62 + int((i / len(highlights)) * 36)
+        emit(
+            "render",
+            min(clip_pct, 98),
+            f"Clip {i}/{len(highlights)} score={h['virality_score']} ({clip_info['duration']}s)",
+        )
 
     # 7. Metadata
-    print("\n[7/7] Menulis metadata...")
+    emit("metadata", 99, "Writing clips_metadata.json")
     meta_path = os.path.join(output_dir, "clips_metadata.json")
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
 
-    print(f"\nSelesai! {len(results)} clip di '{output_dir}/'")
+    emit("done", 100, f"Completed {len(results)} clips at {output_dir}")
     return results
 
 
