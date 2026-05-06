@@ -132,6 +132,137 @@ def test_hook_falls_back_to_title(monkeypatch):
     assert out[0]["hook"] == "Mind-Blown"
 
 
+def test_subscores_pass_through_and_clamp(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    raw = json.dumps([
+        {
+            "start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r",
+            "hook_score": 95, "flow_score": 70, "value_score": 80, "trend_score": 65,
+            "overall_score": 84,
+            "caption": "🔥 hook caption", "hashtags": ["#mindset", "selfimprovement"],
+            "cta": "Save this for later",
+        },
+    ])
+    with _patch_gemini(raw):
+        out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
+    h = out[0]
+    assert h["hook_score"] == 95
+    assert h["flow_score"] == 70
+    assert h["value_score"] == 80
+    assert h["trend_score"] == 65
+    assert h["overall_score"] == 84
+    assert h["virality_score"] == 84  # back-compat alias mirrors overall
+    assert h["caption"] == "🔥 hook caption"
+    assert h["hashtags"] == ["mindset", "selfimprovement"]  # # stripped
+    assert h["cta"] == "Save this for later"
+
+
+def test_overall_score_recomputed_when_missing(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    raw = json.dumps([
+        {
+            "start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r",
+            "hook_score": 100, "flow_score": 100, "value_score": 100, "trend_score": 100,
+            # overall_score deliberately omitted
+        },
+    ])
+    with _patch_gemini(raw):
+        out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
+    # weighted: 0.4*100 + 0.2*100 + 0.25*100 + 0.15*100 = 100
+    assert out[0]["overall_score"] == 100
+
+
+def test_subscores_default_to_50_when_omitted(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    raw = json.dumps([
+        {"start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r"},
+    ])
+    with _patch_gemini(raw):
+        out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
+    h = out[0]
+    assert h["hook_score"] == 50
+    assert h["overall_score"] == 50
+
+
+def test_hashtags_drops_garbage_entries(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    raw = json.dumps([
+        {
+            "start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r",
+            "hashtags": ["##good", "  ", "", "okay", "#another"],
+        },
+    ])
+    with _patch_gemini(raw):
+        out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
+    assert out[0]["hashtags"] == ["good", "okay", "another"]
+
+
+def test_hashtags_non_list_falls_back_to_empty(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    raw = json.dumps([
+        {
+            "start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r",
+            "hashtags": "mindset, selfimprovement",  # wrong type
+        },
+    ])
+    with _patch_gemini(raw):
+        out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
+    assert out[0]["hashtags"] == []
+
+
+def test_user_prompt_injects_into_gemini_input(monkeypatch):
+    """The user_prompt parameter should reach the prompt sent to Gemini."""
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    captured = {}
+    raw = json.dumps([
+        {"start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r",
+         "overall_score": 70},
+    ])
+
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    def make_fake():
+        fake_client = MagicMock()
+        def fake_generate(*, model, contents):
+            captured["contents"] = contents
+            return SimpleNamespace(text=raw)
+        fake_client.models.generate_content.side_effect = fake_generate
+        return fake_client
+
+    with patch("pipeline.highlight_detector.genai.Client", return_value=make_fake()):
+        detect_highlights(
+            _make_segments(), num_clips=1, min_dur=30, max_dur=60,
+            user_prompt="Focus on pricing strategy moments",
+        )
+
+    assert "pricing strategy" in captured["contents"]
+
+
+def test_user_prompt_empty_string_omits_block(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "fake")
+    captured = {}
+    raw = json.dumps([
+        {"start": 0.0, "end": 60.0, "title": "T", "hook": "H", "reason": "r"},
+    ])
+
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    def make_fake():
+        fake_client = MagicMock()
+        def fake_generate(*, model, contents):
+            captured["contents"] = contents
+            return SimpleNamespace(text=raw)
+        fake_client.models.generate_content.side_effect = fake_generate
+        return fake_client
+
+    with patch("pipeline.highlight_detector.genai.Client", return_value=make_fake()):
+        detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60, user_prompt="   ")
+
+    assert "Catatan dari user" not in captured["contents"]
+
+
 def test_clamps_to_video_end(monkeypatch):
     monkeypatch.setenv("GEMINI_API_KEY", "fake")
     raw = json.dumps([

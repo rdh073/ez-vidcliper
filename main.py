@@ -28,6 +28,7 @@ def run_pipeline(
     hook_overlay: bool = True,
     output_dir: str = "output",
     temp_dir: str = "temp",
+    user_prompt: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
 ) -> list[dict]:
     """OpusClip-style pipeline. Returns just the clip metadata list."""
@@ -36,6 +37,7 @@ def run_pipeline(
         num_clips=num_clips, min_dur=min_dur, max_dur=max_dur,
         reframe=reframe, karaoke=karaoke, hook_overlay=hook_overlay,
         output_dir=output_dir, temp_dir=temp_dir,
+        user_prompt=user_prompt,
         on_progress=on_progress,
     )["clips"]
 
@@ -50,6 +52,7 @@ def run_pipeline_with_context(
     hook_overlay: bool = True,
     output_dir: str = "output",
     temp_dir: str = "temp",
+    user_prompt: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
 ) -> dict:
     """Same as run_pipeline but also returns video_path, transcript, scenes, in_w, in_h.
@@ -90,7 +93,9 @@ def run_pipeline_with_context(
 
     # 4. Detect highlights with virality score + hook
     emit("highlights", 42, f"Scoring {num_clips} highlights via Gemini")
-    highlights = detect_highlights(segments, num_clips, min_dur, max_dur)
+    highlights = detect_highlights(
+        segments, num_clips, min_dur, max_dur, user_prompt=user_prompt
+    )
     emit("highlights", 55, f"{len(highlights)} highlights selected")
 
     # 5. Scene boundaries
@@ -113,10 +118,7 @@ def run_pipeline_with_context(
         clip_info = render_clip(
             video_path=video_path,
             start=start, end=end,
-            title=h["title"],
-            hook=h.get("hook", ""),
-            reason=h["reason"],
-            virality_score=h["virality_score"],
+            highlight=h,
             index=i,
             in_w=in_w, in_h=in_h,
             segments=segments, words=words,

@@ -40,6 +40,11 @@ class CreateJobRequest(BaseModel):
     reframe: Literal["face", "blur", "center", "none"] = "face"
     karaoke: bool = True
     hook_overlay: bool = True
+    user_prompt: str | None = Field(
+        None,
+        max_length=1000,
+        description="Optional natural-language guidance for highlight selection",
+    )
     output_dir: str | None = None
     temp_dir: str | None = None
 
@@ -177,21 +182,35 @@ def _rerender_clip(clip_id: int) -> None:
     transcript = json.loads(job.get("transcript_json") or '{"segments":[],"words":[]}')
     settings = job.get("settings", {})
 
+    # Hydrate the highlight dict from clip metadata so sub-scores/social fields survive
+    persisted = clip.get("metadata") or {}
+    highlight = {
+        "title": clip["title"],
+        "hook": clip["hook"],
+        "reason": clip.get("reason", ""),
+        "hook_score": persisted.get("hook_score", 0),
+        "flow_score": persisted.get("flow_score", 0),
+        "value_score": persisted.get("value_score", 0),
+        "trend_score": persisted.get("trend_score", 0),
+        "overall_score": clip.get("virality_score", 0),
+        "virality_score": clip.get("virality_score", 0),
+        "caption": persisted.get("caption", ""),
+        "hashtags": persisted.get("hashtags") or [],
+        "cta": persisted.get("cta", ""),
+    }
+
     try:
         new_info = render_clip(
             video_path=str(job["video_path"]),
             start=float(clip["start"]),
             end=float(clip["end"]),
-            title=str(clip["title"]),
-            hook=str(clip["hook"]),
-            reason=str(clip.get("reason", "")),
-            virality_score=int(clip["virality_score"]),
+            highlight=highlight,
             index=int(clip["clip_index"]),
             in_w=int(job["in_w"] or 1920),
             in_h=int(job["in_h"] or 1080),
             segments=transcript.get("segments", []),
             words=transcript.get("words", []),
-            reframe=str(settings.get("reframe", clip.get("reframe", "face"))),
+            reframe=str(clip.get("reframe") or settings.get("reframe", "face")),
             karaoke=bool(settings.get("karaoke", True)),
             hook_overlay=bool(settings.get("hook_overlay", True)),
             output_dir=str(settings.get("output_dir", "output")),
@@ -264,6 +283,7 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
             hook_overlay=bool(settings["hook_overlay"]),
             output_dir=str(settings["output_dir"]),
             temp_dir=str(settings["temp_dir"]),
+            user_prompt=settings.get("user_prompt"),
             on_progress=progress_sink,
         )
     except Exception as exc:

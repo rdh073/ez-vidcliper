@@ -151,10 +151,12 @@ def test_rerender_returns_202_and_updates_clip(client):
     clips = _seed_completed_job(store)
 
     def fake_render(**kwargs):
+        h = kwargs["highlight"]
         return {
-            "index": kwargs["index"], "title": kwargs["title"],
-            "hook": kwargs["hook"], "reason": kwargs["reason"],
-            "virality_score": kwargs["virality_score"],
+            "index": kwargs["index"],
+            "title": h["title"], "hook": h["hook"], "reason": h.get("reason", ""),
+            "virality_score": h.get("overall_score", 0),
+            "overall_score": h.get("overall_score", 0),
             "start": kwargs["start"], "end": kwargs["end"],
             "duration": kwargs["end"] - kwargs["start"],
             "format": "9:16", "reframe": kwargs["reframe"],

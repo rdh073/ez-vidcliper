@@ -3,7 +3,7 @@
 Used by run_pipeline (loop) and by the rerender endpoint (one clip at a time).
 """
 import os
-from typing import Optional
+from typing import Any, Optional
 
 from pipeline.face_tracker import track_face_centers
 from pipeline.subtitle_styler import generate_karaoke_ass
@@ -15,10 +15,7 @@ def render_clip(
     video_path: str,
     start: float,
     end: float,
-    title: str,
-    hook: str,
-    reason: str,
-    virality_score: int,
+    highlight: dict[str, Any],
     index: int,
     in_w: int,
     in_h: int,
@@ -29,8 +26,12 @@ def render_clip(
     hook_overlay: bool = True,
     output_dir: str = "output",
     temp_dir: str = "temp",
-) -> dict:
-    """Render one clip end-to-end and return its metadata dict."""
+) -> dict[str, Any]:
+    """Render one clip end-to-end and return its metadata dict.
+
+    The highlight dict's title/hook/reason/scores/social-metadata flow into the result.
+    """
+    title = str(highlight.get("title", f"Clip {index:02d}"))
     safe_title = sanitize_filename(title) or f"clip_{index:02d}"
     clip_filename = f"clip_{index:02d}_{safe_title}.mp4"
     clip_path = os.path.join(output_dir, clip_filename)
@@ -51,6 +52,7 @@ def render_clip(
             width=target_w, height=target_h,
         )
 
+    hook = str(highlight.get("hook", ""))
     cut_clip(
         video_path, start, end, clip_path,
         reframe=reframe,
@@ -65,12 +67,25 @@ def render_clip(
     srt_path = clip_path.replace(".mp4", ".srt")
     export_srt(clip_segments, srt_path, offset=start)
 
+    overall = int(highlight.get("overall_score", highlight.get("virality_score", 0)) or 0)
+
     return {
         "index": index,
         "title": title,
         "hook": hook,
-        "reason": reason,
-        "virality_score": virality_score,
+        "reason": str(highlight.get("reason", "")),
+        # Sub-scores (Phase 5)
+        "hook_score": int(highlight.get("hook_score", 0) or 0),
+        "flow_score": int(highlight.get("flow_score", 0) or 0),
+        "value_score": int(highlight.get("value_score", 0) or 0),
+        "trend_score": int(highlight.get("trend_score", 0) or 0),
+        "overall_score": overall,
+        "virality_score": overall,  # back-compat alias
+        # Platform metadata (Phase 5)
+        "caption": str(highlight.get("caption", "")),
+        "hashtags": list(highlight.get("hashtags") or []),
+        "cta": str(highlight.get("cta", "")),
+        # Timing / format
         "start": start,
         "end": end,
         "duration": round(end - start, 2),
