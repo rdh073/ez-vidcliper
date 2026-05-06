@@ -4,6 +4,8 @@ import { JobForm } from "./components/JobForm";
 import { ProgressPanel } from "./components/ProgressPanel";
 import { ClipGallery } from "./components/ClipGallery";
 import { JobHistory } from "./components/JobHistory";
+import { AgentPanel } from "./components/agent";
+import { useCmdK } from "./hooks/useCmdK";
 import { api } from "./lib/api";
 import type {
   Clip,
@@ -24,7 +26,11 @@ export default function App() {
   const [events, setEvents] = useState<ProgressEvent[]>([]);
   const [sort, setSort] = useState<SortMode>("score");
   const [error, setError] = useState<string | null>(null);
+  const [agentOpen, setAgentOpen] = useState(false);
   const unsubRef = useRef<(() => void) | null>(null);
+
+  // ⌘K toggles the agent panel from anywhere in the app
+  useCmdK(useCallback(() => setAgentOpen((v) => !v), []));
 
   // Initial + periodic job-list refresh
   useEffect(() => {
@@ -103,11 +109,20 @@ export default function App() {
   const lastEvent = useMemo(() => events[events.length - 1], [events]);
   const completed = lastEvent?.status === "completed" || activeJob?.status === "completed";
 
+  // Layout grid: history (left) | workspace (center) | agent (right, when open)
+  const gridClass = agentOpen
+    ? "lg:grid-cols-[260px_minmax(0,1fr)_360px]"
+    : "lg:grid-cols-[260px_minmax(0,1fr)]";
+
   return (
     <main className="min-h-screen bg-vc-bg text-vc-text">
-      <Header onNewJob={() => { setActiveId(null); setView("form"); }} />
+      <Header
+        onNewJob={() => { setActiveId(null); setView("form"); }}
+        onToggleAgent={() => setAgentOpen((v) => !v)}
+        agentOpen={agentOpen}
+      />
 
-      <div className="mx-auto grid max-w-[1400px] gap-4 p-4 lg:grid-cols-[260px_minmax(0,1fr)]">
+      <div className={`mx-auto grid max-w-[1400px] gap-4 p-4 ${gridClass}`}>
         <JobHistory jobs={jobs} activeId={activeId} onSelect={handleSelectJob} />
 
         <div className="space-y-4">
@@ -132,7 +147,20 @@ export default function App() {
             />
           )}
         </div>
+
+        {agentOpen && (
+          <div className="hidden h-[calc(100vh-7rem)] sticky top-20 lg:block">
+            <AgentPanel jobId={activeId} onClose={() => setAgentOpen(false)} />
+          </div>
+        )}
       </div>
+
+      {/* Mobile bottom-sheet variant — slides up to 80vh */}
+      {agentOpen && (
+        <div className="fixed inset-x-0 bottom-0 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc lg:hidden">
+          <AgentPanel jobId={activeId} onClose={() => setAgentOpen(false)} />
+        </div>
+      )}
     </main>
   );
 }

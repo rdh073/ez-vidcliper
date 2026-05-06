@@ -1,0 +1,121 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+
+export interface SlashCommand {
+  command: string;       // "/extend"
+  description: string;   // "Extend the selected clip's end time"
+  prompt: string;        // sent to agent when picked
+}
+
+const DEFAULT_COMMANDS: SlashCommand[] = [
+  { command: "/extend", description: "Extend the selected clip's end time", prompt: "Extend the selected clip by 3 seconds." },
+  { command: "/shorten", description: "Shorten the selected clip", prompt: "Shorten the selected clip by 3 seconds." },
+  { command: "/rerender", description: "Re-render the selected clip", prompt: "Re-render the selected clip with the same settings." },
+  { command: "/explain", description: "Explain why a clip scored low", prompt: "Why did the lowest-scoring clip score that way?" },
+  { command: "/hashtags", description: "Generate hashtags for a clip", prompt: "Suggest 8 viral hashtags for the highest-scoring clip." },
+  { command: "/title", description: "Suggest a new title", prompt: "Suggest 3 alternative titles for the highest-scoring clip." },
+];
+
+interface Props {
+  open: boolean;
+  onClose: () => void;
+  onPick: (command: SlashCommand) => void;
+  commands?: SlashCommand[];
+}
+
+/**
+ * Modal command palette — list of slash commands with keyboard arrow nav.
+ * Triggered by the "/" hint button or by typing "/" at start of an empty composer.
+ */
+export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMANDS }: Props) {
+  const [query, setQuery] = useState("");
+  const [activeIdx, setActiveIdx] = useState(0);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return commands;
+    return commands.filter(
+      (c) => c.command.toLowerCase().includes(q) || c.description.toLowerCase().includes(q),
+    );
+  }, [commands, query]);
+
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
+    setActiveIdx(0);
+    inputRef.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") { e.preventDefault(); onClose(); return; }
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setActiveIdx((i) => (i + 1) % Math.max(1, filtered.length));
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setActiveIdx((i) => (i - 1 + filtered.length) % Math.max(1, filtered.length));
+        return;
+      }
+      if (e.key === "Enter") {
+        e.preventDefault();
+        const cmd = filtered[activeIdx];
+        if (cmd) { onPick(cmd); onClose(); }
+        return;
+      }
+    }
+    window.addEventListener("keydown", handleKey);
+    return () => window.removeEventListener("keydown", handleKey);
+  }, [open, filtered, activeIdx, onClose, onPick]);
+
+  if (!open) return null;
+
+  return (
+    <div
+      className="fixed inset-0 z-50 flex items-start justify-center bg-vc-bg/70 px-4 pt-[20vh]"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+    >
+      <div
+        className="w-full max-w-md overflow-hidden rounded-vc border border-vc-border bg-vc-raised shadow-vc"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="border-b border-vc-border px-3 py-2">
+          <input
+            ref={inputRef}
+            value={query}
+            onChange={(e) => { setQuery(e.target.value); setActiveIdx(0); }}
+            placeholder="Type a command…"
+            className="block w-full bg-transparent font-mono text-sm text-vc-text outline-none placeholder:text-vc-faint"
+          />
+        </div>
+        <ul className="max-h-72 overflow-auto py-1.5">
+          {filtered.length === 0 && (
+            <li className="px-3 py-2 text-sm text-vc-faint">No matching commands.</li>
+          )}
+          {filtered.map((c, i) => (
+            <li key={c.command}>
+              <button
+                type="button"
+                onMouseEnter={() => setActiveIdx(i)}
+                onClick={() => { onPick(c); onClose(); }}
+                className={`flex w-full items-center justify-between gap-3 px-3 py-2 text-left text-sm transition ${
+                  i === activeIdx
+                    ? "bg-vc-accent/10 text-vc-accent"
+                    : "text-vc-text hover:bg-vc-soft"
+                }`}
+              >
+                <span className="font-mono">{c.command}</span>
+                <span className="truncate text-[0.72rem] text-vc-muted">{c.description}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </div>
+  );
+}
