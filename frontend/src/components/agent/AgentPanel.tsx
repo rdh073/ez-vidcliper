@@ -26,6 +26,7 @@ interface Props {
 export function AgentPanel({ jobId, provider, model }: Props) {
   const { session, messages, isStreaming, error, send } = useAgent({ jobId, provider, model });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingCreateClip, setPendingCreateClip] = useState(false);
   const [pendingYtvidIngest, setPendingYtvidIngest] = useState(false);
 
   const suggestions: Suggestion[] = useMemo(() => {
@@ -39,6 +40,7 @@ export function AgentPanel({ jobId, provider, model }: Props) {
       ];
     }
     return [
+      { label: "/create-clip", prompt: "Use create_job to create a VidCliper clipping job. Ask me for the source URL if I did not include one.", allowTools: true },
       { label: "/ytvid_ingest_video", prompt: "Use ytvid_ingest_video to ingest a YouTube video for summary or video Q&A. Ask me for the YouTube URL if I did not include one.", allowTools: true },
       { label: "/list jobs", prompt: "Show me my 5 most recent jobs with their statuses.", allowTools: true },
       { label: "/help",      prompt: "What can you do?" },
@@ -46,6 +48,9 @@ export function AgentPanel({ jobId, provider, model }: Props) {
   }, [jobId]);
 
   function handleChip(suggestion: Suggestion) {
+    if (suggestion.label === "/create-clip") {
+      setPendingCreateClip(true);
+    }
     if (suggestion.label === "/ytvid_ingest_video") {
       setPendingYtvidIngest(true);
     }
@@ -53,6 +58,7 @@ export function AgentPanel({ jobId, provider, model }: Props) {
   }
 
   function handleCommand(cmd: SlashCommand, args = "") {
+    setPendingCreateClip(cmd.command === "/create-clip" && !args.trim());
     setPendingYtvidIngest(cmd.command === "/ytvid_ingest_video" && !args.trim());
     send(commandPrompt(cmd, args), { allowTools: cmd.allowTools ?? true });
   }
@@ -61,8 +67,15 @@ export function AgentPanel({ jobId, provider, model }: Props) {
     const typedCommand = parseSlashCommand(text);
     if (typedCommand) {
       const { command, args } = typedCommand;
+      setPendingCreateClip(command.command === "/create-clip" && !args.trim());
       setPendingYtvidIngest(command.command === "/ytvid_ingest_video" && !args.trim());
       send(commandPrompt(command, args), { allowTools: command.allowTools ?? true });
+      return;
+    }
+
+    if (pendingCreateClip) {
+      setPendingCreateClip(false);
+      send(createClipPrompt(text), { allowTools: true });
       return;
     }
 
@@ -144,6 +157,10 @@ function extractYoutubeUrl(text: string): string | null {
 }
 
 function commandPrompt(command: SlashCommand, args: string): string {
+  if (command.command === "/create-clip") {
+    return createClipPrompt(args);
+  }
+
   if (command.command === "/ytvid_ingest_video") {
     return ytvidIngestPrompt(args);
   }
@@ -151,6 +168,18 @@ function commandPrompt(command: SlashCommand, args: string): string {
   const value = args.trim();
   if (!value) return command.prompt;
   return `${command.prompt}\n\nAdditional input:\n${value}`;
+}
+
+function createClipPrompt(input: string): string {
+  const value = input.trim();
+  if (!value) {
+    return "Use create_job to create a VidCliper clipping job. Ask me for the source URL if I did not include one.";
+  }
+  return (
+    "Use create_job to create a VidCliper clipping job from this source URL. "
+    + "If this is not a usable video URL or source, ask me for the source instead of calling a tool.\n\n"
+    + value
+  );
 }
 
 function ytvidIngestPrompt(input: string): string {

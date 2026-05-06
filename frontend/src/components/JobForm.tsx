@@ -182,7 +182,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
 
   return (
     <section className="vc-control-panel overflow-hidden rounded-vc">
-      <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_260px]">
+      <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_220px]">
         <div className="border-b border-vc-divider p-4 lg:border-b-0 lg:border-r">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
             <div>
@@ -250,7 +250,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               <p className="mb-3 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
                 Output limits
               </p>
-              <div className="grid gap-3 sm:grid-cols-3 xl:grid-cols-1">
+              <div className="grid gap-3 sm:grid-cols-3">
                 <NumberInput name="num_clips"  label="Clips"        value={numClips} min={1} max={20}  onChange={setNumClips} />
                 <NumberInput name="min_dur"    label="Min dur (s)"  value={minDur}   min={5} max={300} onChange={setMinDur} />
                 <NumberInput name="max_dur"    label="Max dur (s)"  value={maxDur}   min={5} max={600} onChange={setMaxDur} />
@@ -328,38 +328,38 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
           )}
         </div>
 
-        <aside className="flex flex-col justify-between gap-4 bg-vc-soft/70 p-4">
+        <aside className="flex flex-col justify-between gap-3 bg-vc-soft/70 p-3.5">
           <div>
             <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
               Run summary
             </p>
-            <dl className="mt-3 space-y-2 text-xs">
+            <dl className="mt-2 space-y-1.5 text-xs">
               <SummaryRow label="Target" value={`${numClips} clips`} />
               <SummaryRow label="Window" value={durationWindow} />
               <SummaryRow label="Frame" value={reframe === "none" ? "source" : aspectRatio} />
               <SummaryRow label="Tracker" value={reframe === "face" ? tracker : "not used"} />
-              <SummaryRow label="Transcribe" value={TRANSCRIBER_LABELS[transcriber]} />
-              <SummaryRow label="LLM" value={llmProvider === "auto" ? "auto" : selectedProvider.label} />
-              <SummaryRow label="Model" value={previewModel || "backend default"} />
+              <SummaryRow label="Transcript" value={TRANSCRIBER_LABELS[transcriber]} />
+              <SummaryRow label="AI provider" value={llmProvider === "auto" ? "auto" : selectedProvider.label} />
+              <SummaryRow label="AI model" value={previewModel || "backend default"} />
               <SummaryRow label="Captions" value={karaoke ? "enabled" : "off"} />
               <SummaryRow label="Hook" value={hookOverlay ? "enabled" : "off"} />
             </dl>
 
-            <div className="mt-4">
+            <div className="mt-3">
               <p className="mb-2 font-mono text-[0.6rem] uppercase text-vc-faint">
-                Model controls
+                Processing engines
               </p>
               <div className="grid gap-2">
                 <SelectInput<Transcriber | "auto">
                   name="transcriber"
-                  label="Transcriber"
+                  label="Transcript engine"
                   value={transcriber}
                   options={TRANSCRIBER_LABELS}
                   onChange={setTranscriber}
                 />
 
                 <label className="block" htmlFor="job-llm-provider">
-                  <span className="mb-1 block text-xs text-vc-muted">Provider</span>
+                  <span className="mb-1 block text-xs text-vc-muted">AI provider</span>
                   <select
                     id="job-llm-provider"
                     name="llm_provider"
@@ -376,7 +376,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                 </label>
 
                 <label className="block" htmlFor="job-llm-model">
-                  <span className="mb-1 block text-xs text-vc-muted">Model</span>
+                  <span className="mb-1 block text-xs text-vc-muted">AI model</span>
                   <select
                     id="job-llm-model"
                     name="llm_model"
@@ -404,7 +404,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               )}
             </div>
 
-            <div className="mt-4">
+            <div className="mt-3">
               <p className="mb-2 font-mono text-[0.6rem] uppercase text-vc-faint">
                 Beat map
               </p>
@@ -414,11 +414,11 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                     <div key={beat.label} className={`${beat.tone} h-1.5`} />
                   ))}
                 </div>
-                <div className="divide-y divide-vc-divider">
+                <div className="grid grid-cols-4 divide-x divide-vc-divider">
                   {BEAT_MAP.map((beat) => (
-                    <div key={beat.label} className="flex items-center justify-between gap-2 px-2.5 py-2">
+                    <div key={beat.label} className="min-w-0 px-2 py-2">
                       <span className="text-xs text-vc-text">{beat.label}</span>
-                      <span className="font-mono text-[0.62rem] text-vc-faint">{beat.range}</span>
+                      <span className="mt-0.5 block truncate font-mono text-[0.58rem] text-vc-faint">{beat.range}</span>
                     </div>
                   ))}
                 </div>
@@ -463,7 +463,7 @@ function SparkleIcon({ active }: { active: boolean }) {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-vc-divider pb-2">
+    <div className="flex items-center justify-between gap-3 border-b border-vc-divider pb-1.5">
       <dt className="text-vc-faint">{label}</dt>
       <dd className="truncate font-mono text-vc-text">{value}</dd>
     </div>

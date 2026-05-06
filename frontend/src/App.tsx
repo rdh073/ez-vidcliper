@@ -66,7 +66,8 @@ export default function App() {
   const [agentProvider, setAgentProvider] = useState<string>("auto");
   const [agentModel, setAgentModel] = useState<string>("");
   const [agentSelectionTouched, setAgentSelectionTouched] = useState(false);
-  const isDesktop = useMediaQuery("(min-width: 1024px)");
+  const isDockedLayout = useMediaQuery("(min-width: 1400px)");
+  const isCompactDesktop = useMediaQuery("(min-width: 1024px)");
 
   const lastEvent = useLastEvent();
   const unsubRef = useRef<(() => void) | null>(null);
@@ -176,8 +177,8 @@ export default function App() {
     <main className="flex h-screen min-h-0 flex-col bg-vc-bg text-vc-text">
       <Header onNewJob={handleNewJob} />
 
-        {/* Desktop lg and up: IDE-style 4-pane grid driven by usePaneLayout. */}
-      {isDesktop && (
+        {/* Wide desktop: IDE-style 4-pane grid driven by usePaneLayout. */}
+      {isDockedLayout && (
         <div
           className="grid min-h-0 flex-1"
           style={{ gridTemplateColumns: gridTemplate }}
@@ -317,9 +318,8 @@ export default function App() {
         </div>
       )}
 
-      {/* Mobile below lg: single-column stack, agent appears as bottom sheet
-          when visible (existing pattern). */}
-      {!isDesktop && (
+      {/* Compact screens: single-column stack avoids squeezing the launch form. */}
+      {!isDockedLayout && (
         <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
           {error && (
             <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
@@ -341,10 +341,20 @@ export default function App() {
           )}
           <PipelineSidebar onSelectJob={handleSelectJob} />
           <Inspector />
+          {isCompactDesktop && layout.agentVisible && (
+            <section className="min-h-[560px] overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised">
+              <AgentPanel
+                key={`compact::${agentProvider}::${agentModel}`}
+                jobId={activeJobId}
+                provider={agentProvider === "auto" ? undefined : agentProvider}
+                model={agentModel || undefined}
+              />
+            </section>
+          )}
         </div>
       )}
 
-      {!isDesktop && layout.agentVisible && (
+      {!isDockedLayout && !isCompactDesktop && layout.agentVisible && (
         <div className="fixed inset-x-0 bottom-7 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc">
           <AgentPanel jobId={activeJobId} />
         </div>

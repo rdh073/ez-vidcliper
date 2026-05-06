@@ -15,7 +15,7 @@ import { persist } from "zustand/middleware";
 export const PANE_BOUNDS = {
   pipeline:  { min: 200, max: 320, default: 240 },
   inspector: { min: 260, max: 400, default: 300 },
-  agent:     { min: 300, max: 480, default: 340 },
+  agent:     { min: 300, max: 340, default: 340 },
 } as const;
 
 export type PaneId = "pipeline" | "inspector" | "agent";
@@ -93,7 +93,7 @@ export const usePaneLayout = create<PaneState>()(
     {
       name: "vc.layout",
       // Bump on any PANE_BOUNDS change so older snapshots get re-clamped.
-      version: 2,
+      version: 4,
       // Re-clamp persisted widths on load. Catches the case where we
       // tighten min/max bounds in code and a returning user has stale
       // out-of-range values in localStorage.

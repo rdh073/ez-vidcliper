@@ -11,6 +11,7 @@ export interface SlashCommandMatch {
 }
 
 export const SLASH_COMMANDS: SlashCommand[] = [
+  { command: "/create-clip", description: "Create a VidCliper job from a video URL", prompt: "Use create_job to create a VidCliper clipping job. Ask me for the source URL if I did not include one.", allowTools: true },
   { command: "/ytvid_ingest_video", description: "Ingest a YouTube video in YTVid.Chat", prompt: "Use ytvid_ingest_video to ingest a YouTube video for summary or video Q&A. Ask me for the YouTube URL if I did not include one.", allowTools: true },
   { command: "/beatmap", description: "Review hook, proof, steps, and CTA structure", prompt: "Review the active job against a Hook -> Proof -> Steps -> CTA beat map. Point out weak sections and suggest edits.", allowTools: true },
   { command: "/broll", description: "Suggest transcript-aware B-roll moments", prompt: "Find transcript-aware B-roll opportunities for the active clips and explain what visuals would fit each moment.", allowTools: true },
