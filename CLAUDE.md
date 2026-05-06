@@ -39,20 +39,54 @@ Default reframe is `face` (face-tracked 9:16 smart crop). Karaoke + hook overlay
 
 ## Architecture
 
-Two entry points share the same `pipeline/` modules:
+Three entry surfaces share the same `pipeline/` modules: CLI (`main.py`),
+Streamlit prototype (`app.py`), and FastAPI backend (`backend/`) plus the
+React dashboard (`frontend/`).
+
+### Pipeline package
 
 | Module | Responsibility |
 |---|---|
+| `pipeline/contracts.py` | `PipelineRunner` Protocol — DIP boundary so backend doesn't depend on `main` directly |
 | `pipeline/downloader.py` | yt-dlp download or local file validation; ffprobe corruption check |
-| `pipeline/audio_extractor.py` | ffmpeg → 16kHz mono MP3 |
-| `pipeline/transcriber.py` | Groq Whisper Large V3 Turbo, **word-level** + segment timestamps; returns `{"segments", "words"}` |
-| `pipeline/highlight_detector.py` | Gemini 2.5 Flash Lite returns JSON list with `virality_score` (0-100) and `hook` (≤8-word overlay text); sorted desc |
+| `pipeline/audio_extractor.py` | ffmpeg → 16 kHz mono MP3 |
+| `pipeline/transcriber.py` | Groq Whisper Large V3 Turbo with **word-level** + segment timestamps; returns `{"segments", "words"}` |
+| `pipeline/highlight_detector.py` | Gemini 2.5 Flash Lite returns JSON list with sub-scores (`hook`/`flow`/`value`/`trend`) → weighted `overall_score`, plus `caption`/`hashtags`/`cta`/`hook`. Sorted desc by `overall_score` |
 | `pipeline/scene_detector.py` | PySceneDetect ContentDetector (threshold 27.0); snaps clip boundaries within ±2s |
-| `pipeline/face_tracker.py` | OpenCV haar cascade samples face centers @ 2fps, EMA-smooths trajectory; empty list ⇒ centered fallback |
-| `pipeline/subtitle_styler.py` | Word-pop ASS karaoke generator (yellow active word, bold, auto-sized for 9:16/16:9) |
-| `pipeline/clipper.py` | Two-pass cut: Stage A AV1-safe trim → tmp. Stage B filter_complex builds reframe (face/blur/center/none) + drawtext hook (first 2.5s) + ass karaoke in one render |
+| `pipeline/face_tracker.py` | Multi-backend face center sampler: `auto` → MediaPipe BlazeFace if available, else OpenCV Haar. EMA + deadzone smoothing |
+| `pipeline/subtitle_styler.py` | Word-pop ASS karaoke generator. Honors brand-template overrides (font name, sizes, colors, margin) |
+| `pipeline/clipper.py` | Public render API: `cut_clip` orchestrates Stage A AV1-safe trim → Stage B render |
+| `pipeline/_filter_graph.py` | Pure ffmpeg filter_complex graph construction (reframe + hook drawtext + ass karaoke); no shell calls |
+| `pipeline/_render_utils.py` | ffmpeg-arg escaping, font discovery, run_ffmpeg, probe_resolution |
+| `pipeline/_srt.py` | Plain SRT export |
+| `pipeline/clip_renderer.py` | `render_clip()` + `RenderOptions` dataclass — the per-clip entrypoint used by the CLI loop and the rerender endpoint |
 
-`main.py` runs the pipeline sequentially with argparse. `app.py` is a Streamlit dark-theme UI that drives the same pipeline with live progress updates and surfaces virality scores + hooks.
+### Backend package
+
+| Module | Responsibility |
+|---|---|
+| `backend/app.py` | FastAPI instance + CORS + lifespan + router wiring (thin) |
+| `backend/api.py` | Back-compat shim re-exporting `app` and `store` |
+| `backend/store_singleton.py` | Module-level `JobStore` instance + `get_store()` lookup helper |
+| `backend/job_store.py` | SQLite repo for jobs / clips / brand_templates |
+| `backend/schemas.py` | Pydantic request/response models |
+| `backend/workers.py` | Long-running `run_job` and `rerender_clip` workers; module-level `_pipeline_runner` injection point |
+| `backend/routes/system.py` | `/health` |
+| `backend/routes/jobs.py` | POST/GET/SSE `/jobs` |
+| `backend/routes/clips.py` | GET / PATCH / reaction / file-stream / rerender for `/clips/{id}` |
+| `backend/routes/templates.py` | CRUD for `/brand-templates` |
+
+### Frontend (`frontend/`)
+
+React + Vite + Tailwind dashboard. Tokens come straight from
+`docs/design-system/vidcliper-dashboard-design.md`. See `frontend/README.md`.
+
+### Entry points
+
+`main.py` runs the pipeline sequentially with argparse. `app.py` is a
+Streamlit dark-theme UI that drives the same pipeline with live progress
+updates and surfaces virality scores + hooks. Backend is started with
+`uvicorn backend.api:app --reload`.
 
 ## Key Implementation Details
 
