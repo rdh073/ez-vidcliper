@@ -69,7 +69,8 @@ def test_openai_provider_returns_validated_highlights(monkeypatch):
         provider="openai",
     )
     assert len(out) == 1
-    assert out[0]["overall_score"] == 80
+    # Original LLM-provided 80 + 1 length nudge (60s clip in 45-60 band).
+    assert out[0]["overall_score"] == 81
 
 
 def test_openai_provider_uses_default_model(monkeypatch):
@@ -167,7 +168,8 @@ def test_ollama_calls_local_endpoint(monkeypatch):
         _segments(), num_clips=1, min_dur=30, max_dur=60,
         provider="ollama",
     )
-    assert out[0]["overall_score"] == 80
+    # Original LLM-provided 80 + 1 length nudge (60s clip in 45-60 band).
+    assert out[0]["overall_score"] == 81
     assert "/api/generate" in captured["url"]
     assert b"llama3.1:8b" in captured["body"]
 

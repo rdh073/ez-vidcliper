@@ -226,7 +226,8 @@ def test_claude_oauth_provider_sends_required_headers_and_prefix(fake_creds_file
         )
 
     assert len(out) == 1
-    assert out[0]["overall_score"] == 80
+    # Original LLM-provided 80 + 1 length nudge (60s clip in 45-60 band).
+    assert out[0]["overall_score"] == 81
 
     # URL points at the Messages API
     assert captured["url"].endswith("/v1/messages")

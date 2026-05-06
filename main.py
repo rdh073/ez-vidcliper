@@ -122,6 +122,8 @@ def run_pipeline_with_context(
         user_prompt=user_prompt,
         provider=llm_name,
         model=llm_model,
+        source=source,
+        audio_path=audio_path,
     )
     emit("highlights", 55, f"{len(highlights)} highlights selected")
 

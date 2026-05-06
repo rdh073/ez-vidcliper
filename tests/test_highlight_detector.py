@@ -34,8 +34,8 @@ def test_basic_validation_and_sort(monkeypatch):
     with _patch_gemini(raw):
         out = detect_highlights(_make_segments(), num_clips=3, min_dur=30, max_dur=60)
 
-    # Sorted desc by virality_score
-    assert [h["virality_score"] for h in out] == [95, 75, 60]
+    # Sorted desc by virality_score. Each clip is 60s → length nudge +1.
+    assert [h["virality_score"] for h in out] == [96, 76, 61]
     assert [h["title"] for h in out] == ["B", "C", "A"]
 
 
@@ -92,7 +92,8 @@ def test_default_score_when_missing(monkeypatch):
     ])
     with _patch_gemini(raw):
         out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
-    assert out[0]["virality_score"] == 50
+    # 50 baseline + 1 length nudge (60s clip is in 45-60s "+1" band).
+    assert out[0]["virality_score"] == 51
 
 
 def test_score_clamped_to_0_100(monkeypatch):
@@ -106,7 +107,8 @@ def test_score_clamped_to_0_100(monkeypatch):
     with _patch_gemini(raw):
         out = detect_highlights(_make_segments(), num_clips=2, min_dur=30, max_dur=60)
     scores = sorted(h["virality_score"] for h in out)
-    assert scores == [0, 100]
+    # -5 → 0 + nudge 1 = 1; 250 → 100 + nudge → capped at 100.
+    assert scores == [1, 100]
 
 
 def test_garbage_score_falls_back_to_50(monkeypatch):
@@ -117,7 +119,8 @@ def test_garbage_score_falls_back_to_50(monkeypatch):
     ])
     with _patch_gemini(raw):
         out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
-    assert out[0]["virality_score"] == 50
+    # Garbage falls back to 50, then +1 length nudge (60s clip).
+    assert out[0]["virality_score"] == 51
 
 
 def test_hook_falls_back_to_title(monkeypatch):
@@ -150,8 +153,9 @@ def test_subscores_pass_through_and_clamp(monkeypatch):
     assert h["flow_score"] == 70
     assert h["value_score"] == 80
     assert h["trend_score"] == 65
-    assert h["overall_score"] == 84
-    assert h["virality_score"] == 84  # back-compat alias mirrors overall
+    # Overall provided by LLM = 84, plus +1 length nudge (60s clip).
+    assert h["overall_score"] == 85
+    assert h["virality_score"] == 85  # back-compat alias mirrors overall
     assert h["caption"] == "🔥 hook caption"
     assert h["hashtags"] == ["mindset", "selfimprovement"]  # # stripped
     assert h["cta"] == "Save this for later"
@@ -168,7 +172,8 @@ def test_overall_score_recomputed_when_missing(monkeypatch):
     ])
     with _patch_gemini(raw):
         out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
-    # weighted: 0.4*100 + 0.2*100 + 0.25*100 + 0.15*100 = 100
+    # weighted: 0.4*100 + 0.2*100 + 0.25*100 + 0.15*100 = 100, capped at 100
+    # even with the +1 length nudge.
     assert out[0]["overall_score"] == 100
 
 
@@ -181,7 +186,8 @@ def test_subscores_default_to_50_when_omitted(monkeypatch):
         out = detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60)
     h = out[0]
     assert h["hook_score"] == 50
-    assert h["overall_score"] == 50
+    # 50 baseline + 1 length nudge (60s clip).
+    assert h["overall_score"] == 51
 
 
 def test_hashtags_drops_garbage_entries(monkeypatch):

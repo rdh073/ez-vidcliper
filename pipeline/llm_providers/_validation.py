@@ -20,13 +20,27 @@ Berikut transkrip lengkap video dengan timestamp:
 
 Tugas: pilih {num_clips} bagian PALING viral dari video ini. Setiap clip durasi {min_dur}-{max_dur} detik.
 
-Setiap highlight di-rate dengan 4 sub-score (0-100), lalu overall_score = rata-rata terbobot:
+Setiap highlight di-rate dengan 4 sub-score utama (0-100):
 - hook_score (40% bobot): seberapa kuat 3 detik pertama bikin orang berhenti scroll
 - flow_score (20% bobot): apakah clip standalone, kalimat lengkap, gak motong di tengah
 - value_score (25% bobot): insight/edukasi/punchline/emosi yang dibawa
 - trend_score (15% bobot): relevansi ke topik/format yang lagi trending sekarang
 
+PLUS 4 hot-hook sub-score (0-100) untuk drama/reaction-driven content:
+- conflict_score: ada friction, debat, contradicting POV, atau confrontation
+- surprise_score: ada plot twist, pengakuan tak terduga, atau angle baru
+- reaction_score: ada reaction yang ekspresif (tertawa keras, kaget, marah, dll)
+- payoff_score: ada resolusi/punchline/conclusion yang memuaskan dalam window-nya
+
+Plus 1 PENALTY (0-100, lebih tinggi = lebih buruk):
+- context_penalty: berapa banyak setup dari sebelumnya yang dibutuhkan biar clip ini make sense
+  (clip yang butuh banyak konteks luar = penalty tinggi)
+
 overall_score = round(0.40*hook + 0.20*flow + 0.25*value + 0.15*trend)
+                + 0.10*max(conflict, surprise, reaction)  # the "spike" of drama
+                + 0.05*payoff
+                - 0.10*context_penalty
+Final clamped to 0-100.
 
 Untuk tiap clip, kasih JUGA platform metadata:
 - caption: caption media sosial (1-2 kalimat, hook-led, pake emoji yang relevan, max 220 char)
@@ -45,6 +59,11 @@ Balas HANYA JSON array berikut, tanpa markdown / penjelasan:
     "flow_score": <int 0-100>,
     "value_score": <int 0-100>,
     "trend_score": <int 0-100>,
+    "conflict_score": <int 0-100>,
+    "surprise_score": <int 0-100>,
+    "reaction_score": <int 0-100>,
+    "payoff_score": <int 0-100>,
+    "context_penalty": <int 0-100>,
     "overall_score": <int 0-100>,
     "caption": "<caption sosmed>",
     "hashtags": ["tag1", "tag2", ...],
@@ -118,20 +137,45 @@ def parse_and_validate(
             "value_score": _clamp_score(h.get("value_score")),
             "trend_score": _clamp_score(h.get("trend_score")),
         }
+        # Hot-hook sub-scores (Phase: research-driven). Default 0 when absent
+        # so older providers / cached responses don't get a fake drama bump.
+        hot_hook = {
+            "conflict_score": _clamp_score(h.get("conflict_score"), default=0),
+            "surprise_score": _clamp_score(h.get("surprise_score"), default=0),
+            "reaction_score": _clamp_score(h.get("reaction_score"), default=0),
+            "payoff_score":   _clamp_score(h.get("payoff_score"),   default=0),
+            "context_penalty": _clamp_score(h.get("context_penalty"), default=0),
+        }
 
+        # LLM-provided overall_score wins (back-compat for callers that send
+        # their own composed score). Recompute from sub-scores only when the
+        # LLM omitted overall but provided components.
         provided_overall = h.get("overall_score", h.get("virality_score"))
         if provided_overall is not None:
             overall = _clamp_score(provided_overall)
-        elif any(v is not None for v in [
-            h.get("hook_score"), h.get("flow_score"),
-            h.get("value_score"), h.get("trend_score"),
-        ]):
+        elif any(
+            h.get(k) is not None
+            for k in (
+                "hook_score", "flow_score", "value_score", "trend_score",
+                "conflict_score", "surprise_score", "reaction_score",
+                "payoff_score", "context_penalty",
+            )
+        ):
+            spike = max(
+                hot_hook["conflict_score"],
+                hot_hook["surprise_score"],
+                hot_hook["reaction_score"],
+            )
             overall = round(
                 0.40 * sub_scores["hook_score"]
                 + 0.20 * sub_scores["flow_score"]
                 + 0.25 * sub_scores["value_score"]
                 + 0.15 * sub_scores["trend_score"]
+                + 0.10 * spike
+                + 0.05 * hot_hook["payoff_score"]
+                - 0.10 * hot_hook["context_penalty"]
             )
+            overall = max(0, min(100, overall))
         else:
             overall = 50
 
@@ -150,6 +194,7 @@ def parse_and_validate(
             "hook": h.get("hook", h.get("title", "")),
             "reason": h.get("reason", ""),
             **sub_scores,
+            **hot_hook,
             "overall_score": overall,
             "virality_score": overall,
             "caption": str(h.get("caption", "")).strip(),
@@ -161,10 +206,10 @@ def parse_and_validate(
     return validated
 
 
-def _clamp_score(value) -> int:
+def _clamp_score(value, *, default: int = 50) -> int:
     if value is None:
-        return 50
+        return default
     try:
         return max(0, min(100, int(value)))
     except (TypeError, ValueError):
-        return 50
+        return default
