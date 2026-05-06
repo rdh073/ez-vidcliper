@@ -2,5 +2,10 @@
 venv/
 temp/
 output/
+output_*/
 __pycache__/
 *.pyc
+*.mp4
+*.mp3
+*.srt
+*.wav
