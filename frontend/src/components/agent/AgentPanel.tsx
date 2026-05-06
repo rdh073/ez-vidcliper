@@ -1,10 +1,11 @@
 import { useMemo, useState } from "react";
 
 import { useAgent } from "../../hooks/useAgent";
-import { CommandPalette, type SlashCommand } from "./CommandPalette";
+import { CommandPalette } from "./CommandPalette";
 import { Composer } from "./Composer";
 import { MessageStream } from "./MessageStream";
 import { SuggestionChips, type Suggestion } from "./SuggestionChips";
+import { parseSlashCommand, type SlashCommand } from "./slashCommands";
 
 interface Props {
   /** Optional job context: agent can call get_job/get_clip with this binding. */
@@ -51,18 +52,17 @@ export function AgentPanel({ jobId, provider, model }: Props) {
     send(suggestion.prompt, { allowTools: suggestion.allowTools });
   }
 
-  function handleCommand(cmd: SlashCommand) {
-    if (cmd.command === "/ytvid_ingest_video") {
-      setPendingYtvidIngest(true);
-    }
-    send(cmd.prompt, { allowTools: cmd.allowTools ?? true });
+  function handleCommand(cmd: SlashCommand, args = "") {
+    setPendingYtvidIngest(cmd.command === "/ytvid_ingest_video" && !args.trim());
+    send(commandPrompt(cmd, args), { allowTools: cmd.allowTools ?? true });
   }
 
   function handleSubmit(text: string) {
-    const typedYtvid = parseYtvidIngestCommand(text);
-    if (typedYtvid !== null) {
-      setPendingYtvidIngest(false);
-      send(ytvidIngestPrompt(typedYtvid), { allowTools: true });
+    const typedCommand = parseSlashCommand(text);
+    if (typedCommand) {
+      const { command, args } = typedCommand;
+      setPendingYtvidIngest(command.command === "/ytvid_ingest_video" && !args.trim());
+      send(commandPrompt(command, args), { allowTools: command.allowTools ?? true });
       return;
     }
 
@@ -138,16 +138,19 @@ export function AgentPanel({ jobId, provider, model }: Props) {
   );
 }
 
-function parseYtvidIngestCommand(text: string): string | null {
-  const trimmed = text.trim();
-  const match = /^\/?ytvid_ingest_video(?:\s+([\s\S]*))?$/i.exec(trimmed);
-  if (!match) return null;
-  return (match[1] || "").trim();
-}
-
 function extractYoutubeUrl(text: string): string | null {
   const match = /(https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\/\S+)/i.exec(text);
   return match?.[1] ?? null;
+}
+
+function commandPrompt(command: SlashCommand, args: string): string {
+  if (command.command === "/ytvid_ingest_video") {
+    return ytvidIngestPrompt(args);
+  }
+
+  const value = args.trim();
+  if (!value) return command.prompt;
+  return `${command.prompt}\n\nAdditional input:\n${value}`;
 }
 
 function ytvidIngestPrompt(input: string): string {

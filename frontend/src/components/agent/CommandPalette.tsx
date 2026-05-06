@@ -1,29 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 
-export interface SlashCommand {
-  command: string;       // "/extend"
-  description: string;   // "Extend the selected clip's end time"
-  prompt: string;        // sent to agent when picked
-  allowTools?: boolean;  // command actions opt in to backend tools
-}
-
-const DEFAULT_COMMANDS: SlashCommand[] = [
-  { command: "/ytvid_ingest_video", description: "Ingest a YouTube video in YTVid.Chat", prompt: "Use ytvid_ingest_video to ingest a YouTube video for summary or video Q&A. Ask me for the YouTube URL if I did not include one.", allowTools: true },
-  { command: "/beatmap", description: "Review hook, proof, steps, and CTA structure", prompt: "Review the active job against a Hook -> Proof -> Steps -> CTA beat map. Point out weak sections and suggest edits.", allowTools: true },
-  { command: "/broll", description: "Suggest transcript-aware B-roll moments", prompt: "Find transcript-aware B-roll opportunities for the active clips and explain what visuals would fit each moment.", allowTools: true },
-  { command: "/captions", description: "Audit caption timing and emphasis", prompt: "Audit caption timing, highlighted words, and readability for the selected or highest-scoring clip.", allowTools: true },
-  { command: "/extend", description: "Extend the selected clip's end time", prompt: "Extend the selected clip by 3 seconds.", allowTools: true },
-  { command: "/shorten", description: "Shorten the selected clip", prompt: "Shorten the selected clip by 3 seconds.", allowTools: true },
-  { command: "/rerender", description: "Re-render the selected clip", prompt: "Re-render the selected clip with the same settings.", allowTools: true },
-  { command: "/explain", description: "Explain why a clip scored low", prompt: "Why did the lowest-scoring clip score that way?", allowTools: true },
-  { command: "/hashtags", description: "Generate hashtags for a clip", prompt: "Suggest 8 viral hashtags for the highest-scoring clip.", allowTools: true },
-  { command: "/title", description: "Suggest a new title", prompt: "Suggest 3 alternative titles for the highest-scoring clip.", allowTools: true },
-];
+import {
+  filterSlashCommands,
+  parseSlashCommand,
+  SLASH_COMMANDS,
+  type SlashCommand,
+} from "./slashCommands";
 
 interface Props {
   open: boolean;
   onClose: () => void;
-  onPick: (command: SlashCommand) => void;
+  onPick: (command: SlashCommand, args?: string) => void;
   commands?: SlashCommand[];
 }
 
@@ -31,17 +18,13 @@ interface Props {
  * Modal command palette: list of slash commands with keyboard arrow nav.
  * Triggered by the "/" hint button or by typing "/" at start of an empty composer.
  */
-export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMANDS }: Props) {
+export function CommandPalette({ open, onClose, onPick, commands = SLASH_COMMANDS }: Props) {
   const [query, setQuery] = useState("");
   const [activeIdx, setActiveIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return commands;
-    return commands.filter(
-      (c) => c.command.toLowerCase().includes(q) || c.description.toLowerCase().includes(q),
-    );
+    return filterSlashCommands(query, commands);
   }, [commands, query]);
 
   useEffect(() => {
@@ -76,8 +59,9 @@ export function CommandPalette({ open, onClose, onPick, commands = DEFAULT_COMMA
       }
       if (e.key === "Enter") {
         e.preventDefault();
-        const cmd = filtered[activeIdx];
-        if (cmd) { onPick(cmd); onClose(); }
+        const directMatch = parseSlashCommand(query, commands);
+        const picked = directMatch ?? (filtered[activeIdx] ? { command: filtered[activeIdx], args: "" } : null);
+        if (picked) { onPick(picked.command, picked.args); onClose(); }
         return;
       }
     }
