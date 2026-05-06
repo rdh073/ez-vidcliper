@@ -11,50 +11,82 @@ from typing import Any
 
 
 PROMPT_TEMPLATE = """
-Kamu adalah AI editor video viral yang expert (mirip OpusClip / Submagic).
-Berikut transkrip lengkap video dengan timestamp:
+You are a senior short-form video editor (think OpusClip / Submagic / Klap).
+Below is the full transcript of a long-form video with timestamps:
 
 {transcript}
 
 {user_prompt_block}
 
-Tugas: pilih {num_clips} bagian PALING viral dari video ini. Setiap clip durasi {min_dur}-{max_dur} detik.
+TASK
+Pick the {num_clips} MOST viral moments from this video. Each clip MUST be
+between {min_dur} and {max_dur} seconds long.
 
-Setiap highlight di-rate dengan 4 sub-score utama (0-100):
-- hook_score (40% bobot): seberapa kuat 3 detik pertama bikin orang berhenti scroll
-- flow_score (20% bobot): apakah clip standalone, kalimat lengkap, gak motong di tengah
-- value_score (25% bobot): insight/edukasi/punchline/emosi yang dibawa
-- trend_score (15% bobot): relevansi ke topik/format yang lagi trending sekarang
+⚠️ FFMPEG TIME CONTRACT — STRICT
+- ``start`` and ``end`` are absolute seconds from the start of the video,
+  usable directly with ``ffmpeg -ss <start> -to <end> -i <input> ...``.
+- Numbers only, up to 3 decimal places (e.g. 12.350, not "12.35s" or "12:35").
+- Enforce 0 ≤ start < end ≤ end_of_video.
+- Each clip duration must be in [{min_dur}, {max_dur}] seconds.
+- Prefer starting 0.2-0.4 s BEFORE the hook utterance and ending 0.2-0.4 s
+  AFTER the payoff so the cut sits on natural silence.
+- Never cut in the middle of a word or sentence.
 
-PLUS 4 hot-hook sub-score (0-100) untuk drama/reaction-driven content:
-- conflict_score: ada friction, debat, contradicting POV, atau confrontation
-- surprise_score: ada plot twist, pengakuan tak terduga, atau angle baru
-- reaction_score: ada reaction yang ekspresif (tertawa keras, kaget, marah, dll)
-- payoff_score: ada resolusi/punchline/conclusion yang memuaskan dalam window-nya
+EXCLUSIONS
+- No generic intros / outros / sponsorship-only segments.
+- No clips shorter than {min_dur}s or longer than {max_dur}s.
+- No clips that need heavy outside context to make sense — penalize those
+  with a high ``context_penalty`` and de-prioritize them.
 
-Plus 1 PENALTY (0-100, lebih tinggi = lebih buruk):
-- context_penalty: berapa banyak setup dari sebelumnya yang dibutuhkan biar clip ini make sense
-  (clip yang butuh banyak konteks luar = penalty tinggi)
+LANGUAGE
+The transcript may be in any language. ALL generated text fields (``title``,
+``hook``, ``reason``, ``caption``, ``hashtags``, ``cta``) MUST mirror the
+language of the transcript itself — do NOT translate to English unless the
+transcript is already English.
 
-overall_score = round(0.40*hook + 0.20*flow + 0.25*value + 0.15*trend)
-                + 0.10*max(conflict, surprise, reaction)  # the "spike" of drama
-                + 0.05*payoff
-                - 0.10*context_penalty
-Final clamped to 0-100.
+SCORING
+Eight sub-scores plus one penalty, each integer 0-100:
 
-Untuk tiap clip, kasih JUGA platform metadata:
-- caption: caption media sosial (1-2 kalimat, hook-led, pake emoji yang relevan, max 220 char)
-- hashtags: array of 5-8 hashtag relevan (tanpa tanda #, contoh ["mindset","selfimprovement"])
-- cta: call-to-action pendek (max 8 kata, contoh "Save this for later")
+  Core 4 (the OpusClip model):
+  - hook_score   (40% weight): how hard the opening 3s stops the scroll
+  - flow_score   (20% weight): standalone, complete sentence, clean cut
+  - value_score  (25% weight): insight / education / punchline / emotion
+  - trend_score  (15% weight): aligns with current viral formats / topics
 
-Balas HANYA JSON array berikut, tanpa markdown / penjelasan:
+  Hot-hook 4 (for drama / reaction-heavy content):
+  - conflict_score: friction, debate, opposing POVs, confrontation
+  - surprise_score: plot twist, unexpected reveal, fresh angle
+  - reaction_score: expressive reaction (loud laugh, shock, anger, awe)
+  - payoff_score:   satisfying resolution / punchline / conclusion within
+                    the clip window itself
+
+  Penalty (higher = worse, subtracted from overall):
+  - context_penalty: how much prior context is needed for this clip to land
+
+  overall_score (final 0-100):
+    = round( 0.40*hook + 0.20*flow + 0.25*value + 0.15*trend
+           + 0.10*max(conflict, surprise, reaction)   # drama "spike"
+           + 0.05*payoff
+           - 0.10*context_penalty )
+    clamped to [0, 100].
+
+PER-CLIP PLATFORM METADATA
+- caption:  social-media caption (1-2 sentences, hook-led, relevant emoji,
+            max 220 characters)
+- hashtags: array of 5-8 relevant tags WITHOUT the # prefix
+            (e.g. ["mindset", "selfimprovement"])
+- cta:      short call-to-action, max 8 words (e.g. "Save this for later")
+
+OUTPUT — return ONLY this JSON array. No markdown fences, no prose, no
+preamble. Exactly the schema below.
+
 [
   {{
-    "start": <float detik>,
-    "end": <float detik>,
-    "title": "<judul clip catchy max 6 kata>",
-    "hook": "<hook overlay max 8 kata, attention-grabbing>",
-    "reason": "<alasan singkat kenapa ini viral>",
+    "start": <float seconds>,
+    "end": <float seconds>,
+    "title": "<catchy clip title, max 6 words>",
+    "hook": "<on-screen hook overlay, max 8 words, ALL CAPS-friendly>",
+    "reason": "<one short sentence: why this is the right cut>",
     "hook_score": <int 0-100>,
     "flow_score": <int 0-100>,
     "value_score": <int 0-100>,
@@ -65,13 +97,13 @@ Balas HANYA JSON array berikut, tanpa markdown / penjelasan:
     "payoff_score": <int 0-100>,
     "context_penalty": <int 0-100>,
     "overall_score": <int 0-100>,
-    "caption": "<caption sosmed>",
+    "caption": "<social caption>",
     "hashtags": ["tag1", "tag2", ...],
-    "cta": "<CTA pendek>"
+    "cta": "<short CTA>"
   }}
 ]
 
-Urutkan dari overall_score TERTINGGI ke terendah.
+Sort the array by ``overall_score`` DESCENDING.
 """
 
 
@@ -85,7 +117,7 @@ def build_prompt(
     from pipeline.transcriber import segments_to_text
     transcript = segments_to_text(segments)
     user_prompt_block = (
-        f"Catatan dari user — prioritaskan clip yang sesuai instruksi ini:\n\"{user_prompt.strip()}\"\n"
+        f"USER NOTE — prioritize clips that match this instruction:\n\"{user_prompt.strip()}\"\n"
         if user_prompt and user_prompt.strip()
         else ""
     )

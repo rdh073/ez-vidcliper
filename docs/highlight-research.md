@@ -144,8 +144,57 @@ Tunable; default-on. Backed by OpusClip's 41s viral-tier median.
 | Per-platform caption draft generation | Phase 8 scoping (social scheduling) |
 | YouTube heatmap as training label for a learned ranker | Needs a corpus + offline training pipeline; current LLM scoring is good enough |
 
+## Built-in canonical prompt (English)
+
+The default highlight-detection prompt is canonical English. The LLM gets
+English instructions, but is explicitly told to mirror the transcript's
+language for every generated text field (`title`, `hook`, `caption`, etc.) —
+so an Indonesian source video still produces Indonesian outputs without
+needing a separate prompt.
+
+### Why English by default
+
+1. **Tooling references converge on English.** The strongest reference
+   prompts in the wild (OpenShorts, chang-pro, AI-Nate, dansugc/reelclaw)
+   are all English. Picking English makes future prompt-engineering
+   contributions copy-pasteable from those.
+2. **LLM training data is English-dominant.** Frontier models are best at
+   following instructions written in English; the qualitative gap between
+   Indonesian and English prompt-following is real for fine-grained schema
+   compliance (sub-score formulas, JSON shape).
+3. **Output language ≠ prompt language.** The "mirror the transcript's
+   language" rule decouples the two — a single canonical prompt serves
+   every video language without a prompt-zoo.
+
+### Best-practice elements baked in
+
+| Element | Source |
+|---|---|
+| Persona: "senior short-form video editor" | OpenShorts |
+| Strict ffmpeg time contract (numeric only, ≤3 decimals, 0 ≤ start < end ≤ end_of_video) | OpenShorts |
+| Cut on silence; ±0.2-0.4 s padding around hook/payoff; never cut mid-word | OpenShorts |
+| Strict exclusions list (no intros/outros, no sponsorship-only, no high-context-debt clips) | OpenShorts + Drozd anti-patterns |
+| Output-language MUST mirror transcript language | OpenShorts |
+| 4-factor (Hook/Flow/Value/Trend) + 4-hot-hook + context_penalty | cliper + chang-pro |
+| Per-clip platform metadata (caption / hashtags / cta) | cliper + AI-Nate |
+| JSON-only output, no markdown fences, no prose | All sources |
+| Sort by overall_score descending | OpenShorts + cliper |
+
+### Reference URLs
+
+- [OpenShorts viral-detection prompt](https://mintlify.com/mutonby/openshorts/features/viral-detection)
+- [chang-pro/viral-hook-extractor](https://github.com/chang-pro/viral-hook-extractor)
+- [AI-Nate/Cut-AI](https://github.com/AI-Nate/Cut-AI)
+- [dansugc/reelclaw — virality-scoring.md](https://github.com/dansugc/reelclaw/blob/HEAD/references/virality-scoring.md)
+
 ## Decision log
 
+- **English canonical prompt + language-mirror outputs** (this iteration).
+  Trade Indonesian-first prompt for English instructions, but the LLM still
+  generates outputs in whatever language the transcript is in. Net result
+  is an Indonesian source video produces Indonesian captions/hooks just
+  as before, while English / Spanish / Tagalog / etc. sources work
+  out-of-the-box without forking the prompt.
 - **Roll our own scoring instead of adopting a library.** No mature OSS
   highlight-detector library exists; the closest open repos are all
   thin LLM-prompt wrappers (chang-pro, AI-Nate, anl331). Our pipeline

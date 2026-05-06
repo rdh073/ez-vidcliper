@@ -266,7 +266,7 @@ def test_user_prompt_empty_string_omits_block(monkeypatch):
     with patch("pipeline.llm_providers.gemini.genai.Client", return_value=make_fake()):
         detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60, user_prompt="   ")
 
-    assert "Catatan dari user" not in captured["contents"]
+    assert "USER NOTE" not in captured["contents"]
 
 
 def test_clamps_to_video_end(monkeypatch):

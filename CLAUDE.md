@@ -109,7 +109,7 @@ updates and surfaces virality scores + hooks. Backend is started with
 
 ## Key Implementation Details
 
-- **Gemini prompt is in Indonesian (Bahasa Indonesia)** — intentional. Don't translate without testing highlight quality.
+- **Highlight-detection prompt is canonical English** with a strict ffmpeg time contract and an explicit language-mirror rule (output text fields match the transcript's language, not the prompt's). Source: `pipeline/llm_providers/_validation.py::PROMPT_TEMPLATE`. Rationale + cross-source synthesis: `docs/highlight-research.md`.
 - **Two-pass render**: Stage A always re-encodes to apply the AV1 trim trick (preseed 30s + filter_complex `trim`/`atrim`), Stage B applies reframe+karaoke+hook in one `filter_complex` graph (`crop,scale,drawtext,ass`).
 - **Face-tracked crop** uses a piecewise-linear x expression built from OpenCV samples — capped at 30 anchors per clip via decimation. Falls back to centered crop if no face is ever detected.
 - **Karaoke ASS** emits one Dialogue per word, ALL CAPS, 96px on 9:16 / 64px on 16:9, vibrant yellow with thick black outline. Words with on-screen duration <120ms are merged into the next word to avoid strobing.
