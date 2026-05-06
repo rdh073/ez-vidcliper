@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { Header } from "./components/Header";
 import { JobForm } from "./components/JobForm";
@@ -7,13 +8,15 @@ import { ClipGallery } from "./components/ClipGallery";
 import { PipelineSidebar } from "./components/PipelineSidebar";
 import { Inspector } from "./components/Inspector";
 import { AgentPanel } from "./components/agent";
+import { AgentProviderSwitch } from "./components/agent/AgentProviderSwitch";
+import { PaneSplitter } from "./components/layout/PaneSplitter";
+import { PaneHeader } from "./components/layout/PaneHeader";
+import { PaneStrip } from "./components/layout/PaneStrip";
 import { useCmdK } from "./hooks/useCmdK";
 import { api } from "./lib/api";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
+import { PANE_BOUNDS, buildGridTemplate, usePaneLayout } from "./store/usePaneLayout";
 import type { Clip, CreateJobRequest, SortMode } from "./types";
-
-// JobHistory was inlined into PipelineSidebar; the standalone component is no
-// longer rendered but stays exported from its file for legacy imports.
 
 export default function App() {
   const setJobs = useAppStore((s) => s.setJobs);
@@ -23,7 +26,6 @@ export default function App() {
   const events = useAppStore((s) => s.events);
   const view = useAppStore((s) => s.view);
   const sort = useAppStore((s) => s.sort);
-  const agentOpen = useAppStore((s) => s.agentOpen);
   const error = useAppStore((s) => s.error);
   const setActiveJob = useAppStore((s) => s.setActiveJob);
   const setClips = useAppStore((s) => s.setClips);
@@ -32,15 +34,42 @@ export default function App() {
   const appendEvent = useAppStore((s) => s.appendEvent);
   const resetEvents = useAppStore((s) => s.resetEvents);
   const setView = useAppStore((s) => s.setView);
-  const toggleAgent = useAppStore((s) => s.toggleAgent);
-  const setAgentOpen = useAppStore((s) => s.setAgentOpen);
   const setError = useAppStore((s) => s.setError);
+
+  // Pane layout (persisted). Pick exactly the fields App reads + the action
+  // closures it dispatches; useShallow stabilizes the returned object so App
+  // only re-renders when one of these specific values flips.
+  const layout = usePaneLayout(
+    useShallow((s) => ({
+      pipelineW: s.pipelineW,
+      inspectorW: s.inspectorW,
+      agentW: s.agentW,
+      pipelineCollapsed: s.pipelineCollapsed,
+      inspectorCollapsed: s.inspectorCollapsed,
+      agentCollapsed: s.agentCollapsed,
+      agentVisible: s.agentVisible,
+      setWidth: s.setWidth,
+      setCollapsed: s.setCollapsed,
+      setAgentVisible: s.setAgentVisible,
+    })),
+  );
+
+  // Agent provider/model — persisted via the same store would be cleaner but
+  // for now, simple local state. Default = backend's CLIPER_AGENT_RUNTIME.
+  const [agentProvider, setAgentProvider] = useState<string>("auto");
+  const [agentModel, setAgentModel] = useState<string>("");
 
   const lastEvent = useLastEvent();
   const unsubRef = useRef<(() => void) | null>(null);
 
-  // ⌘K toggles the agent panel from anywhere in the app
-  useCmdK(useCallback(() => toggleAgent(), [toggleAgent]));
+  // ⌘K toggles agent pane visibility. Pull the two fields it actually
+  // depends on so the keydown listener only re-binds when those flip — not
+  // on every pane drag (which mutates the bigger layout slice above).
+  const agentVisible = usePaneLayout((s) => s.agentVisible);
+  const setAgentVisible = usePaneLayout((s) => s.setAgentVisible);
+  useCmdK(
+    useCallback(() => setAgentVisible(!agentVisible), [agentVisible, setAgentVisible]),
+  );
 
   // Initial + periodic job-list refresh
   useEffect(() => {
@@ -70,7 +99,6 @@ export default function App() {
     [setActiveJob, setClips],
   );
 
-  // When activeId changes: subscribe to SSE + load detail
   useEffect(() => {
     unsubRef.current?.();
     resetEvents();
@@ -80,7 +108,6 @@ export default function App() {
 
     const unsub = api.subscribeProgress(activeJobId, (event) => {
       appendEvent(event);
-      // Reload clips when terminal
       if (event.status === "completed" || event.status === "failed") {
         loadJob(activeJobId, sort).catch(() => undefined);
       }
@@ -119,67 +146,185 @@ export default function App() {
   const handleNewJob = useCallback(() => {
     setActiveJob(null);
     setView("form");
-    // Per design system pre-delivery: agent panel closes when user clicks "New job"
-    // so the new submission sees the Inspector.
-    setAgentOpen(false);
-  }, [setActiveJob, setView, setAgentOpen]);
+  }, [setActiveJob, setView]);
 
   const showForm = view === "form" || !activeJobId;
   const completed = lastEvent?.status === "completed" || activeJob?.status === "completed";
 
-  // Layout grid columns shift based on which right-side surface is active
-  const gridClass = agentOpen
-    ? "lg:grid-cols-[260px_minmax(0,1fr)_360px]"
-    : "lg:grid-cols-[260px_minmax(0,1fr)_340px]";
+  // Compute the grid-template-columns string from pane layout state.
+  // Cursor-style: every track explicitly sized; splitters are 6px tracks.
+  const gridTemplate = buildGridTemplate(layout);
 
   return (
-    <main className="min-h-screen bg-vc-bg text-vc-text">
-      <Header
-        onNewJob={handleNewJob}
-        onToggleAgent={toggleAgent}
-        agentOpen={agentOpen}
-      />
+    <main className="flex h-screen min-h-0 flex-col bg-vc-bg text-vc-text">
+      <Header onNewJob={handleNewJob} />
 
-      <div className={`mx-auto grid max-w-[1400px] gap-4 p-4 ${gridClass}`}>
-        <PipelineSidebar onSelectJob={handleSelectJob} />
-
-        <div className="space-y-4">
-          {error && (
-            <div className="rounded-vc border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
-              {error}
-            </div>
-          )}
-
-          {showForm ? (
-            <JobForm onSubmit={handleSubmit} />
-          ) : (
-            <ProgressPanel jobId={activeJobId!} events={events} />
-          )}
-
-          {!showForm && completed && (
-            <ClipGallery
-              clips={clips}
-              sort={sort}
-              onSortChange={setSort}
-              onClipUpdated={handleClipUpdated}
+      {/* Desktop ≥lg — IDE-style 4-pane grid driven by usePaneLayout. */}
+      <div
+        className="hidden min-h-0 flex-1 lg:grid"
+        style={{ gridTemplateColumns: gridTemplate }}
+      >
+        {/* PIPELINE — leftmost pane */}
+        {layout.pipelineCollapsed ? (
+          <PaneStrip
+            label="Pipeline"
+            onExpand={() => layout.setCollapsed("pipeline", false)}
+          />
+        ) : (
+          <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
+            <PaneHeader
+              label="Pipeline"
+              onCollapse={() => layout.setCollapsed("pipeline", true)}
             />
-          )}
-        </div>
+            <div className="flex-1 overflow-auto">
+              <PipelineSidebar onSelectJob={handleSelectJob} />
+            </div>
+          </aside>
+        )}
 
-        {/* Right column: Agent (if open) else Inspector */}
-        <div className="hidden h-[calc(100vh-7rem)] sticky top-20 lg:block">
-          {agentOpen ? (
-            <AgentPanel jobId={activeJobId} onClose={() => setAgentOpen(false)} />
-          ) : (
-            <Inspector />
-          )}
-        </div>
+        {/* Splitter — between Pipeline and Workspace */}
+        <PaneSplitter
+          label="Resize Pipeline"
+          current={layout.pipelineW}
+          min={PANE_BOUNDS.pipeline.min}
+          max={PANE_BOUNDS.pipeline.max}
+          onChange={(px) => layout.setWidth("pipeline", px)}
+          direction="growsLeft"
+        />
+
+        {/* WORKSPACE — center pane, always visible, gets `1fr` */}
+        <section className="vc-stage-gradient flex min-h-0 min-w-0 flex-col">
+          <PaneHeader label="Workspace" />
+          <div className="flex-1 space-y-4 overflow-auto p-6">
+            {error && (
+              <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
+                {error}
+              </div>
+            )}
+
+            {showForm ? (
+              <JobForm onSubmit={handleSubmit} />
+            ) : (
+              <ProgressPanel jobId={activeJobId!} events={events} />
+            )}
+
+            {!showForm && completed && (
+              <ClipGallery
+                clips={clips}
+                sort={sort}
+                onSortChange={setSort}
+                onClipUpdated={handleClipUpdated}
+              />
+            )}
+          </div>
+        </section>
+
+        {/* Splitter — between Workspace and Inspector */}
+        <PaneSplitter
+          label="Resize Inspector"
+          current={layout.inspectorW}
+          min={PANE_BOUNDS.inspector.min}
+          max={PANE_BOUNDS.inspector.max}
+          onChange={(px) => layout.setWidth("inspector", px)}
+          direction="growsRight"
+        />
+
+        {/* INSPECTOR — third pane */}
+        {layout.inspectorCollapsed ? (
+          <PaneStrip
+            label="Inspector"
+            onExpand={() => layout.setCollapsed("inspector", false)}
+          />
+        ) : (
+          <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
+            <PaneHeader
+              label="Inspector"
+              onCollapse={() => layout.setCollapsed("inspector", true)}
+            />
+            <div className="flex-1 overflow-auto">
+              <Inspector />
+            </div>
+          </aside>
+        )}
+
+        {/* AGENT — fourth pane, only when visible */}
+        {layout.agentVisible && (
+          <>
+            <PaneSplitter
+              label="Resize Agent"
+              current={layout.agentW}
+              min={PANE_BOUNDS.agent.min}
+              max={PANE_BOUNDS.agent.max}
+              onChange={(px) => layout.setWidth("agent", px)}
+              direction="growsRight"
+            />
+
+            {layout.agentCollapsed ? (
+              <PaneStrip
+                label="Agent"
+                onExpand={() => layout.setCollapsed("agent", false)}
+              />
+            ) : (
+              <aside className="flex min-h-0 min-w-0 flex-col bg-vc-raised">
+                <PaneHeader
+                  label="Agent"
+                  chip={activeJobId ? `Job ${activeJobId.slice(0, 6)}` : undefined}
+                  onCollapse={() => layout.setCollapsed("agent", true)}
+                  actions={
+                    <AgentProviderSwitch
+                      provider={agentProvider}
+                      model={agentModel}
+                      onChange={(p, m) => {
+                        setAgentProvider(p);
+                        setAgentModel(m);
+                      }}
+                    />
+                  }
+                />
+                <div className="flex-1 min-h-0">
+                  {/* key by provider+model so the agent session is recreated
+                      from scratch when the user picks a different LLM. */}
+                  <AgentPanel
+                    key={`${agentProvider}::${agentModel}`}
+                    jobId={activeJobId}
+                    provider={agentProvider === "auto" ? undefined : agentProvider}
+                    model={agentModel || undefined}
+                  />
+                </div>
+              </aside>
+            )}
+          </>
+        )}
       </div>
 
-      {/* Mobile bottom-sheet variant of the agent — slides up to 80vh */}
-      {agentOpen && (
+      {/* Mobile <lg — single-column stack, agent appears as bottom-sheet
+          when visible (existing pattern). */}
+      <div className="flex flex-1 flex-col gap-4 overflow-auto p-4 lg:hidden">
+        {error && (
+          <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
+            {error}
+          </div>
+        )}
+        {showForm ? (
+          <JobForm onSubmit={handleSubmit} />
+        ) : (
+          <ProgressPanel jobId={activeJobId!} events={events} />
+        )}
+        {!showForm && completed && (
+          <ClipGallery
+            clips={clips}
+            sort={sort}
+            onSortChange={setSort}
+            onClipUpdated={handleClipUpdated}
+          />
+        )}
+        <PipelineSidebar onSelectJob={handleSelectJob} />
+        <Inspector />
+      </div>
+
+      {layout.agentVisible && (
         <div className="fixed inset-x-0 bottom-0 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc lg:hidden">
-          <AgentPanel jobId={activeJobId} onClose={() => setAgentOpen(false)} />
+          <AgentPanel jobId={activeJobId} />
         </div>
       )}
     </main>

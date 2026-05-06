@@ -5,11 +5,11 @@
 @layer base {
   html, body, #root {
     height: 100%;
-    background: #080810;
-    color: #F5F3FF;
+    background: #0A0A14;
+    color: #F4F1FA;
   }
   ::selection {
-    background: rgba(139, 92, 246, 0.4);
+    background: rgba(99, 102, 241, 0.35); /* electric indigo */
   }
   /* thin scrollbar in dark theme */
   ::-webkit-scrollbar {
@@ -32,7 +32,7 @@
      accent ring. Buttons / inputs / textareas / links / [tabindex] covered. */
   :focus { outline: none; }
   :focus-visible {
-    outline: 2px solid #8B5CF6;
+    outline: 2px solid #6366F1;  /* electric indigo */
     outline-offset: 2px;
     border-radius: 6px;
   }
@@ -54,4 +54,94 @@
       scroll-behavior: auto !important;
     }
   }
+}
+
+@layer utilities {
+  /* Workspace stage gradient — Frame.io atmospheric depth.
+     Dual radial: indigo from top, faint coral hint from bottom-right. */
+  .vc-stage-gradient {
+    background:
+      radial-gradient(ellipse 80% 50% at 50% 0%, rgba(99, 102, 241, 0.08), transparent 60%),
+      radial-gradient(ellipse 60% 30% at 100% 100%, rgba(249, 67, 88, 0.04), transparent 70%),
+      #0A0A14;
+  }
+  /* Tabular numerals — for timecodes, scores, durations */
+  .vc-tabular {
+    font-feature-settings: "tnum" 1, "lnum" 1;
+    font-variant-numeric: tabular-nums lining-nums;
+  }
+
+  /* IDE-style splitter — 6px invisible hit-area, 1px visible line.
+     Drag = col-resize cursor, hover/active widens the visible line. */
+  .vc-splitter {
+    position: relative;
+    width: 6px;
+    cursor: col-resize;
+    user-select: none;
+    flex-shrink: 0;
+    touch-action: none;
+  }
+  .vc-splitter::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    right: 2px;
+    background: #1F2138;
+    transition: background 120ms ease-out;
+  }
+  .vc-splitter:hover::after { background: #3D406A; }
+  .vc-splitter:focus-visible {
+    outline: none;
+  }
+  .vc-splitter:focus-visible::after {
+    background: #6366F1;
+    left: 1px;
+    right: 1px;
+  }
+  .vc-splitter[data-active="true"]::after { background: #6366F1; }
+
+  /* Pane chyron header — 32px tall, broadcast-style label */
+  .vc-pane-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    height: 32px;
+    padding: 0 10px 0 12px;
+    background: #0E0F1A;
+    border-bottom: 1px solid #1F2138;
+    font-family: "Inter", system-ui;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #9491AC;
+    flex-shrink: 0;
+  }
+
+  /* Collapsed pane strip — 36px wide vertical column with rotated label */
+  .vc-pane-strip {
+    width: 36px;
+    height: 100%;
+    background: #13141F;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: background 120ms ease-out;
+  }
+  .vc-pane-strip:hover { background: #1A1B2A; }
+  .vc-pane-strip > span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-family: "Inter", system-ui;
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+    color: #9491AC;
+  }
+  .vc-pane-strip:hover > span { color: #F4F1FA; }
 }

@@ -9,9 +9,11 @@ interface ClipCardProps {
 }
 
 function scoreColor(score: number): string {
-  if (score >= 85) return "text-vc-success";
-  if (score >= 70) return "text-vc-score";
-  if (score >= 50) return "text-vc-warn";
+  // ≥80 earns the reserved "vital" coral — the on-air light, sparingly used
+  // (per ui-ux-inspire-max research, two-color discipline).
+  if (score >= 80) return "text-vc-vital";
+  if (score >= 60) return "text-vc-score";
+  if (score >= 40) return "text-vc-warn";
   return "text-vc-error";
 }
 
@@ -57,11 +59,11 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
   return (
     <article
       onClick={() => selectClip(clip.id)}
-      className={`cursor-pointer rounded-vc border bg-vc-panel p-4 transition hover:border-vc-borderStrong ${
+      className={`group cursor-pointer rounded-vc border bg-vc-panel p-4 shadow-vc-flat transition hover:border-vc-borderStrong hover:shadow-vc ${
         isSelected ? "border-vc-accent shadow-vc" : "border-vc-border"
       }`}
     >
-      <div className="aspect-[9/16] overflow-hidden rounded-xl bg-vc-soft">
+      <div className="aspect-[9/16] overflow-hidden rounded-lg bg-vc-soft">
         <video
           src={api.clipFileUrl(clip.id, "mp4")}
           poster={
@@ -75,10 +77,10 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
 
       <div className="mt-3 flex items-start justify-between gap-3">
         <div className="min-w-0 flex-1">
-          <p className={`font-mono text-[0.65rem] uppercase tracking-[0.18em] ${scoreColor(score)}`}>
-            ⚡ {score}/100
+          <p className={`vc-tabular font-mono text-[0.65rem] uppercase tracking-[0.18em] ${scoreColor(score)}`}>
+            ⚡ {score}/100 {score >= 80 && "🔥"}
           </p>
-          <h3 className="mt-0.5 truncate font-semibold leading-tight">
+          <h3 className="mt-0.5 truncate font-display text-lg italic leading-tight">
             {clip.title}
           </h3>
           {clip.hook && (

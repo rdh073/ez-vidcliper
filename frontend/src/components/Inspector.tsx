@@ -38,39 +38,36 @@ export function Inspector() {
     if (selectedClip) setTab("clip");
   }, [selectedClip?.id]);
 
+  // The pane chyron above (in App.tsx) provides the "Inspector" label.
+  // This component renders only the tab nav + content; no own header.
   return (
-    <aside
-      className="flex h-full flex-col rounded-vc border border-vc-border bg-vc-panel"
-      aria-label="Inspector"
-    >
-      <header className="flex items-center justify-between border-b border-vc-border px-4 py-3">
-        <p className="font-mono text-[0.62rem] uppercase tracking-[0.18em] text-vc-faint">
-          Inspector
-        </p>
-        <nav className="flex gap-1" role="tablist">
-          {(["job", "brand", "broll", "clip"] as Tab[]).map((t) => (
-            <button
-              key={t}
-              type="button"
-              role="tab"
-              aria-selected={tab === t}
-              onClick={() => setTab(t)}
-              className={`rounded-md px-2.5 py-1 text-[0.7rem] transition ${
-                tab === t
-                  ? "bg-vc-accent/15 text-vc-accent"
-                  : "text-vc-muted hover:text-vc-text"
-              }`}
-            >
-              {LABELS[t]}
-              {t === "clip" && selectedClip && (
-                <span className="ml-1 font-mono text-[0.62rem] text-vc-score">
-                  ⚡{selectedClip.virality_score}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-      </header>
+    <div className="flex h-full flex-col" aria-label="Inspector">
+      <nav
+        className="flex gap-1 border-b border-vc-divider bg-vc-panel px-3 py-2"
+        role="tablist"
+      >
+        {(["job", "brand", "broll", "clip"] as Tab[]).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            aria-selected={tab === t}
+            onClick={() => setTab(t)}
+            className={`rounded-md px-2.5 py-1 text-[0.7rem] transition ${
+              tab === t
+                ? "bg-vc-accent/15 text-vc-accent"
+                : "text-vc-muted hover:text-vc-text"
+            }`}
+          >
+            {LABELS[t]}
+            {t === "clip" && selectedClip && (
+              <span className="ml-1 font-mono text-[0.62rem] text-vc-score">
+                ⚡{selectedClip.virality_score}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
 
       <div className="flex-1 overflow-auto p-4" role="tabpanel">
         {tab === "job" && <JobSettingsPanel />}
@@ -78,6 +75,6 @@ export function Inspector() {
         {tab === "broll" && <BrollPanel />}
         {tab === "clip" && <SelectedClipPanel />}
       </div>
-    </aside>
+    </div>
   );
 }

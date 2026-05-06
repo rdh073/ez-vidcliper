@@ -42,6 +42,38 @@ export const api = {
       { method: "POST", body: JSON.stringify(body) },
     ),
 
+  uploadSource: async (
+    file: File,
+    onProgress?: (loaded: number, total: number) => void,
+  ): Promise<{ path: string; filename: string; size: number }> => {
+    // Use XHR rather than fetch so we can track upload progress events,
+    // which fetch + ReadableStream doesn't expose for request bodies.
+    return new Promise((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open("POST", `${BASE}/jobs/upload`);
+      xhr.upload.onprogress = (e) => {
+        if (e.lengthComputable && onProgress) onProgress(e.loaded, e.total);
+      };
+      xhr.onload = () => {
+        if (xhr.status >= 200 && xhr.status < 300) {
+          try {
+            resolve(JSON.parse(xhr.responseText));
+          } catch {
+            reject(new Error("malformed upload response"));
+          }
+        } else {
+          let detail = xhr.responseText;
+          try { detail = JSON.parse(detail).detail ?? detail; } catch { /* ignore */ }
+          reject(new Error(`${xhr.status} ${detail}`));
+        }
+      };
+      xhr.onerror = () => reject(new Error("upload network error"));
+      const fd = new FormData();
+      fd.append("file", file);
+      xhr.send(fd);
+    });
+  },
+
   listJobs: (limit = 50) => request<{ jobs: Job[] }>(`/jobs?limit=${limit}`),
 
   getJob: (id: string, sort: SortMode = "score") =>

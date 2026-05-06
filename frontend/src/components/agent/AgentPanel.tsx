@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 
 import { useAgent } from "../../hooks/useAgent";
-import { AgentHeader } from "./AgentHeader";
 import { CommandPalette, type SlashCommand } from "./CommandPalette";
 import { Composer } from "./Composer";
 import { MessageStream } from "./MessageStream";
@@ -10,20 +9,21 @@ import { SuggestionChips, type Suggestion } from "./SuggestionChips";
 interface Props {
   /** Optional job context — agent can call get_job/get_clip with this binding. */
   jobId?: string | null;
-  onClose: () => void;
+  /** LLM provider override (e.g. "claude_oauth", "openai"). None = backend default. */
+  provider?: string;
+  /** Model id override. None = provider default. */
+  model?: string;
 }
 
 /**
- * Right-docked agent panel — replaces the Inspector when active.
+ * Agent panel — peer of Inspector in the 4-pane IDE layout.
  *
- * The panel is a vertical flex column:
- *   [ header (fixed) | message stream (flex-1, scrollable) | suggestion chips | composer ]
- *
- * The 4px purple rail on the panel's left edge is the only --accent bleed;
- * everything else lives in --panel-raised with --border-strong dividers.
+ * The PaneHeader chyron in App.tsx provides the "Agent" label + close
+ * button + context chip. This component renders only the body:
+ *   [ message stream (flex-1, scrollable) | suggestion chips | composer ]
  */
-export function AgentPanel({ jobId, onClose }: Props) {
-  const { session, messages, isStreaming, error, send, newSession } = useAgent({ jobId });
+export function AgentPanel({ jobId, provider, model }: Props) {
+  const { session, messages, isStreaming, error, send } = useAgent({ jobId, provider, model });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [draft, setDraft] = useState<string | undefined>(undefined);
 
@@ -51,23 +51,17 @@ export function AgentPanel({ jobId, onClose }: Props) {
   }
 
   return (
-    <aside
-      className="relative flex h-full w-[360px] flex-col overflow-hidden border-l border-vc-border bg-vc-raised"
+    <div
+      className="relative flex h-full min-h-0 flex-col overflow-hidden bg-vc-raised"
       aria-label="Agent assistant"
     >
-      {/* The only accent bleed: 4px-wide purple rail at the panel's left edge */}
+      {/* 4px accent rail on the left — only --accent bleed in this panel */}
       <div
         aria-hidden="true"
         className="pointer-events-none absolute left-0 top-0 z-0 h-full w-[3px] bg-vc-accent/[0.08]"
       />
 
-      <div className="relative z-10 flex h-full flex-col">
-        <AgentHeader
-          session={session}
-          onNewSession={() => { newSession(); }}
-          onClose={onClose}
-        />
-
+      <div className="relative z-10 flex h-full min-h-0 flex-col">
         <MessageStream messages={messages} isStreaming={isStreaming} />
 
         {error && (
@@ -96,6 +90,6 @@ export function AgentPanel({ jobId, onClose }: Props) {
         onClose={() => setPaletteOpen(false)}
         onPick={handleCommand}
       />
-    </aside>
+    </div>
   );
 }

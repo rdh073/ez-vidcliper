@@ -1,4 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
+
+import { api } from "../lib/api";
 import type { AspectRatio, CreateJobRequest, ReframeMode, Tracker } from "../types";
 
 interface JobFormProps {
@@ -40,6 +42,38 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [hookOverlay, setHookOverlay] = useState(true);
   const [userPrompt, setUserPrompt] = useState("");
 
+  // File-upload state for the "Browse..." button.
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [uploadingPct, setUploadingPct] = useState<number | null>(null);
+  const [uploadedInfo, setUploadedInfo] = useState<{ name: string; size: number } | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+
+  async function handleFilePicked(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadError(null);
+    setUploadingPct(0);
+    try {
+      const res = await api.uploadSource(file, (loaded, total) => {
+        setUploadingPct(Math.round((loaded / total) * 100));
+      });
+      setSource(res.path);
+      setUploadedInfo({ name: res.filename, size: res.size });
+    } catch (err) {
+      setUploadError(String(err));
+    } finally {
+      setUploadingPct(null);
+      // Reset so picking the same file twice still fires onChange
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    }
+  }
+
+  function fmtSize(bytes: number): string {
+    if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+    if (bytes < 1024 * 1024 * 1024) return `${(bytes / 1024 / 1024).toFixed(1)} MB`;
+    return `${(bytes / 1024 / 1024 / 1024).toFixed(2)} GB`;
+  }
+
   const valid =
     source.trim().length > 0 && minDur < maxDur && numClips >= 1 && numClips <= 20;
 
@@ -65,31 +99,70 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         Source
       </p>
 
-      <input
-        value={source}
-        onChange={(e) => setSource(e.target.value)}
-        placeholder="https://youtube.com/watch?v=…  or  /path/to/video.mp4"
-        className="w-full rounded-xl border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none transition focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
-      />
+      <div className="flex gap-2">
+        <input
+          id="job-source"
+          name="source"
+          aria-label="Source URL or local video path"
+          value={source}
+          onChange={(e) => {
+            setSource(e.target.value);
+            // Manual edit clears any previous upload context.
+            if (uploadedInfo) setUploadedInfo(null);
+          }}
+          placeholder="https://youtube.com/watch?v=…  or  /path/to/video.mp4"
+          className="flex-1 rounded-xl border border-vc-border bg-vc-soft px-4 py-3 text-sm outline-none transition focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+        />
+        <button
+          type="button"
+          onClick={() => fileInputRef.current?.click()}
+          disabled={uploadingPct !== null}
+          aria-label="Browse for a local video file"
+          title="Browse local files (MP4 / MOV / WebM / MKV)"
+          className="shrink-0 rounded-xl border border-vc-border bg-vc-soft px-4 py-3 text-sm text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:opacity-50"
+        >
+          {uploadingPct !== null ? `${uploadingPct}%` : "Browse…"}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="video/mp4,video/quicktime,video/webm,video/x-matroska,.mp4,.mov,.webm,.mkv,.m4v,.avi"
+          onChange={handleFilePicked}
+          className="hidden"
+        />
+      </div>
+
+      {uploadedInfo && (
+        <p className="mt-2 truncate text-xs text-vc-faint">
+          ✓ <span className="text-vc-success">uploaded</span>{" "}
+          <span className="font-mono">{uploadedInfo.name}</span>{" "}
+          <span className="font-mono">({fmtSize(uploadedInfo.size)})</span>
+        </p>
+      )}
+      {uploadError && (
+        <p className="mt-2 text-xs text-vc-error">Upload failed: {uploadError}</p>
+      )}
 
       <p className="mb-3 mt-6 text-[0.65rem] font-semibold uppercase tracking-[0.18em] text-vc-faint">
         Output settings
       </p>
 
       <div className="grid gap-3 sm:grid-cols-3">
-        <NumberInput label="Clips" value={numClips} min={1} max={20} onChange={setNumClips} />
-        <NumberInput label="Min dur (s)" value={minDur} min={5} max={300} onChange={setMinDur} />
-        <NumberInput label="Max dur (s)" value={maxDur} min={5} max={600} onChange={setMaxDur} />
+        <NumberInput name="num_clips"  label="Clips"        value={numClips} min={1} max={20}  onChange={setNumClips} />
+        <NumberInput name="min_dur"    label="Min dur (s)"  value={minDur}   min={5} max={300} onChange={setMinDur} />
+        <NumberInput name="max_dur"    label="Max dur (s)"  value={maxDur}   min={5} max={600} onChange={setMaxDur} />
       </div>
 
       <div className="mt-3 grid gap-3 sm:grid-cols-3">
         <SelectInput<ReframeMode>
+          name="reframe"
           label="Reframe"
           value={reframe}
           options={REFRAME_LABELS}
           onChange={setReframe}
         />
         <SelectInput<AspectRatio>
+          name="aspect_ratio"
           label="Aspect ratio"
           value={aspectRatio}
           options={ASPECT_LABELS}
@@ -97,6 +170,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
           disabled={reframe === "none"}
         />
         <SelectInput<Tracker>
+          name="tracker"
           label="Tracker"
           value={tracker}
           options={TRACKER_LABELS}
@@ -114,6 +188,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
         Prompt (optional)
       </p>
       <textarea
+        id="job-user-prompt"
+        name="user_prompt"
+        aria-label="Optional natural-language guidance for highlight selection"
         value={userPrompt}
         onChange={(e) => setUserPrompt(e.target.value)}
         rows={2}
@@ -138,12 +215,18 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
 }
 
 function NumberInput({
-  label, value, min, max, onChange,
-}: { label: string; value: number; min: number; max: number; onChange: (v: number) => void }) {
+  name, label, value, min, max, onChange,
+}: {
+  name: string;
+  label: string; value: number; min: number; max: number; onChange: (v: number) => void;
+}) {
+  const id = `job-${name}`;
   return (
-    <label className="block">
+    <label className="block" htmlFor={id}>
       <span className="mb-1 block text-xs text-vc-muted">{label}</span>
       <input
+        id={id}
+        name={name}
         type="number"
         min={min}
         max={max}
@@ -156,18 +239,22 @@ function NumberInput({
 }
 
 function SelectInput<T extends string>({
-  label, value, options, onChange, disabled,
+  name, label, value, options, onChange, disabled,
 }: {
+  name: string;
   label: string;
   value: T;
   options: Record<T, string>;
   onChange: (v: T) => void;
   disabled?: boolean;
 }) {
+  const id = `job-${name}`;
   return (
-    <label className="block">
+    <label className="block" htmlFor={id}>
       <span className="mb-1 block text-xs text-vc-muted">{label}</span>
       <select
+        id={id}
+        name={name}
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         disabled={disabled}

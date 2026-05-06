@@ -30,12 +30,21 @@ export function Composer({ onSubmit, disabled, draft, onDraftConsumed, onSlashOp
     }
   }, [draft, onDraftConsumed]);
 
+  // Auto-grow between MIN_PX (≈3 rows) and MAX_PX (≈10 rows). Past that the
+  // textarea scrolls internally instead of pushing the message stream.
+  const MIN_PX = 72;
+  const MAX_PX = 280;
+
   function autoSize() {
     const el = ref.current;
     if (!el) return;
     el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 220)}px`;
+    el.style.height = `${Math.max(MIN_PX, Math.min(el.scrollHeight, MAX_PX))}px`;
   }
+
+  useEffect(() => {
+    autoSize();
+  }, []);
 
   function handleKey(e: React.KeyboardEvent<HTMLTextAreaElement>) {
     if (e.key === "Enter" && !e.shiftKey) {
@@ -55,7 +64,7 @@ export function Composer({ onSubmit, disabled, draft, onDraftConsumed, onSlashOp
     if (!v || disabled) return;
     onSubmit(v);
     setText("");
-    if (ref.current) ref.current.style.height = "auto";
+    if (ref.current) ref.current.style.height = `${MIN_PX}px`;
   }
 
   return (
@@ -65,19 +74,15 @@ export function Composer({ onSubmit, disabled, draft, onDraftConsumed, onSlashOp
     >
       <textarea
         ref={ref}
-        rows={1}
+        rows={3}
         value={text}
         onChange={(e) => { setText(e.target.value); autoSize(); }}
         onKeyDown={handleKey}
-        placeholder="Ask anything, or type / for commands"
+        placeholder="Describe the clip you want, paste a URL, or ask the agent anything. Type / for commands."
         disabled={disabled}
         data-agent-composer="true"
-        className="block w-full resize-none bg-transparent text-sm text-vc-text outline-none placeholder:text-vc-faint focus:[box-shadow:inset_0_0_0_2px_var(--vc-accent-cyan,#22D3EE)33]"
-        style={{
-          // The cyan focus glow — this is the only saturated color in the panel.
-          // We use a CSS variable fallback so the glow degrades gracefully.
-          // 33 == 20% alpha hex suffix.
-        }}
+        className="block w-full resize-none rounded-md border border-vc-border bg-vc-bg/40 px-3 py-2 text-sm leading-relaxed text-vc-text outline-none transition placeholder:text-vc-faint focus:border-vc-accent focus:[box-shadow:0_0_0_2px_rgb(99_102_241_/_0.25)]"
+        style={{ minHeight: `${MIN_PX}px`, maxHeight: `${MAX_PX}px` }}
       />
       <div className="mt-2 flex items-center justify-between">
         <div className="flex gap-1.5 text-vc-faint">

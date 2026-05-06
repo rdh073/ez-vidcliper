@@ -1,3 +1,16 @@
+/**
+ * Hand-written domain types for the dashboard.
+ *
+ * The authoritative request/response contract lives in
+ * ``frontend/src/lib/api-schema.ts`` — auto-generated from the FastAPI app's
+ * OpenAPI document via ``npm run gen:types``. When you add or change a
+ * Pydantic model in ``backend/schemas.py``, regenerate the schema file so
+ * any field drift becomes a TypeScript error here, not a runtime 422.
+ *
+ * The types below are kept as ergonomic aliases / extras the dashboard uses
+ * outside the wire shape. Migrate them to api-schema.ts when convenient.
+ */
+
 export type ReframeMode =
   | "face" | "blur" | "center" | "split" | "multi" | "none";
 export type AspectRatio = "9:16" | "1:1" | "16:9";
