@@ -113,6 +113,14 @@ class JobStore:
                     caption_margin_v_pct REAL NOT NULL DEFAULT 0.22,
                     hook_font_size_pct REAL NOT NULL DEFAULT 0.055,
                     hook_box_alpha REAL NOT NULL DEFAULT 0.55,
+                    logo_path TEXT NOT NULL DEFAULT '',
+                    logo_position TEXT NOT NULL DEFAULT 'top-right',
+                    logo_scale_pct REAL NOT NULL DEFAULT 0.08,
+                    logo_opacity REAL NOT NULL DEFAULT 0.85,
+                    cta_text TEXT NOT NULL DEFAULT '',
+                    cta_duration_s REAL NOT NULL DEFAULT 3.0,
+                    intro_path TEXT NOT NULL DEFAULT '',
+                    outro_path TEXT NOT NULL DEFAULT '',
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -136,6 +144,21 @@ class JobStore:
                 ("liked", "ALTER TABLE clips ADD COLUMN liked INTEGER"),
                 ("updated_at", "ALTER TABLE clips ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"),
             ]:
+                try:
+                    db.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass
+            # Phase 4 brand-template additions: logo / CTA / intro / outro
+            for ddl in (
+                "ALTER TABLE brand_templates ADD COLUMN logo_path TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE brand_templates ADD COLUMN logo_position TEXT NOT NULL DEFAULT 'top-right'",
+                "ALTER TABLE brand_templates ADD COLUMN logo_scale_pct REAL NOT NULL DEFAULT 0.08",
+                "ALTER TABLE brand_templates ADD COLUMN logo_opacity REAL NOT NULL DEFAULT 0.85",
+                "ALTER TABLE brand_templates ADD COLUMN cta_text TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE brand_templates ADD COLUMN cta_duration_s REAL NOT NULL DEFAULT 3.0",
+                "ALTER TABLE brand_templates ADD COLUMN intro_path TEXT NOT NULL DEFAULT ''",
+                "ALTER TABLE brand_templates ADD COLUMN outro_path TEXT NOT NULL DEFAULT ''",
+            ):
                 try:
                     db.execute(ddl)
                 except sqlite3.OperationalError:
@@ -303,6 +326,10 @@ class JobStore:
         "caption_outline_color", "caption_outline_width", "caption_shadow_color",
         "caption_margin_v_pct",
         "hook_font_size_pct", "hook_box_alpha",
+        # Phase 4 — logo / CTA / intro / outro
+        "logo_path", "logo_position", "logo_scale_pct", "logo_opacity",
+        "cta_text", "cta_duration_s",
+        "intro_path", "outro_path",
     )
 
     def create_template(self, **fields: Any) -> dict[str, Any]:

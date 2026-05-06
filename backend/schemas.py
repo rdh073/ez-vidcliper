@@ -14,6 +14,10 @@ class CreateJobRequest(BaseModel):
     min_dur: int = Field(30, ge=5, le=600)
     max_dur: int = Field(90, ge=5, le=900)
     reframe: Literal["face", "blur", "center", "none"] = "face"
+    aspect_ratio: Literal["9:16", "1:1", "16:9"] = Field(
+        "9:16",
+        description="Output aspect ratio. 9:16 vertical (default), 1:1 square, 16:9 horizontal.",
+    )
     tracker: Literal["auto", "mediapipe", "haar", "scrfd"] = "auto"
     karaoke: bool = True
     hook_overlay: bool = True
@@ -32,9 +36,11 @@ class CreateJobRequest(BaseModel):
         None,
         description="Transcription provider. None = use CLIPER_TRANSCRIBER env or default 'groq'.",
     )
-    llm_provider: Literal["gemini", "openai", "openrouter", "ollama"] | None = Field(
+    llm_provider: Literal[
+        "claude_oauth", "gemini", "openai", "openrouter", "ollama"
+    ] | None = Field(
         None,
-        description="LLM provider for highlight scoring. None = use CLIPER_LLM_PROVIDER env or default 'gemini'.",
+        description="LLM provider for highlight scoring. None = use CLIPER_LLM_PROVIDER env or auto-pick.",
     )
     llm_model: str | None = Field(
         None,
@@ -81,6 +87,23 @@ class _TemplateFields(BaseModel):
     caption_margin_v_pct: float | None = Field(None, ge=0, lt=1)
     hook_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
     hook_box_alpha: float | None = Field(None, ge=0, le=1)
+    # Phase 4 — logo / CTA / intro / outro. Empty string ("") means "off".
+    logo_path: str | None = Field(None, max_length=500)
+    logo_position: Literal[
+        "top-left", "top-right", "bottom-left", "bottom-right"
+    ] | None = None
+    logo_scale_pct: float | None = Field(
+        None, gt=0, lt=0.5,
+        description="Logo width as fraction of output width (e.g. 0.08 = 8%).",
+    )
+    logo_opacity: float | None = Field(None, ge=0, le=1)
+    cta_text: str | None = Field(None, max_length=120)
+    cta_duration_s: float | None = Field(
+        None, ge=0, le=15,
+        description="Seconds at the end of the clip the CTA stays on screen.",
+    )
+    intro_path: str | None = Field(None, max_length=500)
+    outro_path: str | None = Field(None, max_length=500)
 
 
 class BrandTemplateRequest(_TemplateFields):
