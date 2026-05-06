@@ -24,6 +24,7 @@ def render_clip(
     reframe: str = "face",
     karaoke: bool = True,
     hook_overlay: bool = True,
+    tracker: str = "auto",
     output_dir: str = "output",
     temp_dir: str = "temp",
 ) -> dict[str, Any]:
@@ -41,7 +42,9 @@ def render_clip(
 
     face_centers = None
     if reframe == "face":
-        face_centers = track_face_centers(video_path, start, end, sample_fps=2.0)
+        face_centers = track_face_centers(
+            video_path, start, end, sample_fps=2.0, tracker=tracker,
+        )
 
     karaoke_path: Optional[str] = None
     if karaoke and words:

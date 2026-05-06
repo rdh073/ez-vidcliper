@@ -26,6 +26,7 @@ def run_pipeline(
     reframe: str = "face",
     karaoke: bool = True,
     hook_overlay: bool = True,
+    tracker: str = "auto",
     output_dir: str = "output",
     temp_dir: str = "temp",
     user_prompt: Optional[str] = None,
@@ -36,6 +37,7 @@ def run_pipeline(
         source=source,
         num_clips=num_clips, min_dur=min_dur, max_dur=max_dur,
         reframe=reframe, karaoke=karaoke, hook_overlay=hook_overlay,
+        tracker=tracker,
         output_dir=output_dir, temp_dir=temp_dir,
         user_prompt=user_prompt,
         on_progress=on_progress,
@@ -50,6 +52,7 @@ def run_pipeline_with_context(
     reframe: str = "face",
     karaoke: bool = True,
     hook_overlay: bool = True,
+    tracker: str = "auto",
     output_dir: str = "output",
     temp_dir: str = "temp",
     user_prompt: Optional[str] = None,
@@ -125,6 +128,7 @@ def run_pipeline_with_context(
             reframe=reframe,
             karaoke=karaoke,
             hook_overlay=hook_overlay,
+            tracker=tracker,
             output_dir=output_dir,
             temp_dir=temp_dir,
         )
@@ -166,6 +170,15 @@ if __name__ == "__main__":
         choices=["face", "blur", "center", "none"],
         help="Mode reframe (default: face). 'none' = horizontal 16:9.",
     )
+    parser.add_argument(
+        "--tracker", default="auto",
+        choices=["auto", "mediapipe", "haar"],
+        help="Face tracker backend (default: auto = mediapipe if installed, else haar).",
+    )
+    parser.add_argument(
+        "--prompt", default=None,
+        help="Optional natural-language guidance for highlight selection.",
+    )
     parser.add_argument("--no-karaoke", action="store_true", help="Disable burned karaoke captions")
     parser.add_argument("--no-hook", action="store_true", help="Disable hook text overlay")
     parser.add_argument("--output", default="output", help="Folder output")
@@ -180,5 +193,7 @@ if __name__ == "__main__":
         reframe=args.reframe,
         karaoke=not args.no_karaoke,
         hook_overlay=not args.no_hook,
+        tracker=args.tracker,
+        user_prompt=args.prompt,
         output_dir=args.output,
     )

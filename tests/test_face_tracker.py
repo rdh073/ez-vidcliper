@@ -3,7 +3,13 @@ import pytest
 
 cv2 = pytest.importorskip("cv2")  # face_tracker module imports cv2 at top
 
-from pipeline.face_tracker import _smooth_ema, _face_actually_seen
+from pipeline.face_tracker import (
+    _smooth_ema,
+    _face_actually_seen,
+    _apply_deadzone,
+    _resolve_backend,
+    _mediapipe_available,
+)
 
 
 # ── _smooth_ema ────────────────────────────────────────────────────────────────
@@ -67,3 +73,52 @@ def test_face_seen_all_real_faces():
     samples = [(0.0, 0.3), (1.0, 0.4), (2.0, 0.7)]
     flags = _face_actually_seen(samples)
     assert all(flags)
+
+
+# ── _apply_deadzone ────────────────────────────────────────────────────────────
+
+def test_deadzone_holds_when_drift_too_small():
+    samples = [(0.0, 0.50), (1.0, 0.51), (2.0, 0.52), (3.0, 0.53)]
+    out = _apply_deadzone(samples, deadzone=0.05)
+    assert [round(x, 2) for _, x in out] == [0.50, 0.50, 0.50, 0.50]
+
+
+def test_deadzone_releases_when_drift_exceeds_threshold():
+    samples = [(0.0, 0.50), (1.0, 0.55), (2.0, 0.56), (3.0, 0.65)]
+    out = _apply_deadzone(samples, deadzone=0.05)
+    # First sample 0.50, then jumps to 0.55 (exactly deadzone), holds 0.55, then to 0.65
+    assert [round(x, 2) for _, x in out] == [0.50, 0.55, 0.55, 0.65]
+
+
+def test_deadzone_zero_passes_through():
+    samples = [(0.0, 0.50), (1.0, 0.51), (2.0, 0.49)]
+    out = _apply_deadzone(samples, deadzone=0.0)
+    assert out == samples
+
+
+def test_deadzone_empty_input():
+    assert _apply_deadzone([], deadzone=0.03) == []
+
+
+# ── _resolve_backend ───────────────────────────────────────────────────────────
+
+def test_resolve_haar_always_works():
+    assert _resolve_backend("haar") == "haar"
+
+
+def test_resolve_auto_returns_one_of_known_backends():
+    backend = _resolve_backend("auto")
+    assert backend in ("mediapipe", "haar")
+    # auto should match the installed state
+    assert backend == ("mediapipe" if _mediapipe_available() else "haar")
+
+
+def test_resolve_unknown_backend_raises():
+    with pytest.raises(ValueError, match="Unknown tracker backend"):
+        _resolve_backend("yolov8")
+
+
+def test_resolve_mediapipe_when_unavailable_raises(monkeypatch):
+    monkeypatch.setattr("pipeline.face_tracker._mediapipe_available", lambda: False)
+    with pytest.raises(RuntimeError, match="mediapipe is not installed"):
+        _resolve_backend("mediapipe")

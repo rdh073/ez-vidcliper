@@ -38,6 +38,7 @@ class CreateJobRequest(BaseModel):
     min_dur: int = Field(30, ge=5, le=600)
     max_dur: int = Field(90, ge=5, le=900)
     reframe: Literal["face", "blur", "center", "none"] = "face"
+    tracker: Literal["auto", "mediapipe", "haar"] = "auto"
     karaoke: bool = True
     hook_overlay: bool = True
     user_prompt: str | None = Field(
@@ -211,6 +212,7 @@ def _rerender_clip(clip_id: int) -> None:
             segments=transcript.get("segments", []),
             words=transcript.get("words", []),
             reframe=str(clip.get("reframe") or settings.get("reframe", "face")),
+            tracker=str(settings.get("tracker", "auto")),
             karaoke=bool(settings.get("karaoke", True)),
             hook_overlay=bool(settings.get("hook_overlay", True)),
             output_dir=str(settings.get("output_dir", "output")),
@@ -279,6 +281,7 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
             min_dur=int(settings["min_dur"]),
             max_dur=int(settings["max_dur"]),
             reframe=str(settings["reframe"]),
+            tracker=str(settings.get("tracker", "auto")),
             karaoke=bool(settings["karaoke"]),
             hook_overlay=bool(settings["hook_overlay"]),
             output_dir=str(settings["output_dir"]),

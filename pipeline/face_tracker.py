@@ -1,34 +1,87 @@
-"""Lightweight face tracker — OpenCV haar cascade + EMA smoothing.
+"""Face tracker with multiple backends.
 
-Used to drive smart 9:16 crop. No GPU, no extra deps beyond opencv-python-headless.
+- ``haar``: OpenCV cascade — lightweight, bundled, decent for talking heads.
+- ``mediapipe``: BlazeFace via ``mediapipe`` — better recall, especially profile.
+
+The pipeline calls :func:`track_face_centers` which dispatches on a backend hint.
+``auto`` (the default) picks ``mediapipe`` if importable, else ``haar``.
 """
-import cv2
+from __future__ import annotations
+
 import os
 from typing import Optional
 
+import cv2
 
-_CASCADE: Optional[cv2.CascadeClassifier] = None
+
+_HAAR_CASCADE: Optional[cv2.CascadeClassifier] = None
 
 
-def _cascade() -> cv2.CascadeClassifier:
-    global _CASCADE
-    if _CASCADE is None:
+def _haar() -> cv2.CascadeClassifier:
+    global _HAAR_CASCADE
+    if _HAAR_CASCADE is None:
         path = os.path.join(cv2.data.haarcascades, "haarcascade_frontalface_default.xml")
-        _CASCADE = cv2.CascadeClassifier(path)
-    return _CASCADE
+        _HAAR_CASCADE = cv2.CascadeClassifier(path)
+    return _HAAR_CASCADE
 
+
+def _mediapipe_available() -> bool:
+    try:
+        import mediapipe  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
+def _resolve_backend(hint: str) -> str:
+    if hint == "auto":
+        return "mediapipe" if _mediapipe_available() else "haar"
+    if hint == "mediapipe":
+        if not _mediapipe_available():
+            raise RuntimeError(
+                "tracker='mediapipe' requested but mediapipe is not installed; "
+                "install with `pip install mediapipe`"
+            )
+        return "mediapipe"
+    if hint == "haar":
+        return "haar"
+    raise ValueError(f"Unknown tracker backend: {hint!r}")
+
+
+# ── Public dispatcher ──────────────────────────────────────────────────────────
 
 def track_face_centers(
     video_path: str,
     start: float,
     end: float,
     sample_fps: float = 2.0,
+    tracker: str = "auto",
+    deadzone: float = 0.03,
 ) -> list[tuple[float, float]]:
+    """Sample face centers between start..end (absolute seconds).
+
+    Returns ``[(t_clip_seconds, x_center_normalized_0_1), ...]`` smoothed by EMA
+    and filtered by ``deadzone`` to suppress sub-jitter pans. Empty if no faces
+    were ever detected.
     """
-    Sample faces between start..end (absolute seconds).
-    Returns [(t_clip_seconds, x_center_normalized_0_1), ...] smoothed by EMA.
-    Empty list if no faces detected anywhere in the window.
-    """
+    backend = _resolve_backend(tracker)
+    if backend == "mediapipe":
+        raw = _sample_mediapipe(video_path, start, end, sample_fps)
+    else:
+        raw = _sample_haar(video_path, start, end, sample_fps)
+
+    if not raw or not any(_face_actually_seen(raw)):
+        return []
+
+    smoothed = _smooth_ema(raw, alpha=0.35)
+    return _apply_deadzone(smoothed, deadzone=deadzone)
+
+
+# ── Haar backend ───────────────────────────────────────────────────────────────
+
+def _sample_haar(
+    video_path: str, start: float, end: float, sample_fps: float
+) -> list[tuple[float, float]]:
     cap = cv2.VideoCapture(video_path)
     if not cap.isOpened():
         return []
@@ -38,7 +91,7 @@ def track_face_centers(
     step = max(1, int(round(src_fps / sample_fps)))
 
     cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
-    cascade = _cascade()
+    cascade = _haar()
 
     raw: list[tuple[float, float]] = []
     last_x_norm = 0.5
@@ -62,7 +115,6 @@ def track_face_centers(
             gray, scaleFactor=1.2, minNeighbors=5, minSize=(60, 60)
         )
         if len(faces) > 0:
-            # pick largest face
             x, y, w, h = max(faces, key=lambda f: f[2] * f[3])
             cx_norm = (x + w / 2.0) / src_w
             last_x_norm = cx_norm
@@ -71,16 +123,73 @@ def track_face_centers(
             raw.append(((ts_ms / 1000.0) - start, last_x_norm))
 
     cap.release()
+    return raw
 
-    if not raw or not any(_face_actually_seen(raw)):
+
+# ── MediaPipe backend ──────────────────────────────────────────────────────────
+
+def _sample_mediapipe(
+    video_path: str, start: float, end: float, sample_fps: float
+) -> list[tuple[float, float]]:
+    """BlazeFace via mediapipe.solutions.face_detection.
+
+    Better recall than Haar, especially for profile / partial faces.
+    """
+    import mediapipe as mp  # local import keeps dep optional
+
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
         return []
 
-    return _smooth_ema(raw, alpha=0.35)
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    src_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920.0
+    step = max(1, int(round(src_fps / sample_fps)))
 
+    cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+
+    raw: list[tuple[float, float]] = []
+    last_x_norm = 0.5
+    frame_idx = 0
+    end_ms = end * 1000.0
+
+    detector = mp.solutions.face_detection.FaceDetection(
+        model_selection=1, min_detection_confidence=0.5
+    )
+    try:
+        while True:
+            ok, frame = cap.read()
+            if not ok:
+                break
+            ts_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+            if ts_ms > end_ms:
+                break
+            if frame_idx % step != 0:
+                frame_idx += 1
+                continue
+            frame_idx += 1
+
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            result = detector.process(rgb)
+            if result.detections:
+                # Pick highest-confidence detection
+                det = max(result.detections, key=lambda d: d.score[0] if d.score else 0)
+                box = det.location_data.relative_bounding_box
+                cx_norm = box.xmin + box.width / 2.0
+                last_x_norm = cx_norm
+                raw.append(((ts_ms / 1000.0) - start, max(0.0, min(1.0, cx_norm))))
+            else:
+                raw.append(((ts_ms / 1000.0) - start, last_x_norm))
+    finally:
+        detector.close()
+        cap.release()
+
+    return raw
+
+
+# ── Smoothing helpers (pure logic, fully testable) ────────────────────────────
 
 def _face_actually_seen(samples: list[tuple[float, float]]) -> list[bool]:
-    """Return list flagging samples where center is non-default (heuristic)."""
-    # If everything is exactly 0.5 we never saw a face
+    """Flag samples where center is non-default."""
     return [abs(x - 0.5) > 0.001 for _, x in samples]
 
 
@@ -96,3 +205,21 @@ def _smooth_ema(
         s = alpha * x + (1 - alpha) * s
         smoothed.append((t, s))
     return smoothed
+
+
+def _apply_deadzone(
+    samples: list[tuple[float, float]], deadzone: float = 0.03
+) -> list[tuple[float, float]]:
+    """Hold the current emitted center until the input drifts more than deadzone.
+
+    Reduces tiny back-and-forth pans that look like the camera is wobbling.
+    """
+    if not samples or deadzone <= 0:
+        return samples
+    out = [samples[0]]
+    held = samples[0][1]
+    for t, x in samples[1:]:
+        if abs(x - held) >= deadzone:
+            held = x
+        out.append((t, held))
+    return out
