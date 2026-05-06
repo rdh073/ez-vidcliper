@@ -1,20 +1,28 @@
-"""Background job + clip workers — long-running tasks scheduled by routes."""
+"""Background job + clip workers — long-running tasks scheduled by routes.
+
+Workers depend on the :class:`pipeline.contracts.PipelineRunner` Protocol rather
+than ``main.run_pipeline_with_context`` directly. The default runner is the real
+one; tests / alternate runtimes can call :func:`set_pipeline_runner` (or patch
+``backend.workers._pipeline_runner``) to swap.
+"""
 from __future__ import annotations
 
 import json
-from typing import Any, Callable
+from typing import Any
 
 from main import run_pipeline_with_context
+from pipeline.contracts import PipelineRunner
+
 from .job_store import JobStore
 
 
-# Single-arg "factory" so tests can swap pipeline implementations
-PipelineRunner = Callable[..., dict]
+# Module-level injection point. Type-annotated as the Protocol so mismatched
+# replacements are caught by static analysis; default is the concrete pipeline.
 _pipeline_runner: PipelineRunner = run_pipeline_with_context
 
 
 def set_pipeline_runner(runner: PipelineRunner) -> None:
-    """Hook used by tests / alternate runtimes (e.g. Celery worker) to swap impl."""
+    """Swap the pipeline runner (tests, alternate runtimes like Celery)."""
     global _pipeline_runner
     _pipeline_runner = runner
 
