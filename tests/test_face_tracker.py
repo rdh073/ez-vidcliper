@@ -122,3 +122,30 @@ def test_resolve_mediapipe_when_unavailable_raises(monkeypatch):
     monkeypatch.setattr("pipeline.face_tracker._mediapipe_available", lambda: False)
     with pytest.raises(RuntimeError, match="mediapipe is not installed"):
         _resolve_backend("mediapipe")
+
+
+# ── SCRFD / InsightFace backend ────────────────────────────────────────────────
+
+def test_resolve_scrfd_alias_insightface(monkeypatch):
+    monkeypatch.setattr("pipeline.face_tracker._scrfd_available", lambda: True)
+    assert _resolve_backend("scrfd") == "scrfd"
+    assert _resolve_backend("insightface") == "scrfd"
+
+
+def test_resolve_scrfd_when_unavailable_raises(monkeypatch):
+    monkeypatch.setattr("pipeline.face_tracker._scrfd_available", lambda: False)
+    with pytest.raises(RuntimeError, match="insightface is not installed"):
+        _resolve_backend("scrfd")
+
+
+def test_auto_prefers_scrfd_then_mediapipe_then_haar(monkeypatch):
+    # SCRFD wins
+    monkeypatch.setattr("pipeline.face_tracker._scrfd_available", lambda: True)
+    monkeypatch.setattr("pipeline.face_tracker._mediapipe_available", lambda: True)
+    assert _resolve_backend("auto") == "scrfd"
+    # No SCRFD → MediaPipe
+    monkeypatch.setattr("pipeline.face_tracker._scrfd_available", lambda: False)
+    assert _resolve_backend("auto") == "mediapipe"
+    # Neither → Haar
+    monkeypatch.setattr("pipeline.face_tracker._mediapipe_available", lambda: False)
+    assert _resolve_backend("auto") == "haar"

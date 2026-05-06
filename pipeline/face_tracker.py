@@ -33,9 +33,22 @@ def _mediapipe_available() -> bool:
     return True
 
 
+def _scrfd_available() -> bool:
+    try:
+        import insightface  # noqa: F401
+    except ImportError:
+        return False
+    return True
+
+
 def _resolve_backend(hint: str) -> str:
     if hint == "auto":
-        return "mediapipe" if _mediapipe_available() else "haar"
+        # Priority: best free/license-clean option first
+        if _scrfd_available():
+            return "scrfd"
+        if _mediapipe_available():
+            return "mediapipe"
+        return "haar"
     if hint == "mediapipe":
         if not _mediapipe_available():
             raise RuntimeError(
@@ -43,6 +56,13 @@ def _resolve_backend(hint: str) -> str:
                 "install with `pip install mediapipe`"
             )
         return "mediapipe"
+    if hint in ("scrfd", "insightface"):
+        if not _scrfd_available():
+            raise RuntimeError(
+                "tracker='scrfd' requested but insightface is not installed; "
+                "install with `pip install insightface onnxruntime`"
+            )
+        return "scrfd"
     if hint == "haar":
         return "haar"
     raise ValueError(f"Unknown tracker backend: {hint!r}")
@@ -67,6 +87,8 @@ def track_face_centers(
     backend = _resolve_backend(tracker)
     if backend == "mediapipe":
         raw = _sample_mediapipe(video_path, start, end, sample_fps)
+    elif backend == "scrfd":
+        raw = _sample_scrfd(video_path, start, end, sample_fps)
     else:
         raw = _sample_haar(video_path, start, end, sample_fps)
 
@@ -183,6 +205,77 @@ def _sample_mediapipe(
         detector.close()
         cap.release()
 
+    return raw
+
+
+# ── InsightFace SCRFD backend ──────────────────────────────────────────────────
+
+_SCRFD_APP = None
+
+
+def _scrfd_app():
+    """Lazy-load InsightFace's FaceAnalysis app with SCRFD detector.
+
+    Apache-2.0 licensed, ~17 MB model, 95.16% Easy / 83.05% Hard mAP at 4.9ms.
+    Configurable via ``CLIPER_SCRFD_MODEL`` (default "buffalo_sc" — small bundle).
+    """
+    global _SCRFD_APP
+    if _SCRFD_APP is None:
+        from insightface.app import FaceAnalysis
+        bundle = os.environ.get("CLIPER_SCRFD_MODEL", "buffalo_sc")
+        _SCRFD_APP = FaceAnalysis(
+            name=bundle,
+            allowed_modules=["detection"],  # skip recognition/landmark — faster
+        )
+        # ctx_id=-1 → CPU; >=0 → GPU index. det_size 640 is the SCRFD standard.
+        _SCRFD_APP.prepare(ctx_id=-1, det_size=(640, 640))
+    return _SCRFD_APP
+
+
+def _sample_scrfd(
+    video_path: str, start: float, end: float, sample_fps: float
+) -> list[tuple[float, float]]:
+    """Sample face centers via InsightFace SCRFD."""
+    cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        return []
+
+    src_fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
+    src_w = cap.get(cv2.CAP_PROP_FRAME_WIDTH) or 1920.0
+    step = max(1, int(round(src_fps / sample_fps)))
+
+    cap.set(cv2.CAP_PROP_POS_MSEC, start * 1000.0)
+    app = _scrfd_app()
+
+    raw: list[tuple[float, float]] = []
+    last_x_norm = 0.5
+    frame_idx = 0
+    end_ms = end * 1000.0
+
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        ts_ms = cap.get(cv2.CAP_PROP_POS_MSEC)
+        if ts_ms > end_ms:
+            break
+        if frame_idx % step != 0:
+            frame_idx += 1
+            continue
+        frame_idx += 1
+
+        faces = app.get(frame)
+        if faces:
+            # InsightFace returns bbox in pixel coords [x1, y1, x2, y2]
+            face = max(faces, key=lambda f: (f.bbox[2] - f.bbox[0]) * (f.bbox[3] - f.bbox[1]))
+            x1, _, x2, _ = face.bbox
+            cx_norm = (x1 + (x2 - x1) / 2.0) / src_w
+            last_x_norm = cx_norm
+            raw.append(((ts_ms / 1000.0) - start, max(0.0, min(1.0, cx_norm))))
+        else:
+            raw.append(((ts_ms / 1000.0) - start, last_x_norm))
+
+    cap.release()
     return raw
 
 

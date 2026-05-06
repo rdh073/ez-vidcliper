@@ -14,7 +14,7 @@ class CreateJobRequest(BaseModel):
     min_dur: int = Field(30, ge=5, le=600)
     max_dur: int = Field(90, ge=5, le=900)
     reframe: Literal["face", "blur", "center", "none"] = "face"
-    tracker: Literal["auto", "mediapipe", "haar"] = "auto"
+    tracker: Literal["auto", "mediapipe", "haar", "scrfd"] = "auto"
     karaoke: bool = True
     hook_overlay: bool = True
     user_prompt: str | None = Field(
