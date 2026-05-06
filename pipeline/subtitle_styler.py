@@ -1,6 +1,7 @@
 """Karaoke / word-pop ASS subtitle generator (OpusClip / Submagic style)."""
 import os
 from pathlib import Path
+from typing import Optional
 
 
 # Colors in ASS are &HAABBGGRR (alpha + BGR)
@@ -8,6 +9,21 @@ YELLOW = "&H0000FFFF"   # vibrant yellow active word
 WHITE = "&H00FFFFFF"
 BLACK_OUTLINE = "&H00000000"
 SHADOW = "&H64000000"   # 40% black drop shadow
+
+
+# Default style — used when no brand template is supplied
+DEFAULT_STYLE = {
+    "caption_font_name": "Arial Black",
+    "caption_font_size_pct_vert": 0.050,   # 96/1920
+    "caption_font_size_pct_horiz": 0.059,  # 64/1080
+    "caption_primary_color": YELLOW,
+    "caption_secondary_color": WHITE,
+    "caption_outline_color": BLACK_OUTLINE,
+    "caption_outline_width": 6,
+    "caption_shadow_color": SHADOW,
+    "caption_margin_v_pct_vert": 0.22,
+    "caption_margin_v_pct_horiz": 0.12,
+}
 
 
 def _ass_time(t: float) -> str:
@@ -24,26 +40,57 @@ def _escape(text: str) -> str:
     return text.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
 
 
-def _style_block(width: int, height: int) -> tuple[str, int, int]:
-    """Return (style block, font size, marginV) tuned to output resolution."""
-    if height >= width:  # vertical 9:16
-        font_size = 96
-        margin_v = int(height * 0.22)
-    else:  # horizontal 16:9
-        font_size = 64
-        margin_v = int(height * 0.12)
+def _style_block(
+    width: int,
+    height: int,
+    template: Optional[dict] = None,
+) -> tuple[str, int, int]:
+    """Return (style block, font size, marginV) tuned to output resolution.
 
-    # Alignment 2 = bottom-center. BorderStyle 1 = outline+shadow. Bold=1.
-    style = (
+    If ``template`` is provided, override font, sizes, colors, and margin.
+    """
+    style = {**DEFAULT_STYLE, **(template or {})}
+    is_vert = height >= width
+
+    if is_vert:
+        size_pct = float(style.get(
+            "caption_font_size_pct",
+            style["caption_font_size_pct_vert"],
+        ))
+        margin_pct = float(style.get(
+            "caption_margin_v_pct",
+            style["caption_margin_v_pct_vert"],
+        ))
+    else:
+        size_pct = float(style.get(
+            "caption_font_size_pct",
+            style["caption_font_size_pct_horiz"],
+        ))
+        margin_pct = float(style.get(
+            "caption_margin_v_pct",
+            style["caption_margin_v_pct_horiz"],
+        ))
+
+    font_size = max(16, int(round(height * size_pct)))
+    margin_v = max(0, int(round(height * margin_pct)))
+
+    font_name = str(style["caption_font_name"])
+    primary = str(style["caption_primary_color"])
+    secondary = str(style["caption_secondary_color"])
+    outline_color = str(style["caption_outline_color"])
+    outline_w = int(style["caption_outline_width"])
+    shadow_color = str(style["caption_shadow_color"])
+
+    block = (
         "[V4+ Styles]\n"
         "Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, "
         "OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, "
         "ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, "
         "Alignment, MarginL, MarginR, MarginV, Encoding\n"
-        f"Style: Pop,Arial Black,{font_size},{YELLOW},{WHITE},"
-        f"{BLACK_OUTLINE},{SHADOW},1,0,0,0,100,100,0,0,1,6,3,2,60,60,{margin_v},1\n"
+        f"Style: Pop,{font_name},{font_size},{primary},{secondary},"
+        f"{outline_color},{shadow_color},1,0,0,0,100,100,0,0,1,{outline_w},3,2,60,60,{margin_v},1\n"
     )
-    return style, font_size, margin_v
+    return block, font_size, margin_v
 
 
 def _coerce_words(words: list[dict]) -> list[dict]:
@@ -83,14 +130,18 @@ def generate_karaoke_ass(
     clip_end: float,
     width: int,
     height: int,
+    template: Optional[dict] = None,
 ) -> str:
     """
     Render word-pop karaoke ASS for the time window [clip_start, clip_end].
     Word timestamps are in absolute video seconds; rebased to clip-local time.
+
+    Pass ``template`` (a dict matching brand_templates row fields) to override
+    font, colors, sizes, and vertical position.
     """
     Path(os.path.dirname(output_path) or ".").mkdir(parents=True, exist_ok=True)
 
-    style_block, _, _ = _style_block(width, height)
+    style_block, _, _ = _style_block(width, height, template=template)
 
     header = (
         "[Script Info]\n"

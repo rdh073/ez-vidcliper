@@ -25,6 +25,7 @@ def render_clip(
     karaoke: bool = True,
     hook_overlay: bool = True,
     tracker: str = "auto",
+    template: Optional[dict[str, Any]] = None,
     output_dir: str = "output",
     temp_dir: str = "temp",
 ) -> dict[str, Any]:
@@ -53,6 +54,7 @@ def render_clip(
             words, karaoke_path,
             clip_start=start, clip_end=end,
             width=target_w, height=target_h,
+            template=template,
         )
 
     hook = str(highlight.get("hook", ""))

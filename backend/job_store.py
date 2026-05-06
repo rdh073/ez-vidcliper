@@ -70,6 +70,23 @@ class JobStore:
 
                 CREATE INDEX IF NOT EXISTS idx_clips_score
                     ON clips(job_id, virality_score DESC);
+
+                CREATE TABLE IF NOT EXISTS brand_templates (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    caption_font_name TEXT NOT NULL DEFAULT 'Arial Black',
+                    caption_font_size_pct REAL NOT NULL DEFAULT 0.05,
+                    caption_primary_color TEXT NOT NULL DEFAULT '&H0000FFFF',
+                    caption_secondary_color TEXT NOT NULL DEFAULT '&H00FFFFFF',
+                    caption_outline_color TEXT NOT NULL DEFAULT '&H00000000',
+                    caption_outline_width INTEGER NOT NULL DEFAULT 6,
+                    caption_shadow_color TEXT NOT NULL DEFAULT '&H64000000',
+                    caption_margin_v_pct REAL NOT NULL DEFAULT 0.22,
+                    hook_font_size_pct REAL NOT NULL DEFAULT 0.055,
+                    hook_box_alpha REAL NOT NULL DEFAULT 0.55,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
                 """
             )
 
@@ -247,6 +264,80 @@ class JobStore:
         """liked: True / False / None (clears)."""
         value = None if liked is None else (1 if liked else 0)
         return self.update_clip(clip_id, liked=value)
+
+    # ── brand templates ────────────────────────────────────────────────────────
+
+    _TEMPLATE_FIELDS = (
+        "name",
+        "caption_font_name", "caption_font_size_pct",
+        "caption_primary_color", "caption_secondary_color",
+        "caption_outline_color", "caption_outline_width", "caption_shadow_color",
+        "caption_margin_v_pct",
+        "hook_font_size_pct", "hook_box_alpha",
+    )
+
+    def create_template(self, **fields: Any) -> dict[str, Any]:
+        if not fields.get("name"):
+            raise ValueError("template name is required")
+
+        cols = ["name"]
+        values: list[Any] = [str(fields["name"])]
+        for col in self._TEMPLATE_FIELDS:
+            if col == "name":
+                continue
+            if col in fields and fields[col] is not None:
+                cols.append(col)
+                values.append(fields[col])
+
+        cols.extend(["created_at", "updated_at"])
+        now = _now()
+        values.extend([now, now])
+        placeholders = ", ".join("?" for _ in cols)
+        with self._connect() as db:
+            cursor = db.execute(
+                f"INSERT INTO brand_templates ({', '.join(cols)}) VALUES ({placeholders})",
+                values,
+            )
+            tid = cursor.lastrowid
+        result = self.get_template(int(tid))
+        if result is None:
+            raise RuntimeError("failed to create template")
+        return result
+
+    def list_templates(self) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM brand_templates ORDER BY id ASC"
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+    def get_template(self, template_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM brand_templates WHERE id = ?", (template_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_template(self, template_id: int, **fields: Any) -> dict[str, Any] | None:
+        updates = {k: v for k, v in fields.items()
+                   if k in self._TEMPLATE_FIELDS and v is not None}
+        if not updates:
+            return self.get_template(template_id)
+        updates["updated_at"] = _now()
+        assignments = ", ".join(f"{k} = ?" for k in updates)
+        values = list(updates.values()) + [template_id]
+        with self._connect() as db:
+            db.execute(
+                f"UPDATE brand_templates SET {assignments} WHERE id = ?", values
+            )
+        return self.get_template(template_id)
+
+    def delete_template(self, template_id: int) -> bool:
+        with self._connect() as db:
+            cur = db.execute(
+                "DELETE FROM brand_templates WHERE id = ?", (template_id,)
+            )
+        return cur.rowcount > 0
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._connect() as db:

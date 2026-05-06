@@ -61,8 +61,40 @@ class CreateJobRequest(BaseModel):
         max_length=1000,
         description="Optional natural-language guidance for highlight selection",
     )
+    template_id: int | None = Field(
+        None,
+        description="Optional brand_templates.id to apply caption styling",
+    )
     output_dir: str | None = None
     temp_dir: str | None = None
+
+
+class BrandTemplateRequest(BaseModel):
+    name: str = Field(..., min_length=1, max_length=80)
+    caption_font_name: str | None = Field(None, max_length=80)
+    caption_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
+    caption_primary_color: str | None = Field(None, max_length=20)
+    caption_secondary_color: str | None = Field(None, max_length=20)
+    caption_outline_color: str | None = Field(None, max_length=20)
+    caption_outline_width: int | None = Field(None, ge=0, le=20)
+    caption_shadow_color: str | None = Field(None, max_length=20)
+    caption_margin_v_pct: float | None = Field(None, ge=0, lt=1)
+    hook_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
+    hook_box_alpha: float | None = Field(None, ge=0, le=1)
+
+
+class BrandTemplatePatch(BaseModel):
+    name: str | None = Field(None, min_length=1, max_length=80)
+    caption_font_name: str | None = Field(None, max_length=80)
+    caption_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
+    caption_primary_color: str | None = Field(None, max_length=20)
+    caption_secondary_color: str | None = Field(None, max_length=20)
+    caption_outline_color: str | None = Field(None, max_length=20)
+    caption_outline_width: int | None = Field(None, ge=0, le=20)
+    caption_shadow_color: str | None = Field(None, max_length=20)
+    caption_margin_v_pct: float | None = Field(None, ge=0, lt=1)
+    hook_font_size_pct: float | None = Field(None, gt=0, lt=0.5)
+    hook_box_alpha: float | None = Field(None, ge=0, le=1)
 
 
 class CreateJobResponse(BaseModel):
@@ -167,6 +199,44 @@ def react_clip(clip_id: int, payload: ClipReactionRequest) -> dict[str, object]:
     return store.set_clip_reaction(clip_id, payload.liked)
 
 
+# ── Brand templates (Phase 4) ──────────────────────────────────────────────────
+
+
+@app.post("/brand-templates", status_code=201)
+def create_template(payload: BrandTemplateRequest) -> dict[str, object]:
+    fields = _model_to_dict(payload)
+    fields = {k: v for k, v in fields.items() if v is not None}
+    return store.create_template(**fields)
+
+
+@app.get("/brand-templates")
+def list_templates() -> dict[str, object]:
+    return {"templates": store.list_templates()}
+
+
+@app.get("/brand-templates/{template_id}")
+def get_template(template_id: int) -> dict[str, object]:
+    tpl = store.get_template(template_id)
+    if tpl is None:
+        raise HTTPException(status_code=404, detail="template not found")
+    return tpl
+
+
+@app.patch("/brand-templates/{template_id}")
+def patch_template(template_id: int, payload: BrandTemplatePatch) -> dict[str, object]:
+    if store.get_template(template_id) is None:
+        raise HTTPException(status_code=404, detail="template not found")
+    updates = _model_to_dict(payload)
+    updates = {k: v for k, v in updates.items() if v is not None}
+    return store.update_template(template_id, **updates)
+
+
+@app.delete("/brand-templates/{template_id}", status_code=204)
+def delete_template(template_id: int) -> None:
+    if not store.delete_template(template_id):
+        raise HTTPException(status_code=404, detail="template not found")
+
+
 @app.get("/clips/{clip_id}/file")
 def stream_clip_file(
     clip_id: int,
@@ -217,6 +287,11 @@ def _rerender_clip(clip_id: int) -> None:
     transcript = json.loads(job.get("transcript_json") or '{"segments":[],"words":[]}')
     settings = job.get("settings", {})
 
+    template = None
+    template_id = settings.get("template_id")
+    if template_id is not None:
+        template = store.get_template(int(template_id))
+
     # Hydrate the highlight dict from clip metadata so sub-scores/social fields survive
     persisted = clip.get("metadata") or {}
     highlight = {
@@ -247,6 +322,7 @@ def _rerender_clip(clip_id: int) -> None:
             words=transcript.get("words", []),
             reframe=str(clip.get("reframe") or settings.get("reframe", "face")),
             tracker=str(settings.get("tracker", "auto")),
+            template=template,
             karaoke=bool(settings.get("karaoke", True)),
             hook_overlay=bool(settings.get("hook_overlay", True)),
             output_dir=str(settings.get("output_dir", "output")),
@@ -308,6 +384,11 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
             message=f"{stage}: {message}",
         )
 
+    template = None
+    template_id = settings.get("template_id")
+    if template_id is not None:
+        template = store.get_template(int(template_id))
+
     try:
         result = run_pipeline_with_context(
             source=str(settings["source"]),
@@ -318,6 +399,7 @@ def _run_job(job_id: str, settings: dict[str, object]) -> None:
             tracker=str(settings.get("tracker", "auto")),
             karaoke=bool(settings["karaoke"]),
             hook_overlay=bool(settings["hook_overlay"]),
+            template=template,
             output_dir=str(settings["output_dir"]),
             temp_dir=str(settings["temp_dir"]),
             user_prompt=settings.get("user_prompt"),
