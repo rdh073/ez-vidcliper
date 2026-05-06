@@ -1,0 +1,35 @@
+[
+  {
+    "index": 1,
+    "title": "Mengapa Nabi Menggembala Kambing? Sindiran untuk Umat!",
+    "reason": "Penjelasan yang unik tentang kenapa para nabi disuruh menggembala kambing, menyindir umat yang dianggap 'wedus-wedus kabeh'. Ini kontroversial dan menarik.",
+    "start": 100.0,
+    "end": 145.0,
+    "duration": 45.0,
+    "format": "9:16",
+    "clip_path": "output_reels/clip_01_Mengapa_Nabi_Menggembala_Kambing_Sindiran_untuk_Um.mp4",
+    "srt_path": "output_reels/clip_01_Mengapa_Nabi_Menggembala_Kambing_Sindiran_untuk_Um.srt"
+  },
+  {
+    "index": 2,
+    "title": "Hidup Tak Semudah Katamu: Setiap Kata Perlu Diteliti!",
+    "reason": "Pernyataan bahwa 'hidup itu tidak semudah yang Anda omongkan' dan 'setiap kata harus diteliti' memberikan pandangan skeptis dan kritis yang menarik.",
+    "start": 42.0,
+    "end": 72.0,
+    "duration": 30.0,
+    "format": "9:16",
+    "clip_path": "output_reels/clip_02_Hidup_Tak_Semudah_Katamu_Setiap_Kata_Perlu_Ditelit.mp4",
+    "srt_path": "output_reels/clip_02_Hidup_Tak_Semudah_Katamu_Setiap_Kata_Perlu_Ditelit.srt"
+  },
+  {
+    "index": 3,
+    "title": "Mengapa Kita Tak Bisa Memaafkan Seperti Allah?",
+    "reason": "Pembicaraan tentang ketidakmampuan manusia untuk memaafkan dan mengampuni karena ketidaktahuan tentang keadaan batin seseorang, kontras dengan kemahatahuan Allah.",
+    "start": 1333.0,
+    "end": 1363.0,
+    "duration": 30.0,
+    "format": "9:16",
+    "clip_path": "output_reels/clip_03_Mengapa_Kita_Tak_Bisa_Memaafkan_Seperti_Allah.mp4",
+    "srt_path": "output_reels/clip_03_Mengapa_Kita_Tak_Bisa_Memaafkan_Seperti_Allah.srt"
+  }
+]
