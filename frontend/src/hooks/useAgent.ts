@@ -14,6 +14,7 @@ import type {
   AgentSession,
   AssistantTurn,
   Message,
+  ToolCall,
   UserTurn,
 } from "../components/agent/types";
 
@@ -28,7 +29,7 @@ interface UseAgentReturn {
   messages: Message[];
   isStreaming: boolean;
   error: string | null;
-  send: (text: string) => Promise<void>;
+  send: (text: string, opts?: { allowTools?: boolean }) => Promise<void>;
   newSession: () => Promise<AgentSession>;
 }
 
@@ -40,8 +41,11 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
   const [isStreaming, setIsStreaming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const unsubRef = useRef<(() => void) | null>(null);
+  const sessionRequestRef = useRef<Promise<AgentSession> | null>(null);
+  const sessionRequestIdRef = useRef(0);
 
-  const startSession = useCallback(async () => {
+  const createSession = useCallback(async () => {
+    const requestId = ++sessionRequestIdRef.current;
     setMessages([]);
     setError(null);
     try {
@@ -50,31 +54,41 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
         provider: opts.provider,
         model: opts.model,
       });
-      setSession(s);
+      if (requestId === sessionRequestIdRef.current) {
+        setSession(s);
+      }
       return s;
     } catch (e) {
-      setError(String(e));
+      if (requestId === sessionRequestIdRef.current) {
+        setError(String(e));
+      }
       throw e;
     }
   }, [opts.jobId, opts.provider, opts.model]);
 
-  // Auto-create on mount
-  useEffect(() => {
-    let cancelled = false;
-    if (!session) {
-      startSession().catch(() => undefined).then(() => {
-        if (cancelled) return;
+  const ensureSession = useCallback(() => {
+    if (session) return Promise.resolve(session);
+    if (!sessionRequestRef.current) {
+      sessionRequestRef.current = createSession().finally(() => {
+        sessionRequestRef.current = null;
       });
     }
-    return () => { cancelled = true; };
-  }, [session, startSession]);
+    return sessionRequestRef.current;
+  }, [createSession, session]);
 
-  // SSE subscription bound to session
+  // Auto-create on mount
   useEffect(() => {
-    if (!session) return;
+    ensureSession().catch(() => undefined);
+  }, [ensureSession]);
+
+  // Keep the SSE subscription keyed by ID. Token usage updates mutate the
+  // session object; using the full object here would reconnect after turns.
+  const sessionId = session?.id ?? null;
+  useEffect(() => {
+    if (!sessionId) return;
     unsubRef.current?.();
     unsubRef.current = agentApi.subscribeStream(
-      session.id,
+      sessionId,
       (event) => applyEvent(event, setMessages, setIsStreaming, setError, setSession),
       () => setError("connection lost"),
     );
@@ -82,9 +96,9 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
       unsubRef.current?.();
       unsubRef.current = null;
     };
-  }, [session]);
+  }, [sessionId]);
 
-  const send = useCallback(async (text: string) => {
+  const send = useCallback(async (text: string, opts: { allowTools?: boolean } = {}) => {
     if (!session) return;
     if (!text.trim()) return;
 
@@ -99,14 +113,14 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     setError(null);
 
     try {
-      await agentApi.sendMessage(session.id, text.trim());
+      await agentApi.sendMessage(session.id, text.trim(), opts);
     } catch (e) {
       setError(String(e));
       setIsStreaming(false);
     }
   }, [session]);
 
-  return { session, messages, isStreaming, error, send, newSession: startSession };
+  return { session, messages, isStreaming, error, send, newSession: createSession };
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -131,22 +145,31 @@ function applyEvent(
 ) {
   switch (event.type) {
     case "token":
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({ ...a, text: a.text + event.text })));
+      setMessages((prev) => _patchLastAssistant(prev, (a) => ({ ...a, text: a.text + asString(event.text) })));
       return;
 
-    case "tool_call":
+    case "tool_call": {
+      const toolCall = normalizeToolCall(event.toolCall);
+      if (!toolCall) return;
       setMessages((prev) => _patchLastAssistant(prev, (a) => ({
         ...a,
-        toolCalls: [...a.toolCalls, event.toolCall],
+        toolCalls: [...a.toolCalls, toolCall],
       })));
       return;
+    }
 
     case "tool_result":
       setMessages((prev) => _patchLastAssistant(prev, (a) => ({
         ...a,
         toolCalls: a.toolCalls.map((t) =>
           t.id === event.toolCallId
-            ? { ...t, status: "done" as const, resultJson: event.resultJson, latencyMs: event.latencyMs, costUsd: event.costUsd }
+            ? {
+                ...t,
+                status: "done" as const,
+                resultJson: asString(event.resultJson),
+                latencyMs: asOptionalNumber(event.latencyMs),
+                costUsd: asOptionalNumber(event.costUsd),
+              }
             : t,
         ),
       })));
@@ -157,7 +180,7 @@ function applyEvent(
         ...a,
         toolCalls: a.toolCalls.map((t) =>
           t.id === event.toolCallId
-            ? { ...t, status: "error" as const, error: event.error }
+            ? { ...t, status: "error" as const, error: asString(event.error) || "Tool failed" }
             : t,
         ),
       })));
@@ -165,7 +188,12 @@ function applyEvent(
 
     case "tokens_used":
       setSession((s) =>
-        s ? { ...s, tokensIn: s.tokensIn + event.in, tokensOut: s.tokensOut + event.out, costUsd: s.costUsd + event.costUsd } : s,
+        s ? {
+          ...s,
+          tokensIn: s.tokensIn + (asOptionalNumber(event.in) ?? 0),
+          tokensOut: s.tokensOut + (asOptionalNumber(event.out) ?? 0),
+          costUsd: s.costUsd + (asOptionalNumber(event.costUsd) ?? 0),
+        } : s,
       );
       return;
 
@@ -175,11 +203,11 @@ function applyEvent(
       return;
 
     case "error":
-      setError(event.error);
+      setError(asString(event.error) || "Agent stream error");
       setMessages((prev) => _patchLastAssistant(prev, (a) => ({
         ...a,
         status: "error" as const,
-        error: event.error,
+        error: asString(event.error) || "Agent stream error",
       })));
       setIsStreaming(false);
       return;
@@ -199,4 +227,38 @@ function _patchLastAssistant(
     }
   }
   return messages;
+}
+
+function normalizeToolCall(value: unknown): ToolCall | null {
+  if (!isRecord(value)) return null;
+  const id = asString(value.id);
+  const name = asString(value.name);
+  if (!id || !name) return null;
+
+  return {
+    id,
+    name,
+    argsJson: asString(value.argsJson) || "{}",
+    resultJson: asOptionalString(value.resultJson),
+    latencyMs: asOptionalNumber(value.latencyMs),
+    costUsd: asOptionalNumber(value.costUsd),
+    status: value.status === "done" || value.status === "error" ? value.status : "running",
+    error: asOptionalString(value.error),
+  };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+
+function asString(value: unknown): string {
+  return typeof value === "string" ? value : "";
+}
+
+function asOptionalString(value: unknown): string | undefined {
+  return typeof value === "string" ? value : undefined;
+}
+
+function asOptionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }

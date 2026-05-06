@@ -25,29 +25,28 @@ interface Props {
 export function AgentPanel({ jobId, provider, model }: Props) {
   const { session, messages, isStreaming, error, send } = useAgent({ jobId, provider, model });
   const [paletteOpen, setPaletteOpen] = useState(false);
-  const [draft, setDraft] = useState<string | undefined>(undefined);
 
   const suggestions: Suggestion[] = useMemo(() => {
     if (jobId) {
       return [
-        { label: "/explain low score", prompt: "Why did the lowest-scoring clip score that way?" },
-        { label: "/extend +3s", prompt: "Extend the selected clip by 3 seconds and re-render it." },
-        { label: "/hashtags",  prompt: "Suggest 8 viral hashtags for the highest-scoring clip." },
-        { label: "/title",     prompt: "Suggest 3 alternative titles for the highest-scoring clip." },
+        { label: "/explain low score", prompt: "Why did the lowest-scoring clip score that way?", allowTools: true },
+        { label: "/extend +3s", prompt: "Extend the selected clip by 3 seconds and re-render it.", allowTools: true },
+        { label: "/hashtags",  prompt: "Suggest 8 viral hashtags for the highest-scoring clip.", allowTools: true },
+        { label: "/title",     prompt: "Suggest 3 alternative titles for the highest-scoring clip.", allowTools: true },
       ];
     }
     return [
-      { label: "/list jobs", prompt: "Show me my 5 most recent jobs with their statuses." },
-      { label: "/help",      prompt: "What can you do? List your tools concisely." },
+      { label: "/list jobs", prompt: "Show me my 5 most recent jobs with their statuses.", allowTools: true },
+      { label: "/help",      prompt: "What can you do?" },
     ];
   }, [jobId]);
 
-  function handleChip(prompt: string) {
-    send(prompt);
+  function handleChip(suggestion: Suggestion) {
+    send(suggestion.prompt, { allowTools: suggestion.allowTools });
   }
 
   function handleCommand(cmd: SlashCommand) {
-    setDraft(cmd.prompt);
+    send(cmd.prompt, { allowTools: cmd.allowTools ?? true });
   }
 
   return (
@@ -79,8 +78,6 @@ export function AgentPanel({ jobId, provider, model }: Props) {
         <Composer
           onSubmit={send}
           disabled={isStreaming || !session}
-          draft={draft}
-          onDraftConsumed={() => setDraft(undefined)}
           onSlashOpen={() => setPaletteOpen(true)}
         />
       </div>

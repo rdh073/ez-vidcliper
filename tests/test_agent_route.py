@@ -4,6 +4,7 @@ The SSE stream itself is hard to drive synchronously with TestClient (it
 holds the connection open). We assert on the route plumbing, persistence,
 and the dataclass→JSON event mapping in isolation.
 """
+import asyncio
 import json
 
 import pytest
@@ -23,7 +24,13 @@ from backend.agent.runtime import (
     set_runtime,
 )
 from backend.job_store import JobStore
-from backend.routes.agent import _event_payload, _serialize_message, _serialize_session
+from backend.routes.agent import (
+    _default_provider,
+    _event_payload,
+    _serialize_message,
+    _serialize_session,
+    _stream_session_loop,
+)
 
 
 @pytest.fixture
@@ -108,6 +115,26 @@ def test_create_session_201_with_defaults(client, monkeypatch):
     assert body["tokensIn"] == 0 and body["costUsd"] == 0.0
 
 
+def test_create_session_auto_prefers_claude_oauth_when_logged_in(client, tmp_path, monkeypatch):
+    c, _ = client
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    creds = tmp_path / "credentials.json"
+    creds.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
+
+    r = c.post("/agent/sessions", json={})
+    assert r.status_code == 201
+    body = r.json()
+    assert body["provider"] == "claude_oauth"
+    assert body["model"] == "claude-sonnet-4-6"
+
+
+def test_default_provider_falls_back_to_gemini_without_claude_creds(tmp_path, monkeypatch):
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    assert _default_provider() == "gemini"
+
+
 def test_create_session_honors_explicit_overrides(client):
     c, _ = client
     r = c.post("/agent/sessions", json={
@@ -160,6 +187,19 @@ def test_send_message_persists_user_turn(client):
     assert len(msgs) == 1
     assert msgs[0]["role"] == "user"
     assert msgs[0]["content"]["text"] == "hi there"
+    assert msgs[0]["content"]["allow_tools"] is False
+
+
+def test_send_message_persists_tool_opt_in(client):
+    c, store = client
+    sid = c.post("/agent/sessions", json={}).json()["id"]
+    r = c.post(
+        f"/agent/sessions/{sid}/messages",
+        json={"text": "show my jobs", "allow_tools": True},
+    )
+    assert r.status_code == 202
+    msgs = store.get_agent_messages(sid)
+    assert msgs[0]["content"]["allow_tools"] is True
 
 
 def test_send_message_404_for_missing_session(client):
@@ -181,6 +221,49 @@ def test_send_message_rejects_oversize(client):
     assert c.post(f"/agent/sessions/{sid}/messages", json={"text": huge}).status_code == 422
 
 
+@pytest.mark.asyncio
+async def test_plain_stream_passes_registry_without_executable_tools(client):
+    _, store = client
+    sid = "s_plain"
+    store.create_agent_session(sid, provider="openai", model="gpt-4o-mini")
+    store.append_agent_message(
+        sid,
+        role="user",
+        content={"text": "how many tool you have", "allow_tools": False},
+    )
+    calls: list[dict] = []
+
+    class RecordingRuntime:
+        async def stream(self, **kwargs):
+            calls.append(kwargs)
+            yield TokenEvent(text="22 tools")
+            yield DoneEvent()
+
+    class DisconnectAfterOnePass:
+        def __init__(self) -> None:
+            self.calls = 0
+
+        async def is_disconnected(self) -> bool:
+            self.calls += 1
+            return self.calls > 1
+
+    set_runtime(RecordingRuntime())
+    events = [
+        event async for event in _stream_session_loop(
+            store,
+            sid,
+            DisconnectAfterOnePass(),
+            asyncio.Event(),
+        )
+    ]
+
+    assert len(events) == 2
+    assert calls[0]["tools"] == []
+    registry = calls[0]["deps"]["tool_registry"]
+    assert {spec["name"] for spec in registry} == {spec["name"] for spec in build_tool_specs(store)}
+    assert "render_clip" not in {spec["name"] for spec in registry}
+
+
 # ── tool specs ─────────────────────────────────────────────────────────────────
 
 def test_build_tool_specs_returns_expected_set(client):
@@ -189,14 +272,16 @@ def test_build_tool_specs_returns_expected_set(client):
     names = {t["name"] for t in specs}
     assert names == {
         # jobs
-        "list_jobs", "get_job", "create_job",
+        "list_jobs", "get_job", "get_job_status", "get_job_transcript", "create_job",
         # clips
         "list_clips", "get_clip", "patch_clip",
         "set_clip_reaction", "rerender_clip",
         # brand templates
-        "list_brand_templates", "get_brand_template", "set_job_template",
+        "list_brand_templates", "get_brand_template", "create_brand_template",
+        "patch_brand_template", "delete_brand_template", "set_job_template",
         # b-roll
-        "list_broll_assets", "search_pexels",
+        "list_broll_assets", "get_broll_asset", "register_broll_asset",
+        "delete_broll_asset", "search_pexels",
         # prompt engineering
         "refine_user_prompt",
     }
@@ -359,7 +444,7 @@ def test_create_job_tool_uses_pydantic_derived_schema(client):
     expected = {
         "source", "num_clips", "min_dur", "max_dur", "reframe", "aspect_ratio",
         "tracker", "karaoke", "hook_overlay", "user_prompt", "template_id",
-        "transcriber", "llm_provider", "llm_model",
+        "transcriber", "llm_provider", "llm_model", "force_new",
     }
     assert set(props.keys()) == expected
     # Backend-internal fields stay hidden.
@@ -411,6 +496,7 @@ def test_tool_create_job_queues_via_pipeline_runner(client, monkeypatch):
     assert persisted["source"] == "https://youtu.be/abc123"
     assert persisted["settings"]["num_clips"] == 3
     assert persisted["settings"]["min_dur"] == 20
+    assert "_agent_idempotency_key" in persisted["settings"]
 
     # Wait briefly for the daemon thread to dispatch.
     import time
@@ -431,6 +517,78 @@ def test_tool_create_job_rejects_invalid_source(client):
     assert "error" in out and "invalid arguments" in out["error"]
 
 
+def test_tool_create_job_is_idempotent_for_same_normalized_args(client, monkeypatch):
+    _, store = client
+    runner_calls: list[dict] = []
+
+    def fake_runner(**kwargs):
+        runner_calls.append(kwargs)
+        return {
+            "video_path": "/tmp/fake.mp4",
+            "transcript": {"segments": [], "words": []},
+            "scenes": [],
+            "in_w": 1920,
+            "in_h": 1080,
+            "clips": [],
+        }
+
+    from backend import workers as workers_module
+    monkeypatch.setattr(workers_module, "_pipeline_runner", fake_runner)
+
+    specs = build_tool_specs(store)
+    create_job_tool = next(t for t in specs if t["name"] == "create_job")
+    args = {
+        "source": "https://youtu.be/abc123",
+        "num_clips": 3,
+        "min_dur": 20,
+        "max_dur": 60,
+    }
+
+    first = create_job_tool["fn"](args)
+    second = create_job_tool["fn"](dict(reversed(list(args.items()))))
+
+    assert second["job_id"] == first["job_id"]
+    assert second["idempotent_replay"] is True
+    assert len(store.list_jobs(limit=10)) == 1
+
+    import time
+    for _ in range(20):
+        if runner_calls:
+            break
+        time.sleep(0.05)
+    assert len(runner_calls) == 1
+
+
+def test_tool_create_job_force_new_bypasses_idempotency(client, monkeypatch):
+    _, store = client
+
+    from backend import workers as workers_module
+    monkeypatch.setattr(workers_module, "_pipeline_runner", lambda **_kwargs: {
+        "video_path": "/tmp/fake.mp4",
+        "transcript": {"segments": [], "words": []},
+        "scenes": [],
+        "in_w": 1920,
+        "in_h": 1080,
+        "clips": [],
+    })
+
+    specs = build_tool_specs(store)
+    create_job_tool = next(t for t in specs if t["name"] == "create_job")
+    args = {
+        "source": "https://youtu.be/abc123",
+        "num_clips": 3,
+        "min_dur": 20,
+        "max_dur": 60,
+    }
+
+    first = create_job_tool["fn"](args)
+    second = create_job_tool["fn"]({**args, "force_new": True})
+
+    assert second["job_id"] != first["job_id"]
+    assert "idempotent_replay" not in second
+    assert len(store.list_jobs(limit=10)) == 2
+
+
 def test_tool_list_clips_returns_persisted_rows(client):
     _, store = client
     store.create_job("j1", "x", {})
@@ -445,6 +603,48 @@ def test_tool_list_clips_returns_persisted_rows(client):
     assert [c["title"] for c in out] == ["B", "A"]
 
 
+def test_tool_get_job_status_returns_lightweight_progress(client):
+    _, store = client
+    store.create_job("j1", "https://youtu.be/x", {})
+    store.mark_running("j1", "Downloading")
+
+    specs = build_tool_specs(store)
+    get_status = next(t for t in specs if t["name"] == "get_job_status")
+    out = get_status["fn"]({"job_id": "j1"})
+    assert out["id"] == "j1"
+    assert out["status"] == "processing"
+    assert out["progress"] == 5
+    assert out["message"] == "Downloading"
+    assert out["clip_count"] == 0
+
+
+def test_tool_get_job_transcript_paginates_persisted_segments(client):
+    _, store = client
+    store.create_job("j1", "https://youtu.be/x", {})
+    store.save_job_context(
+        "j1",
+        video_path="/tmp/source.mp4",
+        transcript={
+            "segments": [
+                {"start": 0.0, "end": 1.0, "text": "zero"},
+                {"start": 1.0, "end": 2.0, "text": "one"},
+                {"start": 2.0, "end": 3.0, "text": "two"},
+            ],
+            "words": [],
+        },
+        scenes=[],
+        in_w=1920,
+        in_h=1080,
+    )
+
+    specs = build_tool_specs(store)
+    transcript = next(t for t in specs if t["name"] == "get_job_transcript")
+    out = transcript["fn"]({"job_id": "j1", "offset": 1, "limit": 1})
+    assert out["segments"] == [{"start": 1.0, "end": 2.0, "text": "one"}]
+    assert out["total_segments"] == 3
+    assert out["has_more"] is True
+
+
 def test_tool_list_brand_templates_passthrough(client):
     _, store = client
     store.create_template(name="punchy")
@@ -453,6 +653,35 @@ def test_tool_list_brand_templates_passthrough(client):
     out = list_tpl["fn"]({})
     assert isinstance(out, list)
     assert any(t["name"] == "punchy" for t in out)
+
+
+def test_tool_brand_template_crud_uses_backend_validation(client):
+    _, store = client
+    specs = build_tool_specs(store)
+    create_tpl = next(t for t in specs if t["name"] == "create_brand_template")
+    patch_tpl = next(t for t in specs if t["name"] == "patch_brand_template")
+    delete_tpl = next(t for t in specs if t["name"] == "delete_brand_template")
+
+    created = create_tpl["fn"]({
+        "name": "agent-brand",
+        "caption_font_name": "Inter",
+        "logo_position": "top-left",
+    })
+    assert created["name"] == "agent-brand"
+    assert created["logo_position"] == "top-left"
+
+    updated = patch_tpl["fn"]({
+        "template_id": created["id"],
+        "caption_outline_width": 8,
+    })
+    assert updated["caption_outline_width"] == 8
+
+    invalid = patch_tpl["fn"]({"template_id": created["id"], "logo_position": "middle"})
+    assert "error" in invalid and "invalid arguments" in invalid["error"]
+
+    deleted = delete_tpl["fn"]({"template_id": created["id"]})
+    assert deleted == {"template_id": created["id"], "deleted": True}
+    assert store.get_template(created["id"]) is None
 
 
 def test_tool_set_job_template_writes_settings(client):
@@ -492,6 +721,41 @@ def test_tool_list_broll_assets_passthrough(client):
     out = list_broll["fn"]({})
     assert isinstance(out, list) and len(out) == 1
     assert out[0]["name"] == "b-1"
+
+
+def test_tool_broll_asset_register_get_delete(client, tmp_path):
+    _, store = client
+    source = tmp_path / "asset.mp4"
+    source.write_bytes(b"fake-video")
+
+    specs = build_tool_specs(store)
+    register = next(t for t in specs if t["name"] == "register_broll_asset")
+    get_asset = next(t for t in specs if t["name"] == "get_broll_asset")
+    delete = next(t for t in specs if t["name"] == "delete_broll_asset")
+
+    missing_source = register["fn"]({"name": "bad", "source_type": "url"})
+    assert (
+        "error" in missing_source
+        and "requires source_url or source_path" in missing_source["error"]
+    )
+
+    created = register["fn"]({
+        "name": "local",
+        "source_type": "upload",
+        "source_path": str(source),
+        "duration": 4.2,
+        "width": 1080,
+        "height": 1920,
+        "keywords": "city, night",
+    })
+    assert created["name"] == "local"
+
+    fetched = get_asset["fn"]({"asset_id": created["id"]})
+    assert fetched["source_path"] == str(source)
+
+    deleted = delete["fn"]({"asset_id": created["id"]})
+    assert deleted == {"asset_id": created["id"], "deleted": True, "removed_file": True}
+    assert not source.exists()
 
 
 # ── refine_user_prompt: provider injection + JSON parsing ─────────────────────

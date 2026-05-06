@@ -4,15 +4,16 @@ export interface SlashCommand {
   command: string;       // "/extend"
   description: string;   // "Extend the selected clip's end time"
   prompt: string;        // sent to agent when picked
+  allowTools?: boolean;  // command actions opt in to backend tools
 }
 
 const DEFAULT_COMMANDS: SlashCommand[] = [
-  { command: "/extend", description: "Extend the selected clip's end time", prompt: "Extend the selected clip by 3 seconds." },
-  { command: "/shorten", description: "Shorten the selected clip", prompt: "Shorten the selected clip by 3 seconds." },
-  { command: "/rerender", description: "Re-render the selected clip", prompt: "Re-render the selected clip with the same settings." },
-  { command: "/explain", description: "Explain why a clip scored low", prompt: "Why did the lowest-scoring clip score that way?" },
-  { command: "/hashtags", description: "Generate hashtags for a clip", prompt: "Suggest 8 viral hashtags for the highest-scoring clip." },
-  { command: "/title", description: "Suggest a new title", prompt: "Suggest 3 alternative titles for the highest-scoring clip." },
+  { command: "/extend", description: "Extend the selected clip's end time", prompt: "Extend the selected clip by 3 seconds.", allowTools: true },
+  { command: "/shorten", description: "Shorten the selected clip", prompt: "Shorten the selected clip by 3 seconds.", allowTools: true },
+  { command: "/rerender", description: "Re-render the selected clip", prompt: "Re-render the selected clip with the same settings.", allowTools: true },
+  { command: "/explain", description: "Explain why a clip scored low", prompt: "Why did the lowest-scoring clip score that way?", allowTools: true },
+  { command: "/hashtags", description: "Generate hashtags for a clip", prompt: "Suggest 8 viral hashtags for the highest-scoring clip.", allowTools: true },
+  { command: "/title", description: "Suggest a new title", prompt: "Suggest 3 alternative titles for the highest-scoring clip.", allowTools: true },
 ];
 
 interface Props {

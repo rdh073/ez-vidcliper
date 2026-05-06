@@ -32,8 +32,7 @@ def create_session(payload: CreateAgentSessionRequest) -> dict[str, object]:
 
     store = get_store()
     session_id = uuid4().hex
-    provider = (fields.get("provider")
-                or os.environ.get("CLIPER_LLM_PROVIDER", "gemini"))
+    provider = fields.get("provider") or _default_provider()
     model = (fields.get("model")
              or os.environ.get("CLIPER_LLM_MODEL", _DEFAULT_MODELS.get(str(provider), "")))
 
@@ -72,7 +71,9 @@ def send_message(session_id: str, payload: AgentMessageRequest) -> dict[str, obj
     if store.get_agent_session(session_id) is None:
         raise HTTPException(status_code=404, detail="session not found")
     msg = store.append_agent_message(
-        session_id, role="user", content={"text": payload.text},
+        session_id,
+        role="user",
+        content={"text": payload.text, "allow_tools": payload.allow_tools},
     )
     return {"message_id": msg["id"], "status": "queued"}
 
@@ -127,7 +128,6 @@ async def stream_session(
 async def _stream_session_loop(
     store, session_id: str, request: Request, cancel: asyncio.Event,
 ) -> AsyncIterable[ServerSentEvent]:
-    last_seen_id = 0
     while True:
         if cancel.is_set() or await request.is_disconnected():
             return
@@ -137,11 +137,16 @@ async def _stream_session_loop(
             yield ServerSentEvent(data={"type": "error", "error": "session deleted"})
             return
 
-        # Find the next un-answered user message after last_seen_id
+        # A user message is pending until an assistant response is persisted
+        # after it. This makes SSE reconnects idempotent.
         messages = store.get_agent_messages(session_id)
+        last_assistant_id = max(
+            (m["id"] for m in messages if m["role"] == "assistant"),
+            default=0,
+        )
         pending = next(
             (m for m in messages
-             if m["id"] > last_seen_id and m["role"] == "user"),
+             if m["id"] > last_assistant_id and m["role"] == "user"),
             None,
         )
         if pending is None:
@@ -150,7 +155,6 @@ async def _stream_session_loop(
             await asyncio.sleep(1.0)
             continue
 
-        last_seen_id = pending["id"]
         user_text = (pending.get("content") or {}).get("text", "")
 
         history = [
@@ -159,7 +163,13 @@ async def _stream_session_loop(
         ]
 
         runtime = get_runtime()
-        tools = build_tool_specs(store)
+
+        # Tool execution is an explicit per-turn capability. The full registry
+        # still goes into deps so the model can answer disclosure questions
+        # accurately without receiving executable tools on casual chat.
+        allow_tools = bool((pending.get("content") or {}).get("allow_tools"))
+        tool_registry = build_tool_specs(store)
+        tools_for_runtime = tool_registry if allow_tools else []
 
         # Buffer the assistant turn so we can persist it once the stream completes
         buffered_text = ""
@@ -173,9 +183,12 @@ async def _stream_session_loop(
                 history=history,
                 provider=str(session.get("provider") or "gemini"),
                 model=str(session.get("model") or ""),
-                tools=[{"name": t["name"], "description": t.get("description", ""),
-                        "parameters": t.get("parameters", {})} for t in tools],
-                deps={"store": store, "session_id": session_id},
+                tools=tools_for_runtime,
+                deps={
+                    "store": store,
+                    "session_id": session_id,
+                    "tool_registry": tool_registry,
+                },
             ):
                 payload = _event_payload(event)
                 if payload.get("type") == "token":
@@ -213,11 +226,32 @@ async def _stream_session_loop(
 
 # Reasonable per-provider defaults when CLIPER_LLM_MODEL isn't set
 _DEFAULT_MODELS = {
+    "claude_oauth": "claude-sonnet-4-6",
+    "anthropic_api": "claude-haiku-4-5",
     "gemini": "gemini-2.5-flash-lite",
     "openai": "gpt-4o-mini",
     "openrouter": "google/gemini-2.5-flash-lite",
+    "deepseek": "deepseek-chat",
+    "qwen": "qwen-plus",
+    "kimi": "kimi-k2-0905-preview",
+    "xai": "grok-3-mini",
+    "minimax": "MiniMax-M2",
     "ollama": "llama3.1:8b",
 }
+
+
+def _default_provider() -> str:
+    provider = os.environ.get("CLIPER_LLM_PROVIDER")
+    if provider:
+        return provider
+
+    try:
+        from pipeline._claude_oauth_auth import is_available
+        if is_available():
+            return "claude_oauth"
+    except Exception:
+        pass
+    return "gemini"
 
 
 def _serialize_session(s: dict) -> dict:
@@ -268,13 +302,15 @@ def _event_payload(event: AgentEvent) -> dict:
     if t == "tool_call":
         return {"type": "tool_call", "toolCall": raw.get("tool_call", {})}
     if t == "tool_result":
-        return {
+        payload = {
             "type": "tool_result",
             "toolCallId": raw.get("tool_call_id", ""),
             "resultJson": raw.get("result_json", ""),
             "latencyMs": raw.get("latency_ms", 0),
-            "costUsd": raw.get("cost_usd"),
         }
+        if raw.get("cost_usd") is not None:
+            payload["costUsd"] = raw.get("cost_usd")
+        return payload
     if t == "tool_error":
         return {
             "type": "tool_error",

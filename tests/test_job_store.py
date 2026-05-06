@@ -212,6 +212,61 @@ def test_update_job_non_status_changes_after_terminal_pass_through(store):
     assert store.get_job("j1")["status"] == "completed"
 
 
+# ── job settings / transcript boundaries ──────────────────────────────────────
+
+def test_update_job_settings_patches_decoded_settings(store):
+    store.create_job("j1", "x", {"num_clips": 3, "template_id": None})
+
+    updated = store.update_job_settings("j1", template_id=12)
+    assert updated["settings"] == {"num_clips": 3, "template_id": 12}
+    assert store.get_job("j1")["settings"]["template_id"] == 12
+
+
+def test_update_job_settings_missing_job_returns_none(store):
+    assert store.update_job_settings("missing", template_id=1) is None
+
+
+def test_find_job_by_setting_returns_newest_match(store):
+    store.create_job("j1", "x", {"_agent_idempotency_key": "same", "n": 1})
+    store.create_job("j2", "x", {"_agent_idempotency_key": "same", "n": 2})
+
+    found = store.find_job_by_setting("_agent_idempotency_key", "same")
+    assert found["id"] == "j2"
+    assert found["settings"]["n"] == 2
+
+
+def test_find_job_by_setting_missing_returns_none(store):
+    store.create_job("j1", "x", {"n": 1})
+    assert store.find_job_by_setting("_agent_idempotency_key", "missing") is None
+
+
+def test_get_job_transcript_decodes_persisted_context(store):
+    transcript = {
+        "segments": [{"start": 0.0, "end": 1.0, "text": "hello"}],
+        "words": [{"start": 0.0, "end": 0.5, "word": "hello"}],
+    }
+    store.create_job("j1", "x", {})
+    store.save_job_context(
+        "j1",
+        video_path="/tmp/source.mp4",
+        transcript=transcript,
+        scenes=[],
+        in_w=1920,
+        in_h=1080,
+    )
+
+    assert store.get_job_transcript("j1") == transcript
+
+
+def test_get_job_transcript_missing_job_returns_none(store):
+    assert store.get_job_transcript("missing") is None
+
+
+def test_get_job_transcript_without_context_returns_empty_shape(store):
+    store.create_job("j1", "x", {})
+    assert store.get_job_transcript("j1") == {"segments": [], "words": []}
+
+
 # ── update_clip invariants (start < end, duration auto-recompute) ─────────────
 
 def test_update_clip_recomputes_duration_when_start_moves(store):

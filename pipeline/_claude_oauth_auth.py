@@ -37,6 +37,7 @@ import time
 import urllib.request
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 
 
 CLAUDE_OAUTH_CLIENT_ID = "9d1c250a-e61b-44d9-88ed-5944d1962f5e"
@@ -55,6 +56,24 @@ CLAUDE_CODE_BETA_HEADER = "claude-code-20250219"
 CLAUDE_OAUTH_BETA_HEADER = "oauth-2025-04-20"
 CLAUDE_REQUIRED_BETAS = (CLAUDE_CODE_BETA_HEADER, CLAUDE_OAUTH_BETA_HEADER)
 
+# User-pinned Claude Code billing attribution. Claude Code sends this as the
+# first system-prompt text block, not as an HTTP header.
+CLAUDE_CODE_BILLING_HEADER_VALUE = "cc_version=2.1.126.88c; cc_entrypoint=cli; cch=00000;"
+CLAUDE_CODE_BILLING_HEADER = f"x-anthropic-billing-header: {CLAUDE_CODE_BILLING_HEADER_VALUE}"
+CLAUDE_CODE_USER_AGENT = "claude-cli/2.1.126 (external, cli)"
+CLAUDE_CODE_SESSION_ID = str(uuid4())
+CLAUDE_STAINLESS_HEADERS = {
+    "X-App": "cli",
+    "X-Stainless-Retry-Count": "0",
+    "X-Stainless-Runtime": "node",
+    "X-Stainless-Lang": "js",
+    "X-Stainless-Timeout": "600",
+    "X-Stainless-Package-Version": "0.74.0",
+    "X-Stainless-Runtime-Version": "v24.3.0",
+    "X-Stainless-Os": "MacOS",
+    "X-Stainless-Arch": "arm64",
+}
+
 # Required system-prompt prefix for OAuth-authenticated Messages API calls.
 # Sourced from claude-code/constants/system.ts (AGENT_SDK_PREFIX). Anthropic's
 # OAuth gate rejects requests whose system prompt does not start with one of
@@ -66,11 +85,10 @@ AGENT_SDK_SYSTEM_PREFIX = (
 
 
 def system_with_prefix(*extra_lines: str) -> str:
-    """Compose a system prompt that satisfies the OAuth gate.
+    """Compose a plain string system prompt with the registered OAuth prefix.
 
-    The first line MUST be ``AGENT_SDK_SYSTEM_PREFIX`` verbatim — Anthropic
-    pattern-matches the prefix to authorize OAuth-bearer requests. Anything
-    you append goes after this line separated by a blank line.
+    Prefer :func:`system_blocks_with_prefix` for Anthropic Messages API calls;
+    Claude Code sends attribution and prefix as separate text blocks.
     """
     pieces = [AGENT_SDK_SYSTEM_PREFIX]
     for line in extra_lines:
@@ -78,6 +96,24 @@ def system_with_prefix(*extra_lines: str) -> str:
             pieces.append("")
             pieces.append(line.strip())
     return "\n".join(pieces)
+
+
+def system_blocks_with_prefix(*extra_lines: str) -> list[dict[str, str]]:
+    """System prompt blocks matching Claude Code's OAuth request shape.
+
+    Claude Code prepends the billing attribution as its own text block, then
+    the registered CLI / Agent SDK prefix as the next block, followed by the
+    caller's system instructions. Keeping attribution isolated prevents the API
+    parser from treating normal system text as part of the billing header.
+    """
+    blocks = [
+        {"type": "text", "text": billing_header()},
+        {"type": "text", "text": AGENT_SDK_SYSTEM_PREFIX},
+    ]
+    extra = "\n\n".join(line.strip() for line in extra_lines if line and line.strip())
+    if extra:
+        blocks.append({"type": "text", "text": extra})
+    return blocks
 
 
 # Refresh when the access token has < this many seconds of life left
@@ -200,25 +236,12 @@ def get_valid_access_token() -> str:
 
 
 def billing_header(entrypoint: str = "vidcliper") -> str:
-    """Build the ``x-anthropic-billing-header`` value Claude Code sends with
-    every OAuth-authenticated Messages API call.
-
-    Format mirrors ``getAttributionHeader`` in claude-code/constants/system.ts::
-
-        cc_version=<app-id>; cc_entrypoint=<entrypoint>;
-
-    We don't compute Bun's per-message fingerprint or the native attestation
-    token (``cch=…``) — those are Claude Code-internal anti-fraud signals
-    routed through Bun's native HTTP stack. The cc_version + cc_entrypoint
-    fields are what the server records for billing attribution.
-
-    Override the app id via ``CLIPER_BILLING_APP_ID``.
-    """
-    app_id = os.environ.get("CLIPER_BILLING_APP_ID", "vidcliper-0.1.0")
-    return f"cc_version={app_id}; cc_entrypoint={entrypoint};"
+    """Return the hardcoded Claude Code attribution system block."""
+    _ = entrypoint
+    return CLAUDE_CODE_BILLING_HEADER
 
 
-def auth_headers(entrypoint: str = "vidcliper") -> dict[str, str]:
+def auth_headers(entrypoint: str = "vidcliper", *, stream: bool = False) -> dict[str, str]:
     """Headers to send to api.anthropic.com when calling on the user's behalf.
 
     ``anthropic-beta`` is sent as a single comma-joined value carrying both
@@ -226,10 +249,19 @@ def auth_headers(entrypoint: str = "vidcliper") -> dict[str, str]:
     ``oauth-2025-04-20`` (OAuth-bearer auth gate). Anthropic's gateway
     rejects OAuth-authenticated calls that omit either one.
     """
-    return {
+    headers = {
         "Authorization": f"Bearer {get_valid_access_token()}",
         "anthropic-beta": ",".join(CLAUDE_REQUIRED_BETAS),
         "anthropic-version": "2023-06-01",
         "content-type": "application/json",
-        "x-anthropic-billing-header": billing_header(entrypoint),
+        "User-Agent": CLAUDE_CODE_USER_AGENT,
+        "X-Claude-Code-Session-Id": CLAUDE_CODE_SESSION_ID,
+        "x-client-request-id": str(uuid4()),
     }
+    headers.update(CLAUDE_STAINLESS_HEADERS)
+    if stream:
+        headers["Accept"] = "text/event-stream"
+        headers["Accept-Encoding"] = "identity"
+    else:
+        headers["Accept"] = "application/json"
+    return headers

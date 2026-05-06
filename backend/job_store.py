@@ -328,6 +328,56 @@ class JobStore:
             in_h=in_h,
         )
 
+    def update_job_settings(self, job_id: str, **fields: Any) -> dict[str, Any] | None:
+        """Patch the decoded ``settings`` object for a job.
+
+        Keeps the ``settings_json`` storage detail inside the repository so
+        routes/tools don't reach through private connection helpers.
+        """
+        job = self.get_job(job_id)
+        if job is None:
+            return None
+
+        settings = dict(job.get("settings") or {})
+        settings.update(fields)
+        with self._connect() as db:
+            db.execute(
+                "UPDATE jobs SET settings_json = ?, updated_at = ? WHERE id = ?",
+                (json.dumps(settings, ensure_ascii=False), _now(), job_id),
+            )
+        return self.get_job(job_id)
+
+    def find_job_by_setting(self, key: str, value: Any) -> dict[str, Any] | None:
+        """Return the newest job whose decoded settings contain ``key == value``."""
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM jobs ORDER BY created_at DESC"
+            ).fetchall()
+        for row in rows:
+            job = _decode_job(row)
+            if job.get("settings", {}).get(key) == value:
+                return job
+        return None
+
+    def get_job_transcript(self, job_id: str) -> dict[str, Any] | None:
+        """Return a decoded transcript for a job, or ``None`` if job is missing."""
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT transcript_json FROM jobs WHERE id = ?", (job_id,)
+            ).fetchone()
+        if row is None:
+            return None
+        raw = row["transcript_json"]
+        if not raw:
+            return {"segments": [], "words": []}
+        try:
+            transcript = json.loads(raw)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"transcript JSON is corrupt for job: {job_id}") from exc
+        if not isinstance(transcript, dict):
+            raise ValueError(f"transcript JSON is not an object for job: {job_id}")
+        return transcript
+
     def get_clip(self, clip_id: int) -> dict[str, Any] | None:
         with self._connect() as db:
             row = db.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()

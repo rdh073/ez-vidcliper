@@ -18,7 +18,7 @@ from .._claude_oauth_auth import (
     CLAUDE_API_BASE_URL,
     auth_headers,
     is_available,
-    system_with_prefix,
+    system_blocks_with_prefix,
 )
 
 
@@ -37,10 +37,7 @@ def call(prompt: str, model: str | None = None) -> str:
     body = json.dumps({
         "model": model or os.environ.get("CLIPER_LLM_MODEL", DEFAULT_MODEL),
         "max_tokens": 4096,
-        # First line MUST be AGENT_SDK_SYSTEM_PREFIX — Anthropic's OAuth gate
-        # rejects requests whose system prompt doesn't match a registered
-        # Claude Code prefix.
-        "system": system_with_prefix(
+        "system": system_blocks_with_prefix(
             "You are a JSON-output assistant. When asked for an array, return "
             "ONLY valid JSON with no markdown fences and no prose."
         ),

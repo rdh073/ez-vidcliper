@@ -1,11 +1,12 @@
 interface Suggestion {
   label: string;          // visible text (e.g. "/extend +3s")
   prompt: string;         // what gets sent (e.g. "Extend this clip by 3 seconds")
+  allowTools?: boolean;   // dashboard actions opt in; plain help/chat leaves tools off
 }
 
 interface Props {
   suggestions: Suggestion[];
-  onPick: (prompt: string) => void;
+  onPick: (suggestion: Suggestion) => void;
   disabled?: boolean;
 }
 
@@ -22,7 +23,7 @@ export function SuggestionChips({ suggestions, onPick, disabled }: Props) {
           key={i}
           type="button"
           disabled={disabled}
-          onClick={() => onPick(s.prompt)}
+          onClick={() => onPick(s)}
           className="shrink-0 rounded-full border border-vc-border bg-vc-soft px-3 py-1 font-mono text-[0.72rem] text-vc-muted transition hover:border-vc-accent/50 hover:text-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
         >
           {s.label}

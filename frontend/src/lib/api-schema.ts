@@ -390,6 +390,12 @@ export interface components {
         AgentMessageRequest: {
             /** Text */
             text: string;
+            /**
+             * Allow Tools
+             * @description Whether this turn may execute dashboard tools. Plain chat should leave this false.
+             * @default false
+             */
+            allow_tools: boolean;
         };
         /** Body_upload_broll_broll_upload_post */
         Body_upload_broll_broll_upload_post: {
@@ -553,7 +559,7 @@ export interface components {
             job_id?: string | null;
             /**
              * Provider
-             * @description LLM provider (gemini/openai/openrouter/ollama). None = env default.
+             * @description LLM provider. None = env default or auto-pick.
              */
             provider?: string | null;
             /**

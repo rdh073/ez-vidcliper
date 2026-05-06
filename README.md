@@ -129,11 +129,10 @@ The React dashboard ships with a sidebar agent (⌘K). Pick the runtime that bac
 | Runtime | Cost | Setup |
 | --- | --- | --- |
 | `stub` (default) | Free | none — emits a scripted demo stream so the UI works without an LLM |
-| `claude_oauth` | **Free for Pro/Max subscribers** | run `claude` CLI to log in — reuses `~/.claude/.credentials.json`; supports streaming + native tool calls |
-| `pydantic_ai` | depends on chosen model | `pip install pydantic-ai`; documented shell — wire your own `Agent` instance |
-| `auto` | — | picks `claude_oauth` when credentials exist, else `stub` |
+| `langgraph` | **Free for Pro/Max subscribers** | run `claude` CLI to log in — reuses `~/.claude/.credentials.json`; supports streaming + native tool calls |
+| `auto` | — | picks `langgraph` when credentials exist, else `stub` |
 
-The OAuth runtime sends Anthropic's required gate headers automatically: the
+The LangGraph runtime sends Anthropic's required gate headers automatically: the
 Claude Code + OAuth `anthropic-beta` betas, the `x-anthropic-billing-header` for
 attribution, and prepends the Agent SDK system-prompt prefix. Override the
 billing app id with `CLIPER_BILLING_APP_ID` and the credentials path with

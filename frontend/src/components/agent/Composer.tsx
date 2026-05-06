@@ -3,9 +3,6 @@ import { useEffect, useRef, useState } from "react";
 interface Props {
   onSubmit: (text: string) => void;
   disabled?: boolean;
-  /** When set, the composer pre-fills with this and focuses (used by chips). */
-  draft?: string;
-  onDraftConsumed?: () => void;
   onSlashOpen?: () => void;
 }
 
@@ -18,17 +15,9 @@ interface Props {
  * - "/" at start of an empty composer opens the command palette.
  * - data-agent-composer="true" so global ⌘K still closes the panel from inside.
  */
-export function Composer({ onSubmit, disabled, draft, onDraftConsumed, onSlashOpen }: Props) {
+export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
   const ref = useRef<HTMLTextAreaElement | null>(null);
   const [text, setText] = useState("");
-
-  useEffect(() => {
-    if (draft && ref.current) {
-      setText(draft);
-      ref.current.focus();
-      onDraftConsumed?.();
-    }
-  }, [draft, onDraftConsumed]);
 
   // Auto-grow between MIN_PX (≈3 rows) and MAX_PX (≈10 rows). Past that the
   // textarea scrolls internally instead of pushing the message stream.

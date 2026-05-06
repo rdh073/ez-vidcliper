@@ -6,15 +6,22 @@ import type { ToolCall } from "./types";
  */
 export function ToolCallCard({ call }: { call: ToolCall }) {
   const status = statusLabel(call);
+  const name = call.name || "unknown_tool";
+  const latencyMs = typeof call.latencyMs === "number" && Number.isFinite(call.latencyMs)
+    ? call.latencyMs
+    : undefined;
+  const costUsd = typeof call.costUsd === "number" && Number.isFinite(call.costUsd)
+    ? call.costUsd
+    : undefined;
   return (
     <details className="mt-3 rounded-xl border border-vc-border bg-vc-bg px-3 py-2">
       <summary className="cursor-pointer select-none font-mono text-[0.72rem] text-vc-muted">
         <span className="text-vc-faint">▶ tool · </span>
-        <span className="text-vc-text">{call.name}</span>
+        <span className="text-vc-text">{name}</span>
         <span className="text-vc-faint">
           {" · "}{status}
-          {call.latencyMs !== undefined && ` · ${call.latencyMs}ms`}
-          {call.costUsd !== undefined && ` · $${call.costUsd.toFixed(5)}`}
+          {latencyMs !== undefined && ` · ${latencyMs}ms`}
+          {costUsd !== undefined && ` · $${costUsd.toFixed(5)}`}
         </span>
       </summary>
 

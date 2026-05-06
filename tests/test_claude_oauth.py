@@ -6,12 +6,11 @@ OAuth gate; misses cause silent 401s in production):
   - Refresh-token flow POSTs to platform.claude.com/v1/oauth/token with the
     Claude Code client_id and persists fresh tokens atomically.
   - ``auth_headers()`` carries BOTH required betas comma-joined
-    (``claude-code-20250219,oauth-2025-04-20``) and the billing header
-    in ``cc_version=...; cc_entrypoint=...;`` shape.
-  - System prompts pass through ``system_with_prefix()`` so the first line
-    is ``AGENT_SDK_SYSTEM_PREFIX`` verbatim.
+    (``claude-code-20250219,oauth-2025-04-20``).
+  - System prompts pass through ``system_blocks_with_prefix()`` so Claude Code
+    attribution and the Agent SDK prefix are separate text blocks.
   - The highlight provider posts to ``api.anthropic.com/v1/messages`` with
-    those headers and that system prefix.
+    those headers and those system blocks.
   - Auto-selection picks ``claude_oauth`` when credentials exist.
 """
 from __future__ import annotations
@@ -121,17 +120,25 @@ def test_system_with_prefix_skips_blank_extras():
 # ── billing_header ────────────────────────────────────────────────────────────
 
 def test_billing_header_default_shape():
-    h = oauth.billing_header()
-    assert h.startswith("cc_version=")
-    assert "cc_entrypoint=vidcliper;" in h
-    assert h.endswith(";")
+    assert oauth.billing_header() == oauth.CLAUDE_CODE_BILLING_HEADER
+    assert oauth.billing_header().startswith("x-anthropic-billing-header: ")
 
 
-def test_billing_header_honors_app_id_override(monkeypatch):
+def test_billing_header_ignores_app_id_override(monkeypatch):
     monkeypatch.setenv("CLIPER_BILLING_APP_ID", "vidcliper-test-1.2.3")
-    h = oauth.billing_header(entrypoint="agent_panel")
-    assert "cc_version=vidcliper-test-1.2.3" in h
-    assert "cc_entrypoint=agent_panel;" in h
+    assert oauth.billing_header(entrypoint="agent_panel") == (
+        "x-anthropic-billing-header: "
+        "cc_version=2.1.126.88c; cc_entrypoint=cli; cch=00000;"
+    )
+
+
+def test_system_blocks_with_prefix_matches_claude_code_shape():
+    blocks = oauth.system_blocks_with_prefix("Be concise.", "", "Use JSON.")
+    assert blocks == [
+        {"type": "text", "text": oauth.CLAUDE_CODE_BILLING_HEADER},
+        {"type": "text", "text": oauth.AGENT_SDK_SYSTEM_PREFIX},
+        {"type": "text", "text": "Be concise.\n\nUse JSON."},
+    ]
 
 
 # ── auth_headers — load-bearing OAuth gate shape ──────────────────────────────
@@ -143,7 +150,26 @@ def test_auth_headers_bundle_oauth_gate_requirements(fake_creds_file):
     assert h["anthropic-beta"] == "claude-code-20250219,oauth-2025-04-20"
     assert h["anthropic-version"] == "2023-06-01"
     assert h["content-type"] == "application/json"
-    assert "cc_entrypoint=agent_panel;" in h["x-anthropic-billing-header"]
+    assert h["User-Agent"] == "claude-cli/2.1.126 (external, cli)"
+    assert h["X-App"] == "cli"
+    assert h["X-Stainless-Retry-Count"] == "0"
+    assert h["X-Stainless-Runtime"] == "node"
+    assert h["X-Stainless-Lang"] == "js"
+    assert h["X-Stainless-Timeout"] == "600"
+    assert h["X-Stainless-Package-Version"] == "0.74.0"
+    assert h["X-Stainless-Runtime-Version"] == "v24.3.0"
+    assert h["X-Stainless-Os"] == "MacOS"
+    assert h["X-Stainless-Arch"] == "arm64"
+    assert h["X-Claude-Code-Session-Id"]
+    assert h["x-client-request-id"]
+    assert h["Accept"] == "application/json"
+    assert "x-anthropic-billing-header" not in {k.lower() for k in h}
+
+
+def test_auth_headers_stream_shape(fake_creds_file):
+    h = oauth.auth_headers(entrypoint="agent_panel", stream=True)
+    assert h["Accept"] == "text/event-stream"
+    assert h["Accept-Encoding"] == "identity"
 
 
 # ── Refresh flow ──────────────────────────────────────────────────────────────
@@ -156,11 +182,13 @@ def test_get_valid_access_token_returns_live_when_not_expired(fake_creds_file):
 
 def test_get_valid_access_token_refreshes_when_expired(expired_creds_file):
     captured: dict = {}
+    before_refresh_ms = int(time.time() * 1000)
+    refreshed_scopes = ["user:profile", "user:inference"]
     fresh = {
         "access_token": "new-access-xyz",
         "refresh_token": "new-refresh-abc",
         "expires_in": 3600,
-        "scope": " ".join(oauth._DEFAULT_SCOPES),
+        "scope": " ".join(refreshed_scopes),
     }
     with patch("urllib.request.urlopen", _fake_urlopen_returning(fresh, captured)):
         token = oauth.get_valid_access_token()
@@ -176,6 +204,11 @@ def test_get_valid_access_token_refreshes_when_expired(expired_creds_file):
     on_disk = json.loads(expired_creds_file.read_text())
     assert on_disk["claudeAiOauth"]["accessToken"] == "new-access-xyz"
     assert on_disk["claudeAiOauth"]["refreshToken"] == "new-refresh-abc"
+    assert on_disk["claudeAiOauth"]["expiresAt"] >= before_refresh_ms + 3_500_000
+    assert on_disk["claudeAiOauth"]["scopes"] == refreshed_scopes
+    assert on_disk["claudeAiOauth"]["subscriptionType"] == "max"
+    assert on_disk["organizationUuid"] == "org-1"
+    assert not expired_creds_file.with_suffix(expired_creds_file.suffix + ".tmp").exists()
 
 
 def test_load_credentials_raises_when_missing(tmp_path, monkeypatch):
@@ -208,9 +241,9 @@ def _segments():
     ]
 
 
-def test_claude_oauth_provider_sends_required_headers_and_prefix(fake_creds_file, monkeypatch):
-    """The highlight provider must hit api.anthropic.com with both betas, the
-    billing header, and a system prompt that begins with AGENT_SDK_SYSTEM_PREFIX."""
+def test_claude_oauth_provider_sends_required_headers_and_system_blocks(fake_creds_file, monkeypatch):
+    """The highlight provider must hit api.anthropic.com with both betas and
+    Claude Code-style attribution/prefix system blocks."""
     monkeypatch.setenv("CLIPER_LLM_PROVIDER", "claude_oauth")
     monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
 
@@ -237,11 +270,17 @@ def test_claude_oauth_provider_sends_required_headers_and_prefix(fake_creds_file
     headers = {k.lower(): v for k, v in captured["headers"].items()}
     assert headers["authorization"] == "Bearer live-access"
     assert headers["anthropic-beta"] == "claude-code-20250219,oauth-2025-04-20"
-    assert "cc_entrypoint=highlight_detector" in headers["x-anthropic-billing-header"]
+    assert headers["user-agent"] == "claude-cli/2.1.126 (external, cli)"
+    assert headers["x-app"] == "cli"
+    assert headers["x-stainless-runtime"] == "node"
+    assert headers["x-stainless-lang"] == "js"
+    assert "x-anthropic-billing-header" not in headers
 
-    # System prompt must start with the AGENT_SDK prefix
+    # Claude Code sends attribution and the registered prefix as separate
+    # system text blocks.
     body = json.loads(captured["body"].decode("utf-8"))
-    assert body["system"].startswith(oauth.AGENT_SDK_SYSTEM_PREFIX)
+    assert body["system"][0] == {"type": "text", "text": oauth.CLAUDE_CODE_BILLING_HEADER}
+    assert body["system"][1] == {"type": "text", "text": oauth.AGENT_SDK_SYSTEM_PREFIX}
     # Default model is haiku-4-5 unless overridden
     assert body["model"] == "claude-haiku-4-5"
 
@@ -298,13 +337,13 @@ def test_provider_auto_select_falls_back_to_gemini_without_creds(tmp_path, monke
 
 # ── Agent runtime selection ──────────────────────────────────────────────────
 
-def test_agent_runtime_auto_picks_claude_oauth_when_logged_in(fake_creds_file, monkeypatch):
+def test_agent_runtime_auto_picks_langgraph_when_logged_in(fake_creds_file, monkeypatch):
     monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
     from backend.agent import runtime as runtime_mod
 
     runtime_mod.reset_runtime()
     rt = runtime_mod.get_runtime()
-    assert isinstance(rt, runtime_mod.ClaudeOAuthAgentRuntime)
+    assert isinstance(rt, runtime_mod.LangGraphAgentRuntime)
     runtime_mod.reset_runtime()
 
 

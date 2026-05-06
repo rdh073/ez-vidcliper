@@ -58,6 +58,7 @@ export default function App() {
   // for now, simple local state. Default = backend's CLIPER_AGENT_RUNTIME.
   const [agentProvider, setAgentProvider] = useState<string>("auto");
   const [agentModel, setAgentModel] = useState<string>("");
+  const isDesktop = useMediaQuery("(min-width: 1024px)");
 
   const lastEvent = useLastEvent();
   const unsubRef = useRef<(() => void) | null>(null);
@@ -160,173 +161,197 @@ export default function App() {
       <Header onNewJob={handleNewJob} />
 
       {/* Desktop ≥lg — IDE-style 4-pane grid driven by usePaneLayout. */}
-      <div
-        className="hidden min-h-0 flex-1 lg:grid"
-        style={{ gridTemplateColumns: gridTemplate }}
-      >
-        {/* PIPELINE — leftmost pane */}
-        {layout.pipelineCollapsed ? (
-          <PaneStrip
-            label="Pipeline"
-            onExpand={() => layout.setCollapsed("pipeline", false)}
-          />
-        ) : (
-          <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
-            <PaneHeader
+      {isDesktop && (
+        <div
+          className="grid min-h-0 flex-1"
+          style={{ gridTemplateColumns: gridTemplate }}
+        >
+          {/* PIPELINE — leftmost pane */}
+          {layout.pipelineCollapsed ? (
+            <PaneStrip
               label="Pipeline"
-              onCollapse={() => layout.setCollapsed("pipeline", true)}
+              onExpand={() => layout.setCollapsed("pipeline", false)}
             />
-            <div className="flex-1 overflow-auto">
-              <PipelineSidebar onSelectJob={handleSelectJob} />
-            </div>
-          </aside>
-        )}
-
-        {/* Splitter — between Pipeline and Workspace */}
-        <PaneSplitter
-          label="Resize Pipeline"
-          current={layout.pipelineW}
-          min={PANE_BOUNDS.pipeline.min}
-          max={PANE_BOUNDS.pipeline.max}
-          onChange={(px) => layout.setWidth("pipeline", px)}
-          direction="growsLeft"
-        />
-
-        {/* WORKSPACE — center pane, always visible, gets `1fr` */}
-        <section className="vc-stage-gradient flex min-h-0 min-w-0 flex-col">
-          <PaneHeader label="Workspace" />
-          <div className="flex-1 space-y-4 overflow-auto p-6">
-            {error && (
-              <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
-                {error}
+          ) : (
+            <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
+              <PaneHeader
+                label="Pipeline"
+                onCollapse={() => layout.setCollapsed("pipeline", true)}
+              />
+              <div className="flex-1 overflow-auto">
+                <PipelineSidebar onSelectJob={handleSelectJob} />
               </div>
-            )}
+            </aside>
+          )}
 
-            {showForm ? (
-              <JobForm onSubmit={handleSubmit} />
-            ) : (
-              <ProgressPanel jobId={activeJobId!} events={events} />
-            )}
-
-            {!showForm && completed && (
-              <ClipGallery
-                clips={clips}
-                sort={sort}
-                onSortChange={setSort}
-                onClipUpdated={handleClipUpdated}
-              />
-            )}
-          </div>
-        </section>
-
-        {/* Splitter — between Workspace and Inspector */}
-        <PaneSplitter
-          label="Resize Inspector"
-          current={layout.inspectorW}
-          min={PANE_BOUNDS.inspector.min}
-          max={PANE_BOUNDS.inspector.max}
-          onChange={(px) => layout.setWidth("inspector", px)}
-          direction="growsRight"
-        />
-
-        {/* INSPECTOR — third pane */}
-        {layout.inspectorCollapsed ? (
-          <PaneStrip
-            label="Inspector"
-            onExpand={() => layout.setCollapsed("inspector", false)}
+          {/* Splitter — between Pipeline and Workspace */}
+          <PaneSplitter
+            label="Resize Pipeline"
+            current={layout.pipelineW}
+            min={PANE_BOUNDS.pipeline.min}
+            max={PANE_BOUNDS.pipeline.max}
+            onChange={(px) => layout.setWidth("pipeline", px)}
+            direction="growsLeft"
           />
-        ) : (
-          <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
-            <PaneHeader
-              label="Inspector"
-              onCollapse={() => layout.setCollapsed("inspector", true)}
-            />
-            <div className="flex-1 overflow-auto">
-              <Inspector />
-            </div>
-          </aside>
-        )}
 
-        {/* AGENT — fourth pane, only when visible */}
-        {layout.agentVisible && (
-          <>
-            <PaneSplitter
-              label="Resize Agent"
-              current={layout.agentW}
-              min={PANE_BOUNDS.agent.min}
-              max={PANE_BOUNDS.agent.max}
-              onChange={(px) => layout.setWidth("agent", px)}
-              direction="growsRight"
-            />
-
-            {layout.agentCollapsed ? (
-              <PaneStrip
-                label="Agent"
-                onExpand={() => layout.setCollapsed("agent", false)}
-              />
-            ) : (
-              <aside className="flex min-h-0 min-w-0 flex-col bg-vc-raised">
-                <PaneHeader
-                  label="Agent"
-                  chip={activeJobId ? `Job ${activeJobId.slice(0, 6)}` : undefined}
-                  onCollapse={() => layout.setCollapsed("agent", true)}
-                  actions={
-                    <AgentProviderSwitch
-                      provider={agentProvider}
-                      model={agentModel}
-                      onChange={(p, m) => {
-                        setAgentProvider(p);
-                        setAgentModel(m);
-                      }}
-                    />
-                  }
-                />
-                <div className="flex-1 min-h-0">
-                  {/* key by provider+model so the agent session is recreated
-                      from scratch when the user picks a different LLM. */}
-                  <AgentPanel
-                    key={`${agentProvider}::${agentModel}`}
-                    jobId={activeJobId}
-                    provider={agentProvider === "auto" ? undefined : agentProvider}
-                    model={agentModel || undefined}
-                  />
+          {/* WORKSPACE — center pane, always visible, gets `1fr` */}
+          <section className="vc-stage-gradient flex min-h-0 min-w-0 flex-col">
+            <PaneHeader label="Workspace" />
+            <div className="flex-1 space-y-4 overflow-auto p-6">
+              {error && (
+                <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
+                  {error}
                 </div>
-              </aside>
-            )}
-          </>
-        )}
-      </div>
+              )}
+
+              {showForm ? (
+                <JobForm onSubmit={handleSubmit} />
+              ) : (
+                <ProgressPanel jobId={activeJobId!} events={events} />
+              )}
+
+              {!showForm && completed && (
+                <ClipGallery
+                  clips={clips}
+                  sort={sort}
+                  onSortChange={setSort}
+                  onClipUpdated={handleClipUpdated}
+                />
+              )}
+            </div>
+          </section>
+
+          {/* Splitter — between Workspace and Inspector */}
+          <PaneSplitter
+            label="Resize Inspector"
+            current={layout.inspectorW}
+            min={PANE_BOUNDS.inspector.min}
+            max={PANE_BOUNDS.inspector.max}
+            onChange={(px) => layout.setWidth("inspector", px)}
+            direction="growsRight"
+          />
+
+          {/* INSPECTOR — third pane */}
+          {layout.inspectorCollapsed ? (
+            <PaneStrip
+              label="Inspector"
+              onExpand={() => layout.setCollapsed("inspector", false)}
+            />
+          ) : (
+            <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
+              <PaneHeader
+                label="Inspector"
+                onCollapse={() => layout.setCollapsed("inspector", true)}
+              />
+              <div className="flex-1 overflow-auto">
+                <Inspector />
+              </div>
+            </aside>
+          )}
+
+          {/* AGENT — fourth pane, only when visible */}
+          {layout.agentVisible && (
+            <>
+              <PaneSplitter
+                label="Resize Agent"
+                current={layout.agentW}
+                min={PANE_BOUNDS.agent.min}
+                max={PANE_BOUNDS.agent.max}
+                onChange={(px) => layout.setWidth("agent", px)}
+                direction="growsRight"
+              />
+
+              {layout.agentCollapsed ? (
+                <PaneStrip
+                  label="Agent"
+                  onExpand={() => layout.setCollapsed("agent", false)}
+                />
+              ) : (
+                <aside className="flex min-h-0 min-w-0 flex-col bg-vc-raised">
+                  <PaneHeader
+                    label="Agent"
+                    chip={activeJobId ? `Job ${activeJobId.slice(0, 6)}` : undefined}
+                    onCollapse={() => layout.setCollapsed("agent", true)}
+                    actions={
+                      <AgentProviderSwitch
+                        provider={agentProvider}
+                        model={agentModel}
+                        onChange={(p, m) => {
+                          setAgentProvider(p);
+                          setAgentModel(m);
+                        }}
+                      />
+                    }
+                  />
+                  <div className="flex-1 min-h-0">
+                    {/* key by provider+model so the agent session is recreated
+                        from scratch when the user picks a different LLM. */}
+                    <AgentPanel
+                      key={`${agentProvider}::${agentModel}`}
+                      jobId={activeJobId}
+                      provider={agentProvider === "auto" ? undefined : agentProvider}
+                      model={agentModel || undefined}
+                    />
+                  </div>
+                </aside>
+              )}
+            </>
+          )}
+        </div>
+      )}
 
       {/* Mobile <lg — single-column stack, agent appears as bottom-sheet
           when visible (existing pattern). */}
-      <div className="flex flex-1 flex-col gap-4 overflow-auto p-4 lg:hidden">
-        {error && (
-          <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
-            {error}
-          </div>
-        )}
-        {showForm ? (
-          <JobForm onSubmit={handleSubmit} />
-        ) : (
-          <ProgressPanel jobId={activeJobId!} events={events} />
-        )}
-        {!showForm && completed && (
-          <ClipGallery
-            clips={clips}
-            sort={sort}
-            onSortChange={setSort}
-            onClipUpdated={handleClipUpdated}
-          />
-        )}
-        <PipelineSidebar onSelectJob={handleSelectJob} />
-        <Inspector />
-      </div>
+      {!isDesktop && (
+        <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
+          {error && (
+            <div className="rounded-lg border border-vc-error/40 bg-vc-error/10 px-4 py-3 text-sm text-vc-error">
+              {error}
+            </div>
+          )}
+          {showForm ? (
+            <JobForm onSubmit={handleSubmit} />
+          ) : (
+            <ProgressPanel jobId={activeJobId!} events={events} />
+          )}
+          {!showForm && completed && (
+            <ClipGallery
+              clips={clips}
+              sort={sort}
+              onSortChange={setSort}
+              onClipUpdated={handleClipUpdated}
+            />
+          )}
+          <PipelineSidebar onSelectJob={handleSelectJob} />
+          <Inspector />
+        </div>
+      )}
 
-      {layout.agentVisible && (
-        <div className="fixed inset-x-0 bottom-0 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc lg:hidden">
+      {!isDesktop && layout.agentVisible && (
+        <div className="fixed inset-x-0 bottom-0 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc">
           <AgentPanel jobId={activeJobId} />
         </div>
       )}
     </main>
   );
+}
+
+function useMediaQuery(query: string): boolean {
+  const [matches, setMatches] = useState(() => (
+    typeof window === "undefined" ? false : window.matchMedia(query).matches
+  ));
+
+  useEffect(() => {
+    const media = window.matchMedia(query);
+    setMatches(media.matches);
+
+    function handleChange(event: MediaQueryListEvent) {
+      setMatches(event.matches);
+    }
+
+    media.addEventListener("change", handleChange);
+    return () => media.removeEventListener("change", handleChange);
+  }, [query]);
+
+  return matches;
 }

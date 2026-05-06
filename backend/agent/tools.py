@@ -1,37 +1,46 @@
 """Tool registry for the agent runtime.
 
 Every entry is a JSON-schema spec dict with a bound ``fn(args: dict) -> Any``.
-The agent runtimes (`PydanticAIAgentRuntime`, `ClaudeOAuthAgentRuntime`) read
-``parameters`` to teach the LLM, then invoke ``fn`` when the model emits a
-tool call.
+The agent runtime reads ``parameters`` to teach the LLM, then invokes ``fn``
+when the model emits a tool call.
 
 The registry is split into three layers so the LLM can drive the dashboard
 end-to-end without UI interaction:
 
   Job lifecycle
-    list_jobs, get_job, create_job
+    list_jobs, get_job, get_job_status, get_job_transcript, create_job
   Clip operations
     list_clips, get_clip, patch_clip, set_clip_reaction, rerender_clip
   Brand templates / B-roll
-    list_brand_templates, get_brand_template, set_job_template,
-    list_broll_assets, search_pexels
+    list_brand_templates, get_brand_template, create_brand_template,
+    patch_brand_template, delete_brand_template, set_job_template,
+    list_broll_assets, get_broll_asset, register_broll_asset,
+    delete_broll_asset, search_pexels
   Prompt engineering
     refine_user_prompt — calls the configured LLM provider to upgrade the
     user's draft prompt into an OpusClip-quality brief.
 
-The shape stays declarative on purpose: swapping runtimes (Claude OAuth →
-Pydantic AI → custom) doesn't touch tool implementations.
+The shape stays declarative on purpose: swapping orchestration runtimes does
+not touch tool implementations.
 """
 from __future__ import annotations
 
 import threading
-from typing import Any, Callable
+from hashlib import sha256
+from typing import Any, Callable, TypeVar
 from uuid import uuid4
 
 from pydantic import BaseModel
 
 from ..job_store import JobStore
-from ..schemas import CreateJobRequest
+from ..schemas import (
+    BrandTemplatePatch,
+    BrandTemplateRequest,
+    BrollAssetRegister,
+    CreateJobRequest,
+)
+
+ModelT = TypeVar("ModelT", bound=BaseModel)
 
 
 # ── Pydantic → tool-schema adapter ────────────────────────────────────────────
@@ -62,6 +71,52 @@ def schema_from_model(
         "properties": props,
         "required": required,
     }
+
+
+def _with_id_schema(
+    schema: dict[str, Any],
+    *,
+    name: str,
+    spec: dict[str, Any],
+) -> dict[str, Any]:
+    """Return a copy of a model-derived schema with a required id field."""
+    props = dict(schema.get("properties") or {})
+    props[name] = spec
+    required = list(schema.get("required") or [])
+    if name not in required:
+        required.insert(0, name)
+    return {"type": "object", "properties": props, "required": required}
+
+
+def _validate_model(
+    model_cls: type[ModelT],
+    args: dict[str, Any],
+    *,
+    omit: tuple[str, ...] = (),
+) -> tuple[ModelT | None, str | None]:
+    try:
+        payload = model_cls(**{
+            key: value
+            for key, value in args.items()
+            if key not in omit and value is not None
+        })
+    except Exception as exc:  # pydantic.ValidationError
+        return None, f"invalid arguments: {exc}"
+    return payload, None
+
+
+def _create_job_schema() -> dict[str, Any]:
+    schema = schema_from_model(CreateJobRequest, omit=("output_dir", "temp_dir"))
+    props = dict(schema["properties"])
+    props["force_new"] = {
+        "type": "boolean",
+        "default": False,
+        "description": (
+            "Set true only when the user explicitly asks to run a duplicate job "
+            "with identical settings."
+        ),
+    }
+    return {"type": "object", "properties": props, "required": schema["required"]}
 
 
 # ── Public entry point ────────────────────────────────────────────────────────
@@ -105,6 +160,38 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "fn": _job_detail(store),
         },
         {
+            "name": "get_job_status",
+            "description": (
+                "Get lightweight status/progress for one job without returning clips. "
+                "Use this to answer 'is it done?', 'what is running?', or to poll a "
+                "queued/processing job."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"job_id": {"type": "string"}},
+                "required": ["job_id"],
+            },
+            "fn": _job_status(store),
+        },
+        {
+            "name": "get_job_transcript",
+            "description": (
+                "Return persisted transcript segments for a completed/running job. "
+                "Use this when the user asks what was said, wants a transcript excerpt, "
+                "or wants to choose clip windows from transcript text."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "job_id": {"type": "string"},
+                    "offset": {"type": "integer", "minimum": 0, "default": 0},
+                    "limit": {"type": "integer", "minimum": 1, "maximum": 200, "default": 40},
+                },
+                "required": ["job_id"],
+            },
+            "fn": _job_transcript(store),
+        },
+        {
             "name": "create_job",
             "description": (
                 "Submit a new clip-extraction job from chat. Use this when the user "
@@ -116,9 +203,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             # Schema derived from the same Pydantic model the HTTP route
             # validates against — one source of truth. output_dir/temp_dir
             # are backend-managed; we omit them from the LLM's surface.
-            "parameters": schema_from_model(
-                CreateJobRequest, omit=("output_dir", "temp_dir"),
-            ),
+            "parameters": _create_job_schema(),
             "fn": _create_job(store),
         },
 
@@ -226,6 +311,42 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "fn": _bind(store.get_template, lambda a: {"template_id": int(a["template_id"])}),
         },
         {
+            "name": "create_brand_template",
+            "description": (
+                "Create a saved brand/caption template. Use this when the user asks "
+                "to save a new style preset with fonts, caption colors, logo, CTA, "
+                "intro, or outro settings."
+            ),
+            "parameters": schema_from_model(BrandTemplateRequest),
+            "fn": _create_brand_template(store),
+        },
+        {
+            "name": "patch_brand_template",
+            "description": (
+                "Update fields on an existing brand template. Requires template_id. "
+                "Only use when the user explicitly asks to change a saved template."
+            ),
+            "parameters": _with_id_schema(
+                schema_from_model(BrandTemplatePatch),
+                name="template_id",
+                spec={"type": "integer"},
+            ),
+            "fn": _patch_brand_template(store),
+        },
+        {
+            "name": "delete_brand_template",
+            "description": (
+                "Delete a saved brand template by id. Only use when the user explicitly "
+                "asks to delete/remove a template."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"template_id": {"type": "integer"}},
+                "required": ["template_id"],
+            },
+            "fn": _delete_brand_template(store),
+        },
+        {
             "name": "set_job_template",
             "description": (
                 "Assign a brand template to an existing job. Future re-renders will "
@@ -251,6 +372,40 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
             "description": "List registered B-roll assets (uploads, URLs, Pexels picks).",
             "parameters": {"type": "object", "properties": {}, "required": []},
             "fn": lambda _a: store.list_broll_assets(),
+        },
+        {
+            "name": "get_broll_asset",
+            "description": "Fetch one registered B-roll asset by id.",
+            "parameters": {
+                "type": "object",
+                "properties": {"asset_id": {"type": "integer"}},
+                "required": ["asset_id"],
+            },
+            "fn": _get_broll_asset(store),
+        },
+        {
+            "name": "register_broll_asset",
+            "description": (
+                "Register a B-roll asset by URL or existing local path. Use this after "
+                "the user provides an asset URL/path, or after choosing a Pexels result. "
+                "For file uploads, the dashboard upload UI is still required."
+            ),
+            "parameters": schema_from_model(BrollAssetRegister),
+            "fn": _register_broll_asset(store),
+        },
+        {
+            "name": "delete_broll_asset",
+            "description": (
+                "Delete a registered B-roll asset by id. If it is an uploaded file, the "
+                "backend also removes the owned file from disk best-effort. Only use "
+                "when the user explicitly asks to delete/remove an asset."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {"asset_id": {"type": "integer"}},
+                "required": ["asset_id"],
+            },
+            "fn": _delete_broll_asset(store),
         },
         {
             "name": "search_pexels",
@@ -329,6 +484,54 @@ def _job_detail(store: JobStore) -> Callable:
     return call
 
 
+def _job_status(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        job_id = str(args["job_id"])
+        job = store.get_job(job_id)
+        if job is None:
+            return {"error": f"job not found: {job_id}"}
+        return {
+            "id": job["id"],
+            "status": job["status"],
+            "progress": job["progress"],
+            "message": job["message"],
+            "error": job.get("error"),
+            "clip_count": len(store.get_clips(job_id)),
+            "created_at": job["created_at"],
+            "updated_at": job["updated_at"],
+            "completed_at": job.get("completed_at"),
+        }
+    return call
+
+
+def _job_transcript(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        job_id = str(args["job_id"])
+        try:
+            transcript = store.get_job_transcript(job_id)
+        except ValueError as exc:
+            return {"error": str(exc)}
+        if transcript is None:
+            return {"error": f"job not found: {job_id}"}
+
+        segments = list(transcript.get("segments") or [])
+        offset = max(0, int(args.get("offset", 0)))
+        limit = min(200, max(1, int(args.get("limit", 40))))
+        page = segments[offset:offset + limit]
+        result = {
+            "job_id": job_id,
+            "segments": page,
+            "offset": offset,
+            "limit": limit,
+            "total_segments": len(segments),
+            "has_more": offset + limit < len(segments),
+        }
+        if not segments:
+            result["message"] = "transcript not persisted yet"
+        return result
+    return call
+
+
 def _patch_clip(store: JobStore) -> Callable:
     def call(args: dict[str, Any]) -> dict[str, Any]:
         clip_id = int(args.pop("clip_id"))
@@ -374,18 +577,37 @@ def _create_job(store: JobStore) -> Callable:
     def call(args: dict[str, Any]) -> dict[str, Any]:
         from .. import workers  # local — avoid circular import with worker/store
 
+        force_new = bool(args.get("force_new"))
+        payload_args = {
+            k: v for k, v in args.items()
+            if k != "force_new" and v is not None
+        }
+
         # Normalize through Pydantic to enforce ranges + defaults.
-        try:
-            payload = CreateJobRequest(**{
-                k: v for k, v in args.items() if v is not None
-            })
-        except Exception as exc:  # pydantic.ValidationError
-            return {"error": f"invalid arguments: {exc}"}
+        payload, error = _validate_model(CreateJobRequest, payload_args)
+        if error:
+            return {"error": error}
+        assert payload is not None
+
+        normalized = payload.model_dump(exclude={"output_dir", "temp_dir"})
+        idempotency_key = _stable_tool_key("create_job", normalized)
+        if not force_new:
+            existing = store.find_job_by_setting("_agent_idempotency_key", idempotency_key)
+            if existing is not None:
+                return {
+                    "job_id": existing["id"],
+                    "status": existing["status"],
+                    "status_url": f"/jobs/{existing['id']}",
+                    "events_url": f"/jobs/{existing['id']}/events",
+                    "settings": existing["settings"],
+                    "idempotent_replay": True,
+                }
 
         job_id = uuid4().hex
         settings = payload.model_dump()
         settings["output_dir"] = payload.output_dir or f"output/jobs/{job_id}"
         settings["temp_dir"] = payload.temp_dir or f"temp/jobs/{job_id}"
+        settings["_agent_idempotency_key"] = idempotency_key
         store.create_job(job_id, payload.source, settings)
 
         threading.Thread(
@@ -406,7 +628,6 @@ def _create_job(store: JobStore) -> Callable:
 
 def _set_job_template(store: JobStore) -> Callable:
     def call(args: dict[str, Any]) -> dict[str, Any]:
-        import json
         job_id = str(args["job_id"])
         template_id = args.get("template_id")
         job = store.get_job(job_id)
@@ -422,14 +643,101 @@ def _set_job_template(store: JobStore) -> Callable:
         settings["template_id"] = (
             None if template_id is None else int(template_id)
         )
-        # update_job whitelists fields, so write the JSON back via the raw
-        # settings_json column using the same connection helper used elsewhere.
-        with store._connect() as db:  # noqa: SLF001 — internal cross-method call
-            db.execute(
-                "UPDATE jobs SET settings_json = ?, updated_at = ? WHERE id = ?",
-                (json.dumps(settings, ensure_ascii=False), _now(), job_id),
-            )
+        store.update_job_settings(job_id, template_id=settings["template_id"])
         return {"job_id": job_id, "template_id": settings["template_id"]}
+    return call
+
+
+def _create_brand_template(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        payload, error = _validate_model(BrandTemplateRequest, args)
+        if error:
+            return {"error": error}
+        assert payload is not None
+
+        try:
+            return store.create_template(**payload.model_dump(exclude_none=True))
+        except ValueError as exc:
+            return {"error": str(exc)}
+    return call
+
+
+def _patch_brand_template(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        template_id = int(args["template_id"])
+        if store.get_template(template_id) is None:
+            return {"error": f"template not found: {template_id}"}
+
+        raw_updates = {
+            key: value
+            for key, value in args.items()
+            if key != "template_id" and value is not None
+        }
+        payload, error = _validate_model(BrandTemplatePatch, raw_updates)
+        if error:
+            return {"error": error}
+        assert payload is not None
+
+        return store.update_template(template_id, **payload.model_dump(exclude_none=True)) or {}
+    return call
+
+
+def _delete_brand_template(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        template_id = int(args["template_id"])
+        if not store.delete_template(template_id):
+            return {"error": f"template not found: {template_id}"}
+        return {"template_id": template_id, "deleted": True}
+    return call
+
+
+def _register_broll_asset(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        payload, error = _validate_model(BrollAssetRegister, args)
+        if error:
+            return {"error": error}
+        assert payload is not None
+
+        fields = payload.model_dump(exclude_none=True)
+        if not fields.get("source_url") and not fields.get("source_path"):
+            return {"error": "register requires source_url or source_path"}
+
+        try:
+            return store.create_broll_asset(**fields)
+        except ValueError as exc:
+            return {"error": str(exc)}
+    return call
+
+
+def _get_broll_asset(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        asset_id = int(args["asset_id"])
+        asset = store.get_broll_asset(asset_id)
+        if asset is None:
+            return {"error": f"broll asset not found: {asset_id}"}
+        return asset
+    return call
+
+
+def _delete_broll_asset(store: JobStore) -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        import os
+
+        asset_id = int(args["asset_id"])
+        asset = store.get_broll_asset(asset_id)
+        if asset is None:
+            return {"error": f"broll asset not found: {asset_id}"}
+        if not store.delete_broll_asset(asset_id):
+            return {"error": f"broll asset not found: {asset_id}"}
+
+        removed_file = False
+        if asset.get("source_type") == "upload" and asset.get("source_path"):
+            try:
+                os.remove(str(asset["source_path"]))
+                removed_file = True
+            except OSError:
+                removed_file = False
+        return {"asset_id": asset_id, "deleted": True, "removed_file": removed_file}
     return call
 
 
@@ -578,6 +886,11 @@ def _parse_refined_prompt(raw: str, draft: str) -> dict[str, Any]:
     }
 
 
-def _now() -> str:
-    from datetime import datetime, timezone
-    return datetime.now(timezone.utc).isoformat(timespec="microseconds")
+def _stable_tool_key(tool_name: str, payload: dict[str, Any]) -> str:
+    encoded = _json_dumps_sorted({"tool": tool_name, "payload": payload})
+    return sha256(encoded.encode("utf-8")).hexdigest()
+
+
+def _json_dumps_sorted(value: Any) -> str:
+    import json
+    return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
