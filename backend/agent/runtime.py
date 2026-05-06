@@ -1,4 +1,4 @@
-"""Agent runtime — Protocol + default stub + Claude-OAuth + Pydantic AI shell.
+"""Agent runtime — Protocol + default stub + Claude-OAuth + Pydantic AI adapter.
 
 The runtime turns a user message + history into an async stream of
 :class:`AgentEvent` instances. Routes (`backend/routes/agent.py`) consume
@@ -151,20 +151,42 @@ class StubAgentRuntime:
         yield DoneEvent()
 
 
-# ── Pydantic AI adapter (lazy import) ─────────────────────────────────────────
+# ── Pydantic AI adapter ───────────────────────────────────────────────────────
+
+# Map our internal provider names to pydantic-ai's ``provider:model`` prefixes.
+# Anthropic/OpenAI/Google use the SDK key envs directly when the prefix matches.
+_PYDANTIC_AI_PROVIDER_PREFIX = {
+    "openai":       "openai",
+    "anthropic":    "anthropic",
+    "anthropic_api": "anthropic",
+    "gemini":       "google-gla",
+    "google":       "google-gla",
+    "groq":         "groq",
+    "mistral":      "mistral",
+    "cohere":       "cohere",
+    "openrouter":   "openrouter",
+    "deepseek":     "deepseek",
+    "xai":          "xai",
+}
+
 
 class PydanticAIAgentRuntime:
-    """Adapter that delegates to a ``pydantic_ai.Agent``.
+    """Production runtime backed by ``pydantic_ai.Agent``.
 
-    This is the production runtime. It is instantiated only when the user
-    explicitly opts in (``CLIPER_AGENT_RUNTIME=pydantic_ai``) and pydantic-ai
-    is installed.
+    Streams text deltas + native tool-use loop across any pydantic-ai
+    supported provider (OpenAI / Anthropic / Google / Groq / Mistral /
+    Cohere / OpenRouter / Deepseek / xAI). Provider auto-routes via the
+    standard ``*_API_KEY`` env vars — no per-provider client wiring.
 
-    The implementation is intentionally a thin shell — it documents the shape
-    a real wiring should take. Filling it in is a follow-up task that owns
-    Pydantic AI's actual API surface (``Agent.run_stream``, ``@agent.tool``
-    decorators, ``deps_type``). Until then, calling this raises with a clear
-    explanation.
+    Tool handling: each spec in ``tools`` is converted to a callable with a
+    dynamic ``__signature__`` so pydantic-ai's introspection produces the
+    correct JSON schema for the LLM. The callable forwards keyword args to
+    the spec's bound ``fn(args: dict)`` so existing JobStore-backed tools
+    work unchanged.
+
+    Streaming: uses ``agent.iter()`` to walk the agent graph node-by-node
+    so we can intercept ``FunctionToolCallEvent`` / ``FunctionToolResultEvent``
+    alongside the text deltas.
     """
 
     def __init__(self) -> None:
@@ -176,7 +198,7 @@ class PydanticAIAgentRuntime:
                 "Install with: pip install pydantic-ai"
             ) from e
 
-    async def stream(  # type: ignore[empty-body]
+    async def stream(
         self,
         *,
         user_text: str,
@@ -186,27 +208,123 @@ class PydanticAIAgentRuntime:
         tools: list[dict],
         deps: Any | None = None,
     ) -> AsyncIterator[AgentEvent]:
-        # TODO: Pydantic-AI wiring lives here.
-        #
-        # Sketch (see docs/agent-runtime.md):
-        #
-        #   from pydantic_ai import Agent
-        #   agent = Agent(f"{provider}:{model}", deps_type=type(deps))
-        #   for spec in tools:
-        #       agent._register_tool(spec)   # via @agent.tool
-        #   async with agent.run_stream(user_text, message_history=history, deps=deps) as result:
-        #       async for delta in result.stream_text(delta=True):
-        #           yield TokenEvent(text=delta)
-        #       usage = result.usage()
-        #       yield TokensUsedEvent(in_=usage.request_tokens, out=usage.response_tokens, cost_usd=...)
-        #       yield DoneEvent()
-        raise NotImplementedError(
-            "PydanticAIAgentRuntime.stream is a documented shell. "
-            "Implement against pydantic_ai.Agent — see docs/agent-runtime.md."
-        )
-        # Make this a proper async generator type
-        if False:  # pragma: no cover
-            yield TokenEvent(text="")  # type: ignore[unreachable]
+        try:
+            from pydantic_ai import Agent, Tool
+            from pydantic_ai.messages import (
+                PartDeltaEvent,
+                PartStartEvent,
+                TextPart,
+                TextPartDelta,
+                FunctionToolCallEvent,
+                FunctionToolResultEvent,
+            )
+        except ImportError as e:
+            yield ErrorEvent(error=f"pydantic-ai not installed: {e}")
+            yield DoneEvent()
+            return
+
+        try:
+            model_id = _build_pydantic_ai_model_id(provider, model)
+        except ValueError as e:
+            yield ErrorEvent(error=str(e))
+            yield DoneEvent()
+            return
+
+        # Convert tool specs → pydantic-ai Tool instances.
+        pa_tools: list[Tool] = []
+        for spec in tools or []:
+            wrapper = _make_pydantic_tool_wrapper(spec)
+            if wrapper is None:
+                continue
+            pa_tools.append(Tool(
+                wrapper,
+                name=spec["name"],
+                description=spec.get("description") or "",
+            ))
+
+        agent = Agent(model_id, tools=pa_tools)
+
+        message_history = _history_to_pydantic_ai_messages(history)
+
+        text_acc = ""
+        tool_call_index: dict[str, dict] = {}
+        usage_in = 0
+        usage_out = 0
+
+        try:
+            async with agent.iter(
+                user_text, message_history=message_history,
+            ) as run:
+                async for node in run:
+                    # Model-request node streams text + tool-call deltas
+                    if Agent.is_model_request_node(node):
+                        async with node.stream(run.ctx) as request_stream:
+                            async for ev in request_stream:
+                                if isinstance(ev, PartStartEvent):
+                                    if isinstance(ev.part, TextPart) and ev.part.content:
+                                        text_acc += ev.part.content
+                                        yield TokenEvent(text=ev.part.content)
+                                elif isinstance(ev, PartDeltaEvent):
+                                    if isinstance(ev.delta, TextPartDelta):
+                                        text_acc += ev.delta.content_delta
+                                        yield TokenEvent(text=ev.delta.content_delta)
+                    # Tool-call / tool-result events come through the
+                    # call_tools node
+                    elif Agent.is_call_tools_node(node):
+                        async with node.stream(run.ctx) as tool_stream:
+                            async for ev in tool_stream:
+                                if isinstance(ev, FunctionToolCallEvent):
+                                    tc_id = ev.tool_call_id
+                                    tc = {
+                                        "id": tc_id,
+                                        "name": ev.part.tool_name,
+                                        "argsJson": json.dumps(ev.part.args, ensure_ascii=False)
+                                            if not isinstance(ev.part.args, str)
+                                            else ev.part.args,
+                                        "status": "running",
+                                    }
+                                    tool_call_index[tc_id] = tc
+                                    yield ToolCallEvent(tool_call=tc)
+                                elif isinstance(ev, FunctionToolResultEvent):
+                                    tc_id = ev.tool_call_id
+                                    content = getattr(ev.result, "content", ev.result)
+                                    is_error = bool(getattr(ev.result, "is_error", False))
+                                    payload = (
+                                        json.dumps(content, ensure_ascii=False, default=str)
+                                        if not isinstance(content, str)
+                                        else content
+                                    )
+                                    if is_error:
+                                        yield ToolErrorEvent(
+                                            tool_call_id=tc_id,
+                                            error=payload,
+                                        )
+                                    else:
+                                        yield ToolResultEvent(
+                                            tool_call_id=tc_id,
+                                            result_json=payload,
+                                            latency_ms=0,  # pydantic-ai doesn't expose per-tool latency
+                                        )
+
+            # Final usage tally — Agent run object exposes a usage accessor.
+            try:
+                usage = run.usage()
+                usage_in = int(getattr(usage, "request_tokens", 0) or 0)
+                usage_out = int(getattr(usage, "response_tokens", 0) or 0)
+            except Exception:
+                pass
+        except Exception as exc:  # noqa: BLE001
+            yield ErrorEvent(error=str(exc))
+            yield DoneEvent()
+            return
+
+        if usage_in or usage_out:
+            yield TokensUsedEvent(
+                in_=usage_in,
+                out=usage_out,
+                cost_usd=_estimate_cost(model or "", usage_in, usage_out),
+            )
+        yield DoneEvent()
 
 
 # ── ClaudeOAuthAgentRuntime — Anthropic Messages API via Claude Code login ───
@@ -404,6 +522,111 @@ class ClaudeOAuthAgentRuntime:
 
 
 # ── Helpers for the OAuth runtime ──────────────────────────────────────────────
+
+def _build_pydantic_ai_model_id(provider: str, model: str) -> str:
+    """Resolve our (provider, model) pair to pydantic-ai's ``provider:model`` id.
+
+    Defaults to passing ``model`` through as-is if ``provider`` doesn't map to
+    a known pydantic-ai prefix — pydantic-ai will then try to infer the
+    provider from the model id itself (e.g. ``gpt-4o`` → openai).
+    """
+    if not model:
+        raise ValueError(
+            "PydanticAIAgentRuntime requires an explicit model. "
+            "Pass model= to AgentRuntime.stream or set CLIPER_AGENT_MODEL."
+        )
+    if ":" in model:  # already prefixed
+        return model
+    prefix = _PYDANTIC_AI_PROVIDER_PREFIX.get((provider or "").lower())
+    if prefix:
+        return f"{prefix}:{model}"
+    return model  # let pydantic-ai infer
+
+
+def _make_pydantic_tool_wrapper(spec: dict) -> Any:
+    """Wrap a JobStore-backed tool spec so pydantic-ai can introspect it.
+
+    Pydantic AI builds the tool's JSON schema from the wrapper's
+    ``inspect.signature``. We construct a kwargs-only signature whose
+    parameter names + types come from the spec's ``parameters`` JSON schema,
+    then override ``__signature__`` so pydantic-ai sees the right shape.
+
+    The wrapper forwards the kwargs to the spec's bound ``fn(args: dict)`` so
+    existing tool implementations work unchanged.
+    """
+    import inspect
+
+    fn = spec.get("fn")
+    if not callable(fn):
+        return None
+
+    schema = spec.get("parameters") or {}
+    props: dict = schema.get("properties") or {}
+    required: set = set(schema.get("required") or [])
+
+    type_map = {
+        "string": str,
+        "integer": int,
+        "number": float,
+        "boolean": bool,
+        "array": list,
+        "object": dict,
+    }
+
+    sig_params: list[inspect.Parameter] = []
+    for name, prop in props.items():
+        py_type = type_map.get((prop or {}).get("type") or "string", str)
+        default = inspect.Parameter.empty
+        if name not in required:
+            default = (prop or {}).get("default", None)
+        sig_params.append(inspect.Parameter(
+            name=name,
+            kind=inspect.Parameter.KEYWORD_ONLY,
+            annotation=py_type,
+            default=default,
+        ))
+
+    def wrapper(**kwargs: Any) -> Any:
+        return fn(kwargs)
+
+    wrapper.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+        parameters=sig_params,
+        return_annotation=Any,
+    )
+    wrapper.__name__ = spec["name"]
+    wrapper.__doc__ = spec.get("description") or ""
+    return wrapper
+
+
+def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
+    """Convert our agent_messages rows to pydantic-ai ModelMessage list."""
+    try:
+        from pydantic_ai.messages import (
+            ModelRequest,
+            ModelResponse,
+            TextPart,
+            UserPromptPart,
+        )
+    except ImportError:
+        return []
+
+    out: list = []
+    for h in history:
+        role = h.get("role")
+        content = h.get("content")
+        text = (
+            content.get("text", "") if isinstance(content, dict) else str(content or "")
+        )
+        if not text or not text.strip():
+            continue
+        if role == "user":
+            out.append(ModelRequest(parts=[UserPromptPart(content=text)]))
+        elif role == "assistant":
+            out.append(ModelResponse(parts=[TextPart(content=text)]))
+        # tool / system rows skipped — pydantic-ai's tool-result history is
+        # rebuilt by the agent itself when re-invoking tools.
+    return out
+
 
 def _history_to_anthropic_messages(history: list[dict]) -> list[dict]:
     """Map our stored agent_messages rows to Anthropic message dicts."""

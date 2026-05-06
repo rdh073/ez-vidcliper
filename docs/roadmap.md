@@ -11,7 +11,7 @@ This roadmap prioritizes turning the current working pipeline into an OpusClip-l
 | 2 | Dashboard | ✅ Full (Zustand + 3-pane: PipelineSidebar / Workspace / Inspector or AgentPanel) |
 | 3 | Clip Review and Re-Render | ✅ Done (PATCH /clips, POST /clips/{id}/rerender, like/dislike, sort, in-Inspector edit form) |
 | 4 | Brand Templates | ✅ Done (caption styling + logo/CTA overlays + intro/outro stitch + aspect ratio presets 9:16/1:1/16:9) |
-| Bonus | Sidebar Agent Assistant | ✅ Frontend tree + backend routes + StubAgentRuntime + ClaudeOAuthAgentRuntime (streaming + tool-use loop, free for Claude Code subscribers); PydanticAIAgentRuntime is a documented shell |
+| Bonus | Sidebar Agent Assistant | ✅ Frontend tree + backend routes + StubAgentRuntime + ClaudeOAuthAgentRuntime + PydanticAIAgentRuntime (streaming + tool-use loop, multi-provider via pydantic-ai) |
 | 5 | Better Scoring and Metadata | ✅ Done (hook/flow/value/trend sub-scores, caption/hashtags/cta, user_prompt) |
 | 6 | Smarter Reframe | ✅ Done (face/blur/center + split podcast layout + multi-speaker stacked layout; SCRFD/MediaPipe/Haar dispatch + deadzone smoothing) |
 | 7 | B-Roll and Export | ✅ Done (per-clip thumbnails, B-roll asset library + upload/Pexels search, ffmpeg overlay+crossfade, FCPXML editor handoff) |
