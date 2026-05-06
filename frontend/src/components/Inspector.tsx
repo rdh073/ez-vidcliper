@@ -14,13 +14,15 @@ import { useEffect, useState } from "react";
 import { useAppStore, useSelectedClip } from "../store/useAppStore";
 import { JobSettingsPanel } from "./inspector/JobSettingsPanel";
 import { BrandTemplatePanel } from "./inspector/BrandTemplatePanel";
+import { BrollPanel } from "./inspector/BrollPanel";
 import { SelectedClipPanel } from "./inspector/SelectedClipPanel";
 
-type Tab = "job" | "brand" | "clip";
+type Tab = "job" | "brand" | "broll" | "clip";
 
 const LABELS: Record<Tab, string> = {
   job: "Job",
   brand: "Brand",
+  broll: "B-roll",
   clip: "Clip",
 };
 
@@ -46,7 +48,7 @@ export function Inspector() {
           Inspector
         </p>
         <nav className="flex gap-1" role="tablist">
-          {(["job", "brand", "clip"] as Tab[]).map((t) => (
+          {(["job", "brand", "broll", "clip"] as Tab[]).map((t) => (
             <button
               key={t}
               type="button"
@@ -73,6 +75,7 @@ export function Inspector() {
       <div className="flex-1 overflow-auto p-4" role="tabpanel">
         {tab === "job" && <JobSettingsPanel />}
         {tab === "brand" && <BrandTemplatePanel />}
+        {tab === "broll" && <BrollPanel />}
         {tab === "clip" && <SelectedClipPanel />}
       </div>
     </aside>

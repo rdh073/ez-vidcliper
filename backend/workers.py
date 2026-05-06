@@ -139,6 +139,7 @@ def rerender_clip(store: JobStore, clip_id: int) -> None:
         clip_id,
         clip_path=new_info["clip_path"],
         srt_path=new_info["srt_path"],
+        thumbnail_path=str(new_info.get("thumbnail_path", "")),
         duration=new_info["duration"],
         format=new_info["format"],
         reframe=new_info["reframe"],
@@ -162,4 +163,6 @@ def _hydrate_highlight(clip: dict[str, Any]) -> dict[str, Any]:
         "caption": persisted.get("caption", ""),
         "hashtags": persisted.get("hashtags") or [],
         "cta": persisted.get("cta", ""),
+        # Phase 7 — preserve any B-roll the user attached so rerender keeps it
+        "broll_placements": persisted.get("broll_placements") or [],
     }

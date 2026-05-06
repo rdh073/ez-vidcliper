@@ -78,6 +78,41 @@ export interface Job {
   clip_count?: number;
 }
 
+export interface BrollPlacement {
+  asset_id?: number;
+  asset_path: string;
+  start_t: number;
+  end_t: number;
+  opacity?: number;
+  scale_pct?: number;
+}
+
+export interface BrollAsset {
+  id: number;
+  name: string;
+  source_type: "upload" | "url" | "pexels";
+  source_path: string;
+  source_url: string;
+  duration: number;
+  width: number;
+  height: number;
+  keywords: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PexelsResult {
+  id: number;
+  duration: number;
+  width: number;
+  height: number;
+  thumbnail: string;
+  preview: string;
+  download: string;
+  page_url: string;
+  user: string;
+}
+
 export interface Clip {
   id: number;
   job_id: string;
@@ -93,6 +128,7 @@ export interface Clip {
   reframe: string;
   clip_path: string;
   srt_path: string;
+  thumbnail_path: string;
   liked: number | null;
   metadata: Record<string, unknown> & {
     hook_score?: number;
@@ -103,6 +139,7 @@ export interface Clip {
     caption?: string;
     hashtags?: string[];
     cta?: string;
+    broll_placements?: BrollPlacement[];
   };
 }
 

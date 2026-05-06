@@ -17,6 +17,7 @@ from pipeline.subtitle_styler import generate_karaoke_ass
 from pipeline.clipper import cut_clip, export_srt, sanitize_filename
 from pipeline._filter_graph import resolve_target_dims
 from pipeline._stitch import stitch_intro_outro
+from pipeline._thumbnail import extract_thumbnail
 
 
 @dataclass(frozen=True)
@@ -101,6 +102,10 @@ def render_clip(
             template=options.template,
         )
 
+    # B-roll placements (Phase 7) — picked up from highlight metadata. Empty
+    # list disables the feature; missing entirely also disables.
+    broll_placements = list(highlight.get("broll_placements") or [])
+
     hook = str(highlight.get("hook", ""))
     cut_clip(
         video_path, start, end, clip_path,
@@ -109,6 +114,7 @@ def render_clip(
         hook_text=hook if options.hook_overlay else None,
         face_centers=face_centers,
         speaker_centers=speaker_centers,
+        broll_placements=broll_placements,
         template=options.template,
         in_w=in_w, in_h=in_h,
         temp_dir=options.temp_dir,
@@ -129,6 +135,13 @@ def render_clip(
     clip_segments = [s for s in segments if s["end"] > start and s["start"] < end]
     srt_path = clip_path.replace(".mp4", ".srt")
     export_srt(clip_segments, srt_path, offset=start)
+
+    # Thumbnail at midpoint — best-effort; "" if ffmpeg fails.
+    thumb_path = extract_thumbnail(
+        clip_path,
+        clip_path.replace(".mp4", "_thumb.jpg"),
+        at_seconds=(end - start) / 2.0,
+    )
 
     overall = int(highlight.get("overall_score", highlight.get("virality_score", 0)) or 0)
 
@@ -156,4 +169,7 @@ def render_clip(
         "reframe": effective_reframe,
         "clip_path": clip_path,
         "srt_path": srt_path,
+        "thumbnail_path": thumb_path,
+        # Persist what was rendered so the dashboard / rerender can re-apply.
+        "broll_placements": broll_placements,
     }

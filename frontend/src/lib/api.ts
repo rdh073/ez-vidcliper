@@ -4,10 +4,12 @@
  */
 import type {
   BrandTemplate,
+  BrollAsset,
   Clip,
   CreateJobRequest,
   Job,
   JobDetail,
+  PexelsResult,
   ProgressEvent,
   SortMode,
 } from "../types";
@@ -63,7 +65,7 @@ export const api = {
       { method: "POST" },
     ),
 
-  clipFileUrl: (id: number, kind: "mp4" | "srt") =>
+  clipFileUrl: (id: number, kind: "mp4" | "srt" | "thumb") =>
     `${BASE}/clips/${id}/file?kind=${kind}`,
 
   // ── Brand templates ────────────────────────────────────────────────────────
@@ -87,6 +89,48 @@ export const api = {
     fetch(`${BASE}/brand-templates/${id}`, { method: "DELETE" }).then(
       (r) => { if (!r.ok && r.status !== 204) throw new Error(`${r.status}`); },
     ),
+
+  // ── B-roll assets (Phase 7) ────────────────────────────────────────────────
+
+  listBroll: () => request<{ assets: BrollAsset[] }>("/broll"),
+
+  registerBroll: (body: {
+    name: string;
+    source_type?: "upload" | "url" | "pexels";
+    source_path?: string;
+    source_url?: string;
+    duration?: number;
+    width?: number;
+    height?: number;
+    keywords?: string;
+  }) =>
+    request<BrollAsset>("/broll", {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  uploadBroll: async (name: string, file: File): Promise<BrollAsset> => {
+    const fd = new FormData();
+    fd.append("name", name);
+    fd.append("file", file);
+    const r = await fetch(`${BASE}/broll/upload`, { method: "POST", body: fd });
+    if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
+    return (await r.json()) as BrollAsset;
+  },
+
+  deleteBroll: (id: number) =>
+    fetch(`${BASE}/broll/${id}`, { method: "DELETE" }).then(
+      (r) => { if (!r.ok && r.status !== 204) throw new Error(`${r.status}`); },
+    ),
+
+  searchPexels: (query: string, opts?: {
+    per_page?: number;
+    orientation?: "portrait" | "landscape" | "square";
+  }) =>
+    request<{ query: string; results: PexelsResult[] }>("/broll/search/pexels", {
+      method: "POST",
+      body: JSON.stringify({ query, ...opts }),
+    }),
 
   /** Subscribe to live job progress via SSE. Returns an unsubscribe fn. */
   subscribeProgress(

@@ -64,6 +64,9 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
       <div className="aspect-[9/16] overflow-hidden rounded-xl bg-vc-soft">
         <video
           src={api.clipFileUrl(clip.id, "mp4")}
+          poster={
+            clip.thumbnail_path ? api.clipFileUrl(clip.id, "thumb") : undefined
+          }
           controls
           preload="metadata"
           className="h-full w-full object-contain"

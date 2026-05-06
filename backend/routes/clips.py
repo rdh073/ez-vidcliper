@@ -53,18 +53,27 @@ def react_clip(clip_id: int, payload: ClipReactionRequest) -> dict[str, object]:
 @router.get("/clips/{clip_id}/file")
 def stream_clip_file(
     clip_id: int,
-    kind: Literal["mp4", "srt"] = Query("mp4"),
+    kind: Literal["mp4", "srt", "thumb"] = Query("mp4"),
 ):
-    """Stream the rendered MP4 or SRT for a clip."""
+    """Stream the rendered MP4, SRT, or JPEG thumbnail for a clip."""
     clip = get_store().get_clip(clip_id)
     if clip is None:
         raise HTTPException(status_code=404, detail="clip not found")
-    path = clip["clip_path"] if kind == "mp4" else clip["srt_path"]
+    path_by_kind = {
+        "mp4": clip["clip_path"],
+        "srt": clip["srt_path"],
+        "thumb": clip.get("thumbnail_path", ""),
+    }
+    path = path_by_kind[kind]
     if not path:
         raise HTTPException(status_code=404, detail=f"{kind} not available")
     if not os.path.exists(path):
         raise HTTPException(status_code=404, detail=f"{kind} file missing on disk")
-    media = "video/mp4" if kind == "mp4" else "application/x-subrip"
+    media = {
+        "mp4": "video/mp4",
+        "srt": "application/x-subrip",
+        "thumb": "image/jpeg",
+    }[kind]
     return FileResponse(path, media_type=media, filename=os.path.basename(path))
 
 

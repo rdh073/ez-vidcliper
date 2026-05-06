@@ -178,6 +178,18 @@ def run_pipeline_with_context(
     with open(meta_path, "w", encoding="utf-8") as f:
         json.dump(results, f, ensure_ascii=False, indent=2)
 
+    # 7b. FCPXML editor handoff (Phase 7) — best-effort; "" on failure.
+    from pipeline._fcpxml import export_fcpxml
+    source_dur = max((float(r.get("end", 0) or 0) for r in results), default=0.0)
+    fcpxml_path = export_fcpxml(
+        source_video_path=video_path,
+        source_duration=source_dur,
+        clips=results,
+        output_path=os.path.join(output_dir, "clips_timeline.fcpxml"),
+    )
+    if fcpxml_path:
+        emit("metadata", 99, "Wrote clips_timeline.fcpxml for editors")
+
     emit("done", 100, f"Completed {len(results)} clips at {output_dir}")
     return {
         "clips": results,

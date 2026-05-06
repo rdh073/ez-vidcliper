@@ -55,6 +55,7 @@ class JobStore:
                     reframe TEXT NOT NULL DEFAULT '',
                     clip_path TEXT NOT NULL DEFAULT '',
                     srt_path TEXT NOT NULL DEFAULT '',
+                    thumbnail_path TEXT NOT NULL DEFAULT '',
                     liked INTEGER,
                     metadata_json TEXT NOT NULL,
                     created_at TEXT NOT NULL,
@@ -100,6 +101,20 @@ class JobStore:
                 CREATE INDEX IF NOT EXISTS idx_agent_msg_session
                     ON agent_messages(session_id, id);
 
+                CREATE TABLE IF NOT EXISTS broll_assets (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    name TEXT NOT NULL,
+                    source_type TEXT NOT NULL DEFAULT 'upload',
+                    source_path TEXT NOT NULL DEFAULT '',
+                    source_url TEXT NOT NULL DEFAULT '',
+                    duration REAL NOT NULL DEFAULT 0,
+                    width INTEGER NOT NULL DEFAULT 0,
+                    height INTEGER NOT NULL DEFAULT 0,
+                    keywords TEXT NOT NULL DEFAULT '',
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS brand_templates (
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     name TEXT NOT NULL,
@@ -143,6 +158,7 @@ class JobStore:
                 ("reason", "ALTER TABLE clips ADD COLUMN reason TEXT NOT NULL DEFAULT ''"),
                 ("liked", "ALTER TABLE clips ADD COLUMN liked INTEGER"),
                 ("updated_at", "ALTER TABLE clips ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''"),
+                ("thumbnail_path", "ALTER TABLE clips ADD COLUMN thumbnail_path TEXT NOT NULL DEFAULT ''"),
             ]:
                 try:
                     db.execute(ddl)
@@ -203,8 +219,8 @@ class JobStore:
                     INSERT INTO clips (
                         job_id, clip_index, title, hook, reason, virality_score,
                         start, end, duration, format, reframe, clip_path,
-                        srt_path, metadata_json, created_at, updated_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        srt_path, thumbnail_path, metadata_json, created_at, updated_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     """,
                     (
                         job_id,
@@ -220,6 +236,7 @@ class JobStore:
                         str(clip.get("reframe", "")),
                         str(clip.get("clip_path", "")),
                         str(clip.get("srt_path", "")),
+                        str(clip.get("thumbnail_path", "")),
                         json.dumps(clip, ensure_ascii=False),
                         now,
                         now,
@@ -300,7 +317,7 @@ class JobStore:
         allowed = {
             "title", "hook", "reason", "start", "end", "duration",
             "virality_score", "format", "reframe",
-            "clip_path", "srt_path", "liked", "metadata_json",
+            "clip_path", "srt_path", "thumbnail_path", "liked", "metadata_json",
         }
         updates = {k: v for k, v in fields.items() if k in allowed}
         if not updates:
@@ -392,6 +409,60 @@ class JobStore:
         with self._connect() as db:
             cur = db.execute(
                 "DELETE FROM brand_templates WHERE id = ?", (template_id,)
+            )
+        return cur.rowcount > 0
+
+    # ── B-roll assets (Phase 7) ───────────────────────────────────────────────
+
+    _BROLL_FIELDS = (
+        "name", "source_type", "source_path", "source_url",
+        "duration", "width", "height", "keywords",
+    )
+
+    def create_broll_asset(self, **fields: Any) -> dict[str, Any]:
+        if not fields.get("name"):
+            raise ValueError("broll asset name is required")
+        cols = ["name"]
+        values: list[Any] = [str(fields["name"])]
+        for col in self._BROLL_FIELDS:
+            if col == "name":
+                continue
+            if col in fields and fields[col] is not None:
+                cols.append(col)
+                values.append(fields[col])
+        cols.extend(["created_at", "updated_at"])
+        now = _now()
+        values.extend([now, now])
+        placeholders = ", ".join("?" for _ in cols)
+        with self._connect() as db:
+            cur = db.execute(
+                f"INSERT INTO broll_assets ({', '.join(cols)}) VALUES ({placeholders})",
+                values,
+            )
+            aid = cur.lastrowid
+        result = self.get_broll_asset(int(aid))
+        if result is None:
+            raise RuntimeError("failed to create broll asset")
+        return result
+
+    def list_broll_assets(self) -> list[dict[str, Any]]:
+        with self._connect() as db:
+            rows = db.execute(
+                "SELECT * FROM broll_assets ORDER BY id DESC"
+            ).fetchall()
+        return [dict(r) for r in rows]
+
+    def get_broll_asset(self, asset_id: int) -> dict[str, Any] | None:
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT * FROM broll_assets WHERE id = ?", (asset_id,)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def delete_broll_asset(self, asset_id: int) -> bool:
+        with self._connect() as db:
+            cur = db.execute(
+                "DELETE FROM broll_assets WHERE id = ?", (asset_id,)
             )
         return cur.rowcount > 0
 

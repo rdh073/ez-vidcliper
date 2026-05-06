@@ -10,7 +10,7 @@ from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from .routes import agent, clips, jobs, system, templates
+from .routes import agent, broll, clips, jobs, system, templates
 from .store_singleton import store
 
 
@@ -41,7 +41,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    for module in (system, jobs, clips, templates, agent):
+    for module in (system, jobs, clips, templates, agent, broll):
         app.include_router(module.router)
 
     return app

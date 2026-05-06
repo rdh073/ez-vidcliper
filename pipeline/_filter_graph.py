@@ -44,6 +44,7 @@ def build_filter_graph(
     aspect_ratio: str = "9:16",
     clip_duration: float | None = None,
     speaker_centers: list[float] | None = None,
+    broll_placements: list[dict] | None = None,
 ) -> tuple[str, bool]:
     """Build a ``filter_complex`` graph that takes [0:v] and produces [vout].
 
@@ -174,6 +175,39 @@ def build_filter_graph(
         ass_arg = f"ass={ff_escape(karaoke_ass_path)}"
         chain.append(f"[{last_label}]{ass_arg}[vkar]")
         last_label = "vkar"
+
+    # 3.5) B-roll overlays (Phase 7) — each placement loads via `movie`,
+    # crossfades 0.3s in/out, then overlays for [start_t, end_t] of the clip.
+    for i, p in enumerate(broll_placements or []):
+        asset_path = str(p.get("asset_path") or "").strip()
+        if not asset_path or not os.path.exists(asset_path):
+            continue
+        start_t = max(0.0, float(p.get("start_t", 0.0)))
+        end_t = max(start_t + 0.5, float(p.get("end_t", start_t + 3.0)))
+        dur = end_t - start_t
+        opacity = max(0.0, min(1.0, float(p.get("opacity", 1.0))))
+        scale_pct = max(0.1, min(1.0, float(p.get("scale_pct", 1.0))))
+        broll_w = max(8, int(round(target_w * scale_pct)))
+        fade_d = min(0.3, dur / 4.0)  # cap fade so very short windows still work
+        # Shift the broll's PTS so its own t=0 maps to output t=start_t; that
+        # way fade_in starts when the overlay first mixes in.
+        chain.append(
+            f"movie={ff_escape(asset_path)},"
+            f"trim=duration={dur:.3f},"
+            f"setpts=PTS-STARTPTS+{start_t:.3f}/TB,"
+            "format=rgba,"
+            f"fade=t=in:st={start_t:.3f}:d={fade_d:.3f}:alpha=1,"
+            f"fade=t=out:st={(end_t - fade_d):.3f}:d={fade_d:.3f}:alpha=1,"
+            f"colorchannelmixer=aa={opacity:.2f},"
+            f"scale={broll_w}:-1[brl{i}]"
+        )
+        next_label = f"vbrl{i}"
+        chain.append(
+            f"[{last_label}][brl{i}]"
+            f"overlay=(W-w)/2:(H-h)/2:"
+            f"enable='between(t,{start_t:.3f},{end_t:.3f})'[{next_label}]"
+        )
+        last_label = next_label
 
     # 4) Logo overlay (Phase 4) — uses ffmpeg `movie` virtual source so the
     # caller doesn't need to add a second -i input.

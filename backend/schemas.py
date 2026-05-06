@@ -114,6 +114,27 @@ class BrandTemplatePatch(_TemplateFields):
     name: str | None = Field(None, min_length=1, max_length=80)
 
 
+# ── B-roll assets (Phase 7) ───────────────────────────────────────────────────
+
+class BrollAssetRegister(BaseModel):
+    """Register a B-roll asset by URL or local path. For multipart upload use
+    the dedicated POST /broll/upload endpoint."""
+    name: str = Field(..., min_length=1, max_length=120)
+    source_type: Literal["upload", "url", "pexels"] = "url"
+    source_path: str | None = Field(None, max_length=500)
+    source_url: str | None = Field(None, max_length=500)
+    duration: float | None = Field(None, ge=0)
+    width: int | None = Field(None, ge=0)
+    height: int | None = Field(None, ge=0)
+    keywords: str | None = Field(None, max_length=500)
+
+
+class PexelsSearchRequest(BaseModel):
+    query: str = Field(..., min_length=1, max_length=120)
+    per_page: int = Field(8, ge=1, le=24)
+    orientation: Literal["portrait", "landscape", "square"] | None = None
+
+
 # ── Helpers ────────────────────────────────────────────────────────────────────
 
 def model_to_dict(model: BaseModel) -> dict[str, object]:
