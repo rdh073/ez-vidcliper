@@ -32,6 +32,8 @@ def run_pipeline(
     temp_dir: str = "temp",
     user_prompt: Optional[str] = None,
     transcriber: Optional[str] = None,
+    llm_provider: Optional[str] = None,
+    llm_model: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
 ) -> list[dict]:
     """OpusClip-style pipeline. Returns just the clip metadata list."""
@@ -43,6 +45,8 @@ def run_pipeline(
         output_dir=output_dir, temp_dir=temp_dir,
         user_prompt=user_prompt,
         transcriber=transcriber,
+        llm_provider=llm_provider,
+        llm_model=llm_model,
         on_progress=on_progress,
     )["clips"]
 
@@ -61,6 +65,8 @@ def run_pipeline_with_context(
     temp_dir: str = "temp",
     user_prompt: Optional[str] = None,
     transcriber: Optional[str] = None,
+    llm_provider: Optional[str] = None,
+    llm_model: Optional[str] = None,
     on_progress: Optional[ProgressCallback] = None,
 ) -> dict:
     """Same as run_pipeline but also returns video_path, transcript, scenes, in_w, in_h.
@@ -106,9 +112,13 @@ def run_pipeline_with_context(
     emit("transcribe", 40, f"{len(segments)} segments, {len(words)} words")
 
     # 4. Detect highlights with virality score + hook
-    emit("highlights", 42, f"Scoring {num_clips} highlights via Gemini")
+    llm_name = llm_provider or _os.environ.get("CLIPER_LLM_PROVIDER", "gemini")
+    emit("highlights", 42, f"Scoring {num_clips} highlights via {llm_name}")
     highlights = detect_highlights(
-        segments, num_clips, min_dur, max_dur, user_prompt=user_prompt
+        segments, num_clips, min_dur, max_dur,
+        user_prompt=user_prompt,
+        provider=llm_name,
+        model=llm_model,
     )
     emit("highlights", 55, f"{len(highlights)} highlights selected")
 
@@ -198,6 +208,17 @@ if __name__ == "__main__":
              "'faster_whisper' is FREE local but needs `pip install faster-whisper`.",
     )
     parser.add_argument(
+        "--llm-provider", default=None,
+        choices=[None, "gemini", "openai", "openrouter", "ollama"],
+        help="LLM provider for highlight selection. Default = $CLIPER_LLM_PROVIDER or 'gemini'. "
+             "'ollama' is FREE local; needs Ollama running + CLIPER_LLM_MODEL set.",
+    )
+    parser.add_argument(
+        "--llm-model", default=None,
+        help="Model override (e.g. 'gpt-4o-mini', 'anthropic/claude-haiku-4.5', "
+             "'llama3.1:8b'). Default = $CLIPER_LLM_MODEL or provider default.",
+    )
+    parser.add_argument(
         "--prompt", default=None,
         help="Optional natural-language guidance for highlight selection.",
     )
@@ -218,5 +239,7 @@ if __name__ == "__main__":
         tracker=args.tracker,
         user_prompt=args.prompt,
         transcriber=args.transcriber,
+        llm_provider=args.llm_provider,
+        llm_model=args.llm_model,
         output_dir=args.output,
     )

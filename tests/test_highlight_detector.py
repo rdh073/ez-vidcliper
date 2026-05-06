@@ -18,7 +18,7 @@ def _patch_gemini(json_text: str):
     fake_response = SimpleNamespace(text=json_text)
     fake_client = MagicMock()
     fake_client.models.generate_content.return_value = fake_response
-    return patch("pipeline.highlight_detector.genai.Client", return_value=fake_client)
+    return patch("pipeline.llm_providers.gemini.genai.Client", return_value=fake_client)
 
 
 def test_basic_validation_and_sort(monkeypatch):
@@ -230,7 +230,7 @@ def test_user_prompt_injects_into_gemini_input(monkeypatch):
         fake_client.models.generate_content.side_effect = fake_generate
         return fake_client
 
-    with patch("pipeline.highlight_detector.genai.Client", return_value=make_fake()):
+    with patch("pipeline.llm_providers.gemini.genai.Client", return_value=make_fake()):
         detect_highlights(
             _make_segments(), num_clips=1, min_dur=30, max_dur=60,
             user_prompt="Focus on pricing strategy moments",
@@ -257,7 +257,7 @@ def test_user_prompt_empty_string_omits_block(monkeypatch):
         fake_client.models.generate_content.side_effect = fake_generate
         return fake_client
 
-    with patch("pipeline.highlight_detector.genai.Client", return_value=make_fake()):
+    with patch("pipeline.llm_providers.gemini.genai.Client", return_value=make_fake()):
         detect_highlights(_make_segments(), num_clips=1, min_dur=30, max_dur=60, user_prompt="   ")
 
     assert "Catatan dari user" not in captured["contents"]

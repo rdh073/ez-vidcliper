@@ -32,6 +32,15 @@ class CreateJobRequest(BaseModel):
         None,
         description="Transcription provider. None = use CLIPER_TRANSCRIBER env or default 'groq'.",
     )
+    llm_provider: Literal["gemini", "openai", "openrouter", "ollama"] | None = Field(
+        None,
+        description="LLM provider for highlight scoring. None = use CLIPER_LLM_PROVIDER env or default 'gemini'.",
+    )
+    llm_model: str | None = Field(
+        None,
+        max_length=120,
+        description="Model override, e.g. 'gpt-4o-mini', 'anthropic/claude-haiku-4.5', 'llama3.1:8b'.",
+    )
     output_dir: str | None = None
     temp_dir: str | None = None
 
