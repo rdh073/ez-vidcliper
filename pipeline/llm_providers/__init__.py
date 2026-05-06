@@ -51,6 +51,12 @@ def get_provider(name: str | None = None) -> Callable:
     When ``name`` is None (and CLIPER_LLM_PROVIDER is unset), prefer Claude
     Code OAuth credentials if they exist locally, otherwise fall back to
     Gemini. Pass an explicit name to override.
+
+    The returned callable is wrapped in a per-provider circuit breaker so a
+    sustained outage on one provider doesn't keep eating timeouts across
+    queued jobs. Config errors (ValueError, ImportError, FileNotFoundError,
+    KeyError) are excluded from tripping — those are user-fixable, not
+    upstream-flapping.
     """
     if name is None:
         name = os.environ.get("CLIPER_LLM_PROVIDER")
@@ -62,7 +68,38 @@ def get_provider(name: str | None = None) -> Callable:
         raise ValueError(
             f"Unknown LLM provider {name!r}. Available: {', '.join(available())}"
         )
-    return _FACTORIES[name]()
+
+    inner_call = _FACTORIES[name]()
+    return _wrap_with_breaker(name, inner_call)
+
+
+def _wrap_with_breaker(provider: str, fn: Callable) -> Callable:
+    """Return ``fn`` wrapped in the per-provider circuit breaker."""
+    from .._circuit_breaker import get_breaker
+
+    breaker = get_breaker(
+        f"llm:{provider}",
+        failure_threshold=5,
+        reset_timeout=30.0,
+        excluded_exceptions=(
+            ValueError,           # Bad provider/model name, schema validation
+            ImportError,          # SDK not installed — user fix
+            FileNotFoundError,    # Missing credentials file — user fix
+            KeyError,             # Missing env var — user fix
+        ),
+    )
+
+    def call(prompt: str, model: str | None = None) -> str:
+        return breaker.call(fn, prompt, model)
+
+    # Preserve identity so callers (and tests) introspecting __module__ /
+    # __name__ still see the underlying provider, not our wrapper.
+    call.__wrapped__ = fn  # type: ignore[attr-defined]
+    call.__module__ = getattr(fn, "__module__", call.__module__)
+    call.__name__ = getattr(fn, "__name__", "call")
+    call.__qualname__ = getattr(fn, "__qualname__", call.__qualname__)
+    call.__doc__ = getattr(fn, "__doc__", None)
+    return call
 
 
 # ── Built-in registrations ─────────────────────────────────────────────────────

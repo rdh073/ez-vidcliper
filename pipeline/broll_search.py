@@ -38,14 +38,35 @@ def search_pexels_videos(
     per_page: int = 8,
     orientation: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Search Pexels for videos matching ``query`` and return result dicts."""
+    """Search Pexels for videos matching ``query`` and return result dicts.
+
+    Wrapped in a circuit breaker keyed ``api:pexels`` so a flapping or
+    rate-limited Pexels endpoint short-circuits subsequent calls for 30s
+    instead of burning more of our 200 req/hr free-tier headroom.
+    """
     api_key = os.environ.get("PEXELS_API_KEY")
     if not api_key:
+        # Don't go through the breaker — this is a user-fixable config
+        # error, not a Pexels-side outage.
         raise RuntimeError(
             "PEXELS_API_KEY is not set. Get a free key at "
             "https://www.pexels.com/api/ or use a different B-roll source."
         )
 
+    from ._circuit_breaker import get_breaker
+
+    breaker = get_breaker(
+        "api:pexels",
+        failure_threshold=3,   # tighter than LLMs — Pexels free tier is small
+        reset_timeout=60.0,
+        excluded_exceptions=(),  # all upstream HTTP failures should count
+    )
+    return breaker.call(_search_pexels_inner, query, api_key, per_page, orientation)
+
+
+def _search_pexels_inner(
+    query: str, api_key: str, per_page: int, orientation: str | None,
+) -> list[dict[str, Any]]:
     params: dict[str, Any] = {"query": query, "per_page": max(1, min(int(per_page), 24))}
     if orientation in ("portrait", "landscape", "square"):
         params["orientation"] = orientation
