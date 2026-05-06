@@ -235,7 +235,7 @@ def _capture_openai_init(monkeypatch, *, env: dict[str, str]):
     ("deepseek", "DEEPSEEK_API_KEY",  "https://api.deepseek.com/v1",                                  "deepseek-chat"),
     ("qwen",     "DASHSCOPE_API_KEY", "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",       "qwen-plus"),
     ("kimi",     "MOONSHOT_API_KEY",  "https://api.moonshot.ai/v1",                                   "kimi-k2-0905-preview"),
-    ("xai",      "XAI_API_KEY",       "https://api.x.ai/v1",                                          "grok-2-latest"),
+    ("xai",      "XAI_API_KEY",       "https://api.x.ai/v1",                                          "grok-3-mini"),
     ("minimax",  "MINIMAX_API_KEY",   "https://api.minimaxi.chat/v1",                                 "MiniMax-M2"),
 ])
 def test_direct_provider_uses_correct_base_url_and_key(

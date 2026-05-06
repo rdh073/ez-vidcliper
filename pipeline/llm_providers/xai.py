@@ -1,7 +1,13 @@
 """xAI / Grok provider — OpenAI-compatible endpoint at api.x.ai.
 
-Models: ``grok-2-latest`` (default) | ``grok-4-latest`` | ``grok-code-fast-1``
-| ``grok-2-vision-latest`` (multimodal).
+Models (verified live against api.x.ai/v1/models, May 2026):
+  - ``grok-3-mini`` (default, cheapest)
+  - ``grok-3`` (general purpose)
+  - ``grok-4-fast-reasoning`` / ``grok-4-fast-non-reasoning``
+  - ``grok-4-latest`` (frontier)
+  - ``grok-code-fast-1`` (code-tuned)
+
+The previously-shipped ``grok-2-latest`` was retired in early 2026.
 
 Requires ``XAI_API_KEY``.
 """
@@ -10,7 +16,7 @@ from __future__ import annotations
 from .openai_chat import call as _openai_compatible_call
 
 
-DEFAULT_MODEL = "grok-2-latest"
+DEFAULT_MODEL = "grok-3-mini"
 
 
 def call(prompt: str, model: str | None = None) -> str:
