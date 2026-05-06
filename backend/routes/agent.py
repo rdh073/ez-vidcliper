@@ -7,14 +7,13 @@ goes through :class:`JobStore`.
 from __future__ import annotations
 
 import asyncio
-import json
 import os
 from dataclasses import asdict, is_dataclass
-from typing import AsyncIterator
+from typing import AsyncIterable
 from uuid import uuid4
 
-from fastapi import APIRouter, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from ..agent import build_tool_specs, get_runtime
 from ..agent.runtime import AgentEvent
@@ -80,99 +79,134 @@ def send_message(session_id: str, payload: AgentMessageRequest) -> dict[str, obj
 
 # ── stream events ──────────────────────────────────────────────────────────────
 
-@router.get("/sessions/{session_id}/stream")
-async def stream_session(session_id: str) -> StreamingResponse:
+# Single-stream-per-session registry. Each session_id maps to an
+# asyncio.Event that signals the active stream to terminate. When a new SSE
+# client connects to a session that already has a live stream, we set the
+# old event so the prior stream's loop bails out before the new one starts.
+# Single-tenant local app — no need for cross-process locking.
+_active_streams: dict[str, asyncio.Event] = {}
+
+
+@router.get("/sessions/{session_id}/stream", response_class=EventSourceResponse)
+async def stream_session(
+    session_id: str, request: Request,
+) -> AsyncIterable[ServerSentEvent]:
+    """Stream agent events as SSE.
+
+    EventSourceResponse handles keep-alive pings, Cache-Control, and
+    X-Accel-Buffering automatically — no manual heartbeats or headers needed.
+    The loop polls the message store every second to discover new user turns.
+
+    Lifecycle:
+      - Bails out the moment the HTTP client disconnects.
+      - At most one stream per session_id; a newer connection evicts the
+        older to prevent duplicate LLM calls when the user has the dashboard
+        open in two tabs.
+    """
     store = get_store()
     if store.get_agent_session(session_id) is None:
         raise HTTPException(status_code=404, detail="session not found")
 
-    async def event_stream() -> AsyncIterator[str]:
-        last_seen_id = 0
-        while True:
-            session = store.get_agent_session(session_id)
-            if session is None:
-                yield _sse({"type": "error", "error": "session deleted"})
-                return
+    # Evict any prior stream on this session, then register ourselves.
+    prior = _active_streams.get(session_id)
+    if prior is not None:
+        prior.set()
+    cancel = asyncio.Event()
+    _active_streams[session_id] = cancel
 
-            # Find the next un-answered user message after last_seen_id
-            messages = store.get_agent_messages(session_id)
-            pending = next(
-                (m for m in messages
-                 if m["id"] > last_seen_id and m["role"] == "user"),
-                None,
-            )
-            if pending is None:
-                # idle — heartbeat to keep the connection open
-                await asyncio.sleep(1.0)
-                yield ": heartbeat\n\n"
-                continue
+    try:
+        async for event in _stream_session_loop(store, session_id, request, cancel):
+            yield event
+    finally:
+        # Only deregister if we're still the registered stream — a newer
+        # connection may have replaced us mid-flight.
+        if _active_streams.get(session_id) is cancel:
+            _active_streams.pop(session_id, None)
 
-            last_seen_id = pending["id"]
-            user_text = (pending.get("content") or {}).get("text", "")
 
-            history = [
-                {"role": m["role"], "content": m.get("content")}
-                for m in messages if m["id"] < pending["id"]
-            ]
+async def _stream_session_loop(
+    store, session_id: str, request: Request, cancel: asyncio.Event,
+) -> AsyncIterable[ServerSentEvent]:
+    last_seen_id = 0
+    while True:
+        if cancel.is_set() or await request.is_disconnected():
+            return
 
-            runtime = get_runtime()
-            tools = build_tool_specs(store)
+        session = store.get_agent_session(session_id)
+        if session is None:
+            yield ServerSentEvent(data={"type": "error", "error": "session deleted"})
+            return
 
-            # Buffer the assistant turn so we can persist it once the stream completes
-            buffered_text = ""
-            tokens_in = tokens_out = 0
-            cost_total = 0.0
-            tool_record: list[dict] = []
+        # Find the next un-answered user message after last_seen_id
+        messages = store.get_agent_messages(session_id)
+        pending = next(
+            (m for m in messages
+             if m["id"] > last_seen_id and m["role"] == "user"),
+            None,
+        )
+        if pending is None:
+            # Idle — sleep and re-poll. EventSourceResponse sends its own
+            # keep-alive ping every 15s; we don't need to yield anything.
+            await asyncio.sleep(1.0)
+            continue
 
-            try:
-                async for event in runtime.stream(
-                    user_text=user_text,
-                    history=history,
-                    provider=str(session.get("provider") or "gemini"),
-                    model=str(session.get("model") or ""),
-                    tools=[{"name": t["name"], "description": t.get("description", ""),
-                            "parameters": t.get("parameters", {})} for t in tools],
-                    deps={"store": store, "session_id": session_id},
-                ):
-                    payload = _event_payload(event)
-                    if payload.get("type") == "token":
-                        buffered_text += payload.get("text", "")
-                    elif payload.get("type") == "tool_call":
-                        tool_record.append({"call": payload.get("toolCall")})
-                    elif payload.get("type") == "tool_result":
-                        tool_record.append({"result": {
-                            "tool_call_id": payload.get("toolCallId"),
-                            "result_json": payload.get("resultJson"),
-                            "latency_ms": payload.get("latencyMs"),
-                            "cost_usd": payload.get("costUsd"),
-                        }})
-                    elif payload.get("type") == "tokens_used":
-                        tokens_in += int(payload.get("in", 0))
-                        tokens_out += int(payload.get("out", 0))
-                        cost_total += float(payload.get("costUsd", 0.0))
+        last_seen_id = pending["id"]
+        user_text = (pending.get("content") or {}).get("text", "")
 
-                    yield _sse(payload)
-            except Exception as exc:  # noqa: BLE001
-                yield _sse({"type": "error", "error": str(exc)})
+        history = [
+            {"role": m["role"], "content": m.get("content")}
+            for m in messages if m["id"] < pending["id"]
+        ]
 
-            # Persist the completed assistant turn
-            store.append_agent_message(
-                session_id,
-                role="assistant",
-                content={"text": buffered_text, "tool_record": tool_record},
-                tokens_in=tokens_in or None,
-                tokens_out=tokens_out or None,
-                cost_usd=cost_total or None,
-            )
+        runtime = get_runtime()
+        tools = build_tool_specs(store)
 
-    return StreamingResponse(
-        event_stream(),
-        media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "X-Accel-Buffering": "no",  # disable Nginx buffering
-        },
-    )
+        # Buffer the assistant turn so we can persist it once the stream completes
+        buffered_text = ""
+        tokens_in = tokens_out = 0
+        cost_total = 0.0
+        tool_record: list[dict] = []
+
+        try:
+            async for event in runtime.stream(
+                user_text=user_text,
+                history=history,
+                provider=str(session.get("provider") or "gemini"),
+                model=str(session.get("model") or ""),
+                tools=[{"name": t["name"], "description": t.get("description", ""),
+                        "parameters": t.get("parameters", {})} for t in tools],
+                deps={"store": store, "session_id": session_id},
+            ):
+                payload = _event_payload(event)
+                if payload.get("type") == "token":
+                    buffered_text += payload.get("text", "")
+                elif payload.get("type") == "tool_call":
+                    tool_record.append({"call": payload.get("toolCall")})
+                elif payload.get("type") == "tool_result":
+                    tool_record.append({"result": {
+                        "tool_call_id": payload.get("toolCallId"),
+                        "result_json": payload.get("resultJson"),
+                        "latency_ms": payload.get("latencyMs"),
+                        "cost_usd": payload.get("costUsd"),
+                    }})
+                elif payload.get("type") == "tokens_used":
+                    tokens_in += int(payload.get("in", 0))
+                    tokens_out += int(payload.get("out", 0))
+                    cost_total += float(payload.get("costUsd", 0.0))
+
+                yield ServerSentEvent(data=payload)
+        except Exception as exc:  # noqa: BLE001
+            yield ServerSentEvent(data={"type": "error", "error": str(exc)})
+
+        # Persist the completed assistant turn
+        store.append_agent_message(
+            session_id,
+            role="assistant",
+            content={"text": buffered_text, "tool_record": tool_record},
+            tokens_in=tokens_in or None,
+            tokens_out=tokens_out or None,
+            cost_usd=cost_total or None,
+        )
 
 
 # ── helpers ────────────────────────────────────────────────────────────────────
@@ -259,7 +293,3 @@ def _event_payload(event: AgentEvent) -> dict:
     if t == "error":
         return {"type": "error", "error": raw.get("error", "")}
     return raw  # passthrough for forward-compat
-
-
-def _sse(payload: dict) -> str:
-    return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
