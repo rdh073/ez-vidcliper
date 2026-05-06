@@ -25,6 +25,7 @@ interface Props {
 export function AgentPanel({ jobId, provider, model }: Props) {
   const { session, messages, isStreaming, error, send } = useAgent({ jobId, provider, model });
   const [paletteOpen, setPaletteOpen] = useState(false);
+  const [pendingYtvidIngest, setPendingYtvidIngest] = useState(false);
 
   const suggestions: Suggestion[] = useMemo(() => {
     if (jobId) {
@@ -44,11 +45,35 @@ export function AgentPanel({ jobId, provider, model }: Props) {
   }, [jobId]);
 
   function handleChip(suggestion: Suggestion) {
+    if (suggestion.label === "/ytvid_ingest_video") {
+      setPendingYtvidIngest(true);
+    }
     send(suggestion.prompt, { allowTools: suggestion.allowTools });
   }
 
   function handleCommand(cmd: SlashCommand) {
+    if (cmd.command === "/ytvid_ingest_video") {
+      setPendingYtvidIngest(true);
+    }
     send(cmd.prompt, { allowTools: cmd.allowTools ?? true });
+  }
+
+  function handleSubmit(text: string) {
+    const typedYtvid = parseYtvidIngestCommand(text);
+    if (typedYtvid !== null) {
+      setPendingYtvidIngest(false);
+      send(ytvidIngestPrompt(typedYtvid), { allowTools: true });
+      return;
+    }
+
+    if (pendingYtvidIngest) {
+      const url = extractYoutubeUrl(text);
+      setPendingYtvidIngest(false);
+      send(ytvidIngestPrompt(url ?? text), { allowTools: true });
+      return;
+    }
+
+    send(text);
   }
 
   return (
@@ -98,7 +123,7 @@ export function AgentPanel({ jobId, provider, model }: Props) {
         />
 
         <Composer
-          onSubmit={send}
+          onSubmit={handleSubmit}
           disabled={isStreaming || !session}
           onSlashOpen={() => setPaletteOpen(true)}
         />
@@ -110,5 +135,29 @@ export function AgentPanel({ jobId, provider, model }: Props) {
         onPick={handleCommand}
       />
     </div>
+  );
+}
+
+function parseYtvidIngestCommand(text: string): string | null {
+  const trimmed = text.trim();
+  const match = /^\/?ytvid_ingest_video(?:\s+([\s\S]*))?$/i.exec(trimmed);
+  if (!match) return null;
+  return (match[1] || "").trim();
+}
+
+function extractYoutubeUrl(text: string): string | null {
+  const match = /(https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\/\S+)/i.exec(text);
+  return match?.[1] ?? null;
+}
+
+function ytvidIngestPrompt(input: string): string {
+  const value = input.trim();
+  if (!value) {
+    return "Use ytvid_ingest_video to ingest a YouTube video for summary or video Q&A. Ask me for the YouTube URL if I did not include one.";
+  }
+  return (
+    "Use ytvid_ingest_video to ingest this YouTube video for summary or video Q&A. "
+    + "If this is not a valid YouTube URL, ask me for the URL instead of calling a tool.\n\n"
+    + value
   );
 }
