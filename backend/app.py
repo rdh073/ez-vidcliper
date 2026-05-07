@@ -13,7 +13,7 @@ from dotenv import load_dotenv
 
 load_dotenv()
 
-from .routes import agent, broll, clips, jobs, system, templates
+from .routes import agent, broll, clips, jobs, settings, system, templates
 from .store_singleton import store
 
 
@@ -44,7 +44,7 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
-    for module in (system, jobs, clips, templates, agent, broll):
+    for module in (system, jobs, clips, templates, agent, broll, settings):
         app.include_router(module.router)
 
     return app
