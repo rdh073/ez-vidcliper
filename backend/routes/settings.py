@@ -51,6 +51,8 @@ _SECTIONS: dict[str, list[str]] = {
         "CLIPER_FW_COMPUTE", "CLIPER_FW_LANGUAGE",
         "CLIPER_VEXA_BASE_URL", "CLIPER_VEXA_MODEL",
         "CLIPER_VEXA_LANGUAGE", "CLIPER_VEXA_TIMEOUT",
+        "CLIPER_FWHISPER_REMOTE_BASE_URL", "CLIPER_FWHISPER_REMOTE_LANGUAGE",
+        "CLIPER_FWHISPER_REMOTE_BEAM_SIZE", "CLIPER_FWHISPER_REMOTE_TIMEOUT",
     ],
     "external": [
         "PEXELS_API_KEY",
@@ -85,7 +87,7 @@ OPTIONS_BY_KEY: dict[str, list[str]] = {
     "CLIPER_LLM_PROVIDER":            _PROVIDER_NAMES,
     "CLIPER_PROMPT_REFINER_PROVIDER": _PROVIDER_NAMES,
     "CLIPER_TRANSCRIBER": [
-        "groq", "faster_whisper", "vexa",
+        "groq", "faster_whisper", "vexa", "fwhisper_remote",
         "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini",
     ],
     "CLIPER_AGENT_RUNTIME": ["auto", "live", "stub"],
@@ -101,6 +103,7 @@ _TRANSCRIBER_REQUIREMENTS: dict[str, list[str]] = {
     "groq":              ["GROQ_API_KEY"],
     "faster_whisper":    [],
     "vexa":              [],
+    "fwhisper_remote":   [],   # baked-in DEFAULT_BASE_URL
     "openai_whisper":    ["OPENAI_API_KEY"],
     "openai_gpt4o":      ["OPENAI_API_KEY"],
     "openai_gpt4o_mini": ["OPENAI_API_KEY"],
@@ -125,6 +128,10 @@ RELEVANCE_BY_KEY: dict[str, dict[str, list[str]]] = {
     "CLIPER_VEXA_MODEL":    {"CLIPER_TRANSCRIBER": ["vexa"]},
     "CLIPER_VEXA_LANGUAGE": {"CLIPER_TRANSCRIBER": ["vexa"]},
     "CLIPER_VEXA_TIMEOUT":  {"CLIPER_TRANSCRIBER": ["vexa"]},
+    "CLIPER_FWHISPER_REMOTE_BASE_URL":  {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
+    "CLIPER_FWHISPER_REMOTE_LANGUAGE":  {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
+    "CLIPER_FWHISPER_REMOTE_BEAM_SIZE": {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
+    "CLIPER_FWHISPER_REMOTE_TIMEOUT":   {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
     # GROQ_API_KEY stays universal in the transcription section because
     # the Providers section ALSO surfaces it — and groq is the default
     # transcriber. Other transcriber keys live in Providers anyway

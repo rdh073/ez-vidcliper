@@ -94,6 +94,13 @@ class Settings(BaseSettings):
     CLIPER_VEXA_LANGUAGE: str | None = None
     CLIPER_VEXA_TIMEOUT:  str | None = None
 
+    # ── Remote Faster Whisper API (self-hosted) ───────────────────────────────
+    # All optional — pipeline.transcribers.fwhisper_remote has DEFAULT_BASE_URL.
+    CLIPER_FWHISPER_REMOTE_BASE_URL: str | None = None
+    CLIPER_FWHISPER_REMOTE_TIMEOUT:  str | None = None
+    CLIPER_FWHISPER_REMOTE_LANGUAGE: str | None = None
+    CLIPER_FWHISPER_REMOTE_BEAM_SIZE: str | None = None
+
     # ── External base URLs / hosts ────────────────────────────────────────────
     CLIPER_DASHSCOPE_BASE_URL: str | None = None
     CLIPER_MINIMAX_BASE_URL:   str | None = None
@@ -140,6 +147,9 @@ ALLOWED_PATCH_KEYS: frozenset[str] = frozenset({
     # Vexa remote transcription tuning.
     "CLIPER_VEXA_BASE_URL", "CLIPER_VEXA_MODEL",
     "CLIPER_VEXA_LANGUAGE", "CLIPER_VEXA_TIMEOUT",
+    # Remote Faster Whisper API tuning.
+    "CLIPER_FWHISPER_REMOTE_BASE_URL", "CLIPER_FWHISPER_REMOTE_TIMEOUT",
+    "CLIPER_FWHISPER_REMOTE_LANGUAGE", "CLIPER_FWHISPER_REMOTE_BEAM_SIZE",
     # External base URLs.
     "CLIPER_DASHSCOPE_BASE_URL", "CLIPER_MINIMAX_BASE_URL",
     "CLIPER_MOONSHOT_BASE_URL", "CLIPER_OLLAMA_HOST",
