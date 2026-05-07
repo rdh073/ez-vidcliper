@@ -435,23 +435,23 @@ function renderOptions(options: Array<string | SettingsOption>) {
     else ungrouped.push(norm);
   }
 
+  const renderOpt = (o: SettingsOption) => (
+    <option key={o.value} value={o.value}>
+      {o.unconfigured ? `${o.value} — needs setup` : o.value}
+    </option>
+  );
+
   return (
     <>
-      {ungrouped.map((o) => (
-        <option key={o.value} value={o.value}>{o.value}</option>
-      ))}
+      {ungrouped.map(renderOpt)}
       {local.length > 0 && (
         <optgroup label="Local — runs on your machine">
-          {local.map((o) => (
-            <option key={o.value} value={o.value}>{o.value}</option>
-          ))}
+          {local.map(renderOpt)}
         </optgroup>
       )}
       {external.length > 0 && (
         <optgroup label="External — sends data to a third party">
-          {external.map((o) => (
-            <option key={o.value} value={o.value}>{o.value}</option>
-          ))}
+          {external.map(renderOpt)}
         </optgroup>
       )}
     </>

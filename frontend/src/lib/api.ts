@@ -225,6 +225,11 @@ export interface SettingsEntry {
 export interface SettingsOption {
   value: string;
   kind?: "local" | "external";
+  /** Set when the option's required env key isn't filled in. The frontend
+   *  only surfaces these for the currently-resolved value (so the user
+   *  can see what's configured-but-broken); other unconfigured options
+   *  are filtered out by the backend before they reach the response. */
+  unconfigured?: string;
 }
 
 export interface SettingsHealthSlice {

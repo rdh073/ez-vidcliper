@@ -371,9 +371,91 @@ def _serialize_setting(key: str) -> dict[str, Any]:
     if meta:
         payload["label"] = meta["label"]
         payload["description"] = meta["description"]
-    if key in OPTIONS_BY_KEY:
-        payload["options"] = list(OPTIONS_BY_KEY[key])
+    options = _options_for_key(key, settings)
+    if options is not None:
+        payload["options"] = options
     return payload
+
+
+def _options_for_key(key: str, settings) -> list | None:
+    """Build the dropdown option list for ``key`` against the current env.
+
+    For provider/transcriber dropdowns we hide options whose required env
+    keys aren't set — there's no point offering "openai" if OPENAI_API_KEY
+    is blank. The currently-resolved value, if any, is always preserved
+    in the list (annotated when its requirements are missing) so the user
+    can still SEE what's currently selected even when it's broken.
+
+    Plain enum keys (CLIPER_FW_DEVICE etc.) get their static option list
+    unchanged.
+    """
+    if key not in OPTIONS_BY_KEY:
+        return None
+
+    base = OPTIONS_BY_KEY[key]
+    if key in {"CLIPER_LLM_PROVIDER", "CLIPER_PROMPT_REFINER_PROVIDER"}:
+        return _filter_provider_options(base, settings, current=getattr(settings, key, None))
+    if key == "CLIPER_TRANSCRIBER":
+        return _filter_transcriber_options(base, settings, current=getattr(settings, key, None))
+    return list(base)
+
+
+def _filter_provider_options(
+    base: list[dict[str, str]], settings, current: str | None
+) -> list[dict[str, str]]:
+    """Return the subset of provider options the user can actually pick."""
+    current_val = (current or "").strip()
+    out: list[dict[str, str]] = []
+    for opt in base:
+        provider = opt["value"]
+        configured = _provider_configured(provider, settings)
+        if not configured and provider != current_val:
+            continue
+        entry = dict(opt)
+        if not configured:
+            entry["unconfigured"] = "1"
+        out.append(entry)
+    return out
+
+
+def _filter_transcriber_options(
+    base: list[dict[str, str]], settings, current: str | None
+) -> list[dict[str, str]]:
+    """Return the subset of transcriber options whose required keys are set."""
+    current_val = (current or "").strip()
+    out: list[dict[str, str]] = []
+    for opt in base:
+        name = opt["value"]
+        required = _TRANSCRIBER_REQUIREMENTS.get(name, [])
+        configured = all(_has_resolved_value(settings, k) for k in required)
+        if not configured and name != current_val:
+            continue
+        entry = dict(opt)
+        if not configured:
+            entry["unconfigured"] = "1"
+        out.append(entry)
+    return out
+
+
+def _provider_configured(provider: str, settings) -> bool:
+    """Whether ``provider`` has the credentials it needs in this env.
+
+    Mirrors :func:`pipeline.llm_providers.is_provider_configured` but reads
+    through the layered Settings (env > .env.local > .env) so .env entries
+    register without us having to also push them into ``os.environ``.
+    """
+    if provider == "ollama":
+        return True
+    if provider == "claude_oauth":
+        from pipeline._claude_oauth_auth import is_available as _claude_logged_in
+        return bool(_claude_logged_in())
+    from pipeline.llm_providers import _API_KEY_PROVIDER_ENVS  # type: ignore[attr-defined]
+    for known, env_names in _API_KEY_PROVIDER_ENVS:
+        if known == provider:
+            return any(_has_resolved_value(settings, n) for n in env_names)
+    # Unknown provider — assume configured so registry-only entries don't
+    # silently disappear.
+    return True
 
 
 def _has_resolved_value(settings, key: str) -> bool:
