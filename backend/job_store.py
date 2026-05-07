@@ -180,6 +180,16 @@ class JobStore:
                 except sqlite3.OperationalError:
                     pass
 
+            # Per-session opt-in to provider-side built-in tools (web_search,
+            # web_fetch). Stored as JSON list of strings.
+            for ddl in (
+                "ALTER TABLE agent_sessions ADD COLUMN builtin_tools_json TEXT NOT NULL DEFAULT '[]'",
+            ):
+                try:
+                    db.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass
+
     def create_job(self, job_id: str, source: str, settings: dict[str, Any]) -> dict[str, Any]:
         now = _now()
         with self._connect() as db:
@@ -573,18 +583,21 @@ class JobStore:
         model: str,
         job_id: str | None = None,
         title: str = "",
+        builtin_tools: list[str] | None = None,
     ) -> dict[str, Any]:
         now = _now()
+        builtin_json = json.dumps(list(builtin_tools or []), ensure_ascii=False)
         with self._connect() as db:
             db.execute(
                 """
                 INSERT INTO agent_sessions (
                     id, job_id, title, provider, model,
                     tokens_in, tokens_out, cost_usd,
+                    builtin_tools_json,
                     created_at, updated_at
-                ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, 0, 0, 0, ?, ?, ?)
                 """,
-                (session_id, job_id, title, provider, model, now, now),
+                (session_id, job_id, title, provider, model, builtin_json, now, now),
             )
         result = self.get_agent_session(session_id)
         if result is None:
@@ -596,7 +609,17 @@ class JobStore:
             row = db.execute(
                 "SELECT * FROM agent_sessions WHERE id = ?", (session_id,)
             ).fetchone()
-        return dict(row) if row else None
+        if row is None:
+            return None
+        data = dict(row)
+        # Decode builtin_tools_json into a Python list at the storage boundary
+        # so callers (route, runtime) never have to remember to parse it.
+        raw = data.pop("builtin_tools_json", "[]")
+        try:
+            data["builtin_tools"] = json.loads(raw) if raw else []
+        except (TypeError, json.JSONDecodeError):
+            data["builtin_tools"] = []
+        return data
 
     def list_agent_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
         with self._connect() as db:
@@ -604,7 +627,16 @@ class JobStore:
                 "SELECT * FROM agent_sessions ORDER BY updated_at DESC LIMIT ?",
                 (limit,),
             ).fetchall()
-        return [dict(r) for r in rows]
+        out: list[dict[str, Any]] = []
+        for row in rows:
+            data = dict(row)
+            raw = data.pop("builtin_tools_json", "[]")
+            try:
+                data["builtin_tools"] = json.loads(raw) if raw else []
+            except (TypeError, json.JSONDecodeError):
+                data["builtin_tools"] = []
+            out.append(data)
+        return out
 
     def append_agent_message(
         self,

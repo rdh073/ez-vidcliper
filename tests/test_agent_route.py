@@ -587,6 +587,83 @@ def test_context_sensitive_tools_visible_with_job_context(client):
     assert "set_job_template" in names
 
 
+# ── Built-in tools (web_search / web_fetch) — schema + storage round-trip ────
+
+def test_create_session_accepts_builtin_tools_for_supported_provider(client):
+    """openai supports both web_search + web_fetch — opt-in lands cleanly."""
+    c, _ = client
+    r = c.post("/agent/sessions", json={
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "builtin_tools": ["web_search", "web_fetch"],
+    })
+    assert r.status_code == 201
+    body = r.json()
+    assert body["builtinTools"] == ["web_search", "web_fetch"]
+
+
+def test_create_session_rejects_unsupported_builtin_tool(client):
+    """deepseek doesn't support either — request should 422 with the gap named."""
+    c, _ = client
+    r = c.post("/agent/sessions", json={
+        "provider": "deepseek",
+        "model": "deepseek-chat",
+        "builtin_tools": ["web_search"],
+    })
+    assert r.status_code == 422
+    assert "web_search" in r.json()["detail"]
+    assert "deepseek" in r.json()["detail"]
+
+
+def test_create_session_rejects_partial_unsupported_tool(client):
+    """xai supports web_search but NOT web_fetch — request that asks for both
+    fails on the unsupported one rather than silently dropping it."""
+    c, _ = client
+    r = c.post("/agent/sessions", json={
+        "provider": "xai",
+        "model": "grok-3-mini",
+        "builtin_tools": ["web_search", "web_fetch"],
+    })
+    assert r.status_code == 422
+    assert "web_fetch" in r.json()["detail"]
+
+
+def test_create_session_rejects_builtin_tools_for_claude_oauth(client):
+    """claude_oauth uses our hand-rolled httpx streamer — built-in tools land
+    on the pydantic-ai path only for now. Reject explicitly so users don't
+    silently get nothing."""
+    c, _ = client
+    r = c.post("/agent/sessions", json={
+        "provider": "claude_oauth",
+        "model": "claude-sonnet-4-6",
+        "builtin_tools": ["web_search"],
+    })
+    assert r.status_code == 422
+
+
+def test_create_session_default_builtin_tools_is_empty(client):
+    """No opt-in → empty list, not None — keeps the wire shape uniform."""
+    c, _ = client
+    r = c.post("/agent/sessions", json={
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+    })
+    assert r.status_code == 201
+    assert r.json()["builtinTools"] == []
+
+
+def test_get_session_round_trips_builtin_tools(client):
+    c, _ = client
+    sid = c.post("/agent/sessions", json={
+        "provider": "anthropic_api",
+        "model": "claude-haiku-4-5",
+        "builtin_tools": ["web_search"],
+    }).json()["id"]
+    r = c.get(f"/agent/sessions/{sid}")
+    assert r.status_code == 200
+    assert r.json()["session"]["builtinTools"] == ["web_search"]
+
+
 @pytest.mark.asyncio
 async def test_plain_stream_passes_registry_with_allow_tools_false_in_deps(client):
     """Tool execution is gated by deps.allow_tools inside the runtime, not by
@@ -738,6 +815,7 @@ def test_serialize_session_camelcases(client):
     out = _serialize_session(raw)
     assert out == {
         "id": "s1", "jobId": None, "title": "", "model": "x", "provider": "gemini",
+        "builtinTools": [],
         "tokensIn": 0, "tokensOut": 0, "costUsd": 0.0,
         "createdAt": raw["created_at"], "updatedAt": raw["updated_at"],
     }

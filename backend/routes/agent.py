@@ -27,6 +27,7 @@ from ..schemas import (
     AgentProviderCatalogResponse,
     AgentProviderSpec,
     CreateAgentSessionRequest,
+    builtin_tools_supported,
     model_to_dict,
 )
 from ..store_singleton import get_store
@@ -46,12 +47,30 @@ def create_session(payload: CreateAgentSessionRequest) -> dict[str, object]:
     provider = fields.get("provider") or _default_provider()
     model = fields.get("model") or _default_model(str(provider))
 
+    # Validate any opted-in built-in tools against the provider's support set.
+    # Reject the whole request with 422 on mismatch — a 200 with silent drop
+    # would leave the user wondering why their toggle didn't fire.
+    requested_builtin = list(fields.get("builtin_tools") or [])
+    if requested_builtin:
+        supported = builtin_tools_supported(str(provider))
+        unsupported = [t for t in requested_builtin if t not in supported]
+        if unsupported:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"provider {provider!r} does not support built-in tool(s) "
+                    f"{unsupported}. Supported on this provider: "
+                    f"{sorted(supported) or '(none)'}."
+                ),
+            )
+
     return _serialize_session(store.create_agent_session(
         session_id,
         provider=str(provider),
         model=str(model),
         job_id=fields.get("job_id"),
         title=str(fields.get("title") or ""),
+        builtin_tools=requested_builtin,
     ))
 
 
@@ -582,6 +601,7 @@ def _serialize_session(s: dict) -> dict:
         "title": s.get("title", ""),
         "model": s.get("model", ""),
         "provider": s.get("provider", ""),
+        "builtinTools": list(s.get("builtin_tools") or []),
         "tokensIn": int(s.get("tokens_in", 0) or 0),
         "tokensOut": int(s.get("tokens_out", 0) or 0),
         "costUsd": float(s.get("cost_usd", 0.0) or 0.0),

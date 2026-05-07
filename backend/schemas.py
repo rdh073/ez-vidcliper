@@ -148,11 +148,45 @@ def model_to_dict(model: BaseModel) -> dict[str, object]:
 
 # ── Agent assistant ────────────────────────────────────────────────────────────
 
+# Provider-side built-in tools the user can opt into per session. These run on
+# the provider's infrastructure (billed by them, not us) — they're distinct
+# from our custom tool registry. Support varies by provider; the map below is
+# the single source of truth and is also imported by the runtime + the route
+# validator. See pydantic-ai docs/builtin-tools.md for the canonical matrix.
+BuiltinToolName = Literal["web_search", "web_fetch"]
+
+BUILTIN_TOOL_PROVIDER_SUPPORT: dict[str, set[BuiltinToolName]] = {
+    "anthropic_api": {"web_search", "web_fetch"},
+    "openai":        {"web_search", "web_fetch"},
+    "gemini":        {"web_search", "web_fetch"},
+    "xai":           {"web_search"},
+    # claude_oauth uses our hand-rolled httpx streamer (not pydantic-ai's
+    # provider classes), so its built-in tool path is implemented separately
+    # — currently empty until that path lands.
+    "claude_oauth":  set(),
+}
+
+
+def builtin_tools_supported(provider: str) -> set[BuiltinToolName]:
+    """Return the set of built-in tools supported by ``provider``."""
+    return BUILTIN_TOOL_PROVIDER_SUPPORT.get(provider, set())
+
+
 class CreateAgentSessionRequest(BaseModel):
     job_id: str | None = Field(None, description="Optional job to bind for context")
     provider: str | None = Field(None, max_length=40, description="LLM provider. None = env default or auto-pick.")
     model: str | None = Field(None, max_length=120, description="Model id. None = provider default.")
     title: str | None = Field(None, max_length=120)
+    builtin_tools: list[BuiltinToolName] | None = Field(
+        None,
+        max_length=8,
+        description=(
+            "Provider-side built-in tools to enable on this session "
+            "(web_search, web_fetch). Validated against the chosen "
+            "provider's support set; mismatch returns 422. Costs are "
+            "billed by the provider, not by VidCliper."
+        ),
+    )
 
 
 class AgentProviderSpec(BaseModel):
