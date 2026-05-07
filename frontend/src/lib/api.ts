@@ -205,6 +205,10 @@ export interface SettingsEntry {
   preview?: string;   // present for secrets when set
   secret: boolean;
   editable: boolean;  // false for storage paths / claude creds (restart-required)
+  /** Closed-set enum values when the key has a fixed vocabulary
+   *  (e.g. CLIPER_LLM_PROVIDER, CLIPER_TRANSCRIBER). Frontend renders
+   *  these as a <select> instead of a free-text input. */
+  options?: string[];
 }
 
 export interface SettingsResponse {

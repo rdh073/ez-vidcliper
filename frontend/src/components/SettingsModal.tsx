@@ -349,6 +349,13 @@ function SettingRow({
     : entry.set
       ? "Set"
       : "Not set";
+
+  // Enum-shaped keys (CLIPER_LLM_PROVIDER, CLIPER_TRANSCRIBER, etc.) get
+  // a <select> with the closed-set vocabulary the route advertises plus
+  // an "(unset)" sentinel that maps to "" — same dirty-tracking rules
+  // apply since "" is how a user clears a non-secret field.
+  const isSelect = Array.isArray(entry.options) && entry.options.length > 0;
+
   return (
     <label className="flex flex-col gap-1.5">
       <div className="flex items-center justify-between">
@@ -364,16 +371,30 @@ function SettingRow({
           </span>
         )}
       </div>
-      <input
-        type={entry.secret ? "password" : "text"}
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        disabled={!entry.editable}
-        placeholder={placeholder}
-        autoComplete={entry.secret ? "new-password" : "off"}
-        spellCheck={false}
-        className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-      />
+      {isSelect ? (
+        <select
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={!entry.editable}
+          className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+        >
+          <option value="">{entry.set ? "(unset — clear value)" : "(unset)"}</option>
+          {entry.options!.map((opt) => (
+            <option key={opt} value={opt}>{opt}</option>
+          ))}
+        </select>
+      ) : (
+        <input
+          type={entry.secret ? "password" : "text"}
+          value={value}
+          onChange={(e) => onChange(e.target.value)}
+          disabled={!entry.editable}
+          placeholder={placeholder}
+          autoComplete={entry.secret ? "new-password" : "off"}
+          spellCheck={false}
+          className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+        />
+      )}
     </label>
   );
 }

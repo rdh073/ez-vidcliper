@@ -65,6 +65,32 @@ _SECTIONS: dict[str, list[str]] = {
 }
 
 
+# Enum-shaped keys: the route advertises a closed-set option list so the
+# frontend renders a dropdown instead of free text. Values mirror the
+# Literal[...] types in pipeline / backend.schemas — keep these in sync if
+# new providers / transcribers / runtime modes land.
+#
+# Models (CLIPER_LLM_MODEL etc.) stay free-text because the valid set
+# depends on the chosen provider — that lookup happens via /agent/providers
+# instead, where the dropdown lives in the agent panel.
+_PROVIDER_NAMES = [
+    "claude_oauth", "anthropic_api", "gemini", "openai", "openrouter",
+    "ollama", "deepseek", "qwen", "kimi", "xai", "minimax",
+]
+
+OPTIONS_BY_KEY: dict[str, list[str]] = {
+    "CLIPER_LLM_PROVIDER":            _PROVIDER_NAMES,
+    "CLIPER_PROMPT_REFINER_PROVIDER": _PROVIDER_NAMES,
+    "CLIPER_TRANSCRIBER": [
+        "groq", "faster_whisper", "vexa",
+        "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini",
+    ],
+    "CLIPER_AGENT_RUNTIME": ["auto", "live", "stub"],
+    "CLIPER_FW_DEVICE":     ["auto", "cuda", "cpu"],
+    "CLIPER_FW_COMPUTE":    ["auto", "float16", "int8_float16", "int8", "float32"],
+}
+
+
 class SettingsPatchRequest(BaseModel):
     """Partial settings update. Each value is the new string (or null to
     clear). Keys must be in ALLOWED_PATCH_KEYS; the route raises 422 on
@@ -84,6 +110,8 @@ def _serialize_setting(key: str) -> dict[str, Any]:
     payload["key"] = key
     payload["secret"] = key in SECRET_KEYS
     payload["editable"] = key in ALLOWED_PATCH_KEYS
+    if key in OPTIONS_BY_KEY:
+        payload["options"] = list(OPTIONS_BY_KEY[key])
     return payload
 
 
