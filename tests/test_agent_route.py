@@ -217,11 +217,18 @@ def test_list_sessions(client):
     assert len(r.json()["sessions"]) == 2
 
 
-def test_list_providers_returns_server_catalog(client, monkeypatch):
+def test_list_providers_returns_server_catalog(client, tmp_path, monkeypatch):
+    """Provider catalog should include a provider iff its credentials are set
+    locally — Gemini key here surfaces gemini, claude creds file surfaces
+    claude_oauth, and ollama is always present (local server, no key needed)."""
     c, _ = client
     _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
     monkeypatch.setenv("CLIPER_LLM_PROVIDER", "gemini")
     monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    creds = tmp_path / "credentials.json"
+    creds.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
     _model_catalog_cache.clear()
 
     r = c.get("/agent/providers")
@@ -240,8 +247,50 @@ def test_list_providers_returns_server_catalog(client, monkeypatch):
     assert providers["ollama"]["default_model"] == "llama3.1:8b"
 
 
+def test_list_providers_hides_unconfigured(client, tmp_path, monkeypatch):
+    """No keys + no claude creds → ``gemini``, ``openai``, etc. all disappear
+    so the user can't pick something that would 401 immediately. Only
+    ``ollama`` (local, always offered) and ``auto`` (resolves to ollama
+    here) remain."""
+    c, _ = client
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+    _model_catalog_cache.clear()
+
+    r = c.get("/agent/providers")
+    assert r.status_code == 200
+    ids = {p["id"] for p in r.json()["providers"]}
+    # API-key providers all hidden; only the keyless local fallback survives.
+    assert ids == {"auto", "ollama"}
+    assert "gemini" not in ids
+    assert "openai" not in ids
+    assert "claude_oauth" not in ids
+
+
+def test_list_providers_keeps_provider_when_key_present_even_if_call_errors(
+    client, monkeypatch,
+):
+    """If the user has set an API key, we KEEP the provider visible even when
+    the key turns out to be invalid — the runtime error is the signal the
+    user wants. Hiding it would look like the integration was never offered."""
+    c, _ = client
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "totally-invalid-key")
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    _model_catalog_cache.clear()
+
+    r = c.get("/agent/providers")
+    ids = {p["id"] for p in r.json()["providers"]}
+    assert "deepseek" in ids
+    assert "auto" in ids  # surfaces because at least one provider is configured
+
+
 def test_provider_catalog_honors_model_env(monkeypatch):
     _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
     monkeypatch.setenv("CLIPER_LLM_PROVIDER", "gemini")
     monkeypatch.setenv("CLIPER_LLM_MODEL", "custom-model")
     _model_catalog_cache.clear()

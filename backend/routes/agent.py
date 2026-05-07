@@ -353,20 +353,35 @@ def _call_tool(name: str, args: dict[str, object]) -> dict[str, object]:
 
 
 def _provider_catalog() -> list[AgentProviderSpec]:
-    from pipeline.llm_providers import available
+    """Return the catalog of providers the UI should offer the user.
+
+    Filters out providers whose credentials aren't present on this machine —
+    a missing API key means the user CAN'T pick that option, so showing it
+    would only confuse them. When the key IS set but the call later errors
+    (rate limit, bad model id, network), the provider stays visible so the
+    runtime error is what the user sees, not a silent disappearance.
+
+    ``auto`` shows up only if at least one underlying provider is configured;
+    ``ollama`` is always shown (local server, no key needed).
+    """
+    from pipeline.llm_providers import available, is_provider_configured
 
     registered = set(available())
-    specs = [
-        AgentProviderSpec(
-            id="auto",
-            label="Auto",
-            default_model=_default_model(_default_provider()),
-            models=[],
+    specs: list[AgentProviderSpec] = []
+
+    real_specs = [s for s in _PROVIDER_CATALOG if s.id in registered and is_provider_configured(s.id)]
+
+    if real_specs:
+        specs.append(
+            AgentProviderSpec(
+                id="auto",
+                label="Auto",
+                default_model=_default_model(_default_provider()),
+                models=[],
+            )
         )
-    ]
-    for spec in _PROVIDER_CATALOG:
-        if spec.id not in registered:
-            continue
+
+    for spec in real_specs:
         specs.append(
             AgentProviderSpec(
                 id=spec.id,
@@ -376,6 +391,9 @@ def _provider_catalog() -> list[AgentProviderSpec]:
             )
         )
 
+    # Third-party providers registered but not in our hand-curated catalog.
+    # Surface them by name so the user knows they exist; assume configured
+    # since we don't know their credential requirement.
     known = {spec.id for spec in _PROVIDER_CATALOG}
     for provider in sorted(registered - known):
         specs.append(
