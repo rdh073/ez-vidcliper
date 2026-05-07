@@ -7,6 +7,17 @@ instead of API-key billing.
 
 Default model = ``claude-haiku-4-5`` (cheap, fits highlight scoring).
 Override via ``CLIPER_LLM_MODEL`` or per-call ``model=`` arg.
+
+Headers mirror the canonical Claude Code 2.1.63 set documented in
+/tmp/CLIProxyAPI/internal/runtime/executor/claude_executor.go (the
+`useAPIKey` branch). Differences from the OAuth path:
+
+  - ``x-api-key`` instead of ``Authorization: Bearer`` (required when
+    base URL is api.anthropic.com).
+  - ``anthropic-dangerous-direct-browser-access: true`` is sent on the
+    API-key path; the real Claude Code CLI does NOT send it on OAuth.
+  - The ``oauth-2025-04-20`` beta is omitted (only meaningful on the
+    OAuth-bearer auth gate).
 """
 from __future__ import annotations
 
@@ -14,10 +25,31 @@ import json
 import os
 import urllib.request
 from urllib.error import HTTPError
+from uuid import uuid4
+
+from .._claude_oauth_auth import (
+    CLAUDE_CODE_BETA_HEADER,
+    CLAUDE_CODE_SESSION_ID,
+    CLAUDE_CODE_USER_AGENT,
+    CLAUDE_STAINLESS_HEADERS,
+)
 
 
 CLAUDE_API_BASE_URL = "https://api.anthropic.com"
 DEFAULT_MODEL = "claude-haiku-4-5"
+
+# Same modern-feature beta set as the OAuth path, minus oauth-2025-04-20
+# (which only opens the OAuth auth gate; meaningless under x-api-key).
+_API_KEY_BETAS: tuple[str, ...] = (
+    CLAUDE_CODE_BETA_HEADER,
+    "interleaved-thinking-2025-05-14",
+    "context-management-2025-06-27",
+    "prompt-caching-scope-2026-01-05",
+    "structured-outputs-2025-12-15",
+    "fast-mode-2026-02-01",
+    "redact-thinking-2026-02-12",
+    "token-efficient-tools-2026-03-28",
+)
 
 
 def call(prompt: str, model: str | None = None) -> str:
@@ -41,14 +73,29 @@ def call(prompt: str, model: str | None = None) -> str:
         "messages": [{"role": "user", "content": prompt}],
     }).encode("utf-8")
 
+    headers = {
+        "x-api-key": api_key,
+        "anthropic-version": "2023-06-01",
+        "anthropic-beta": ",".join(_API_KEY_BETAS),
+        # Real Claude Code CLI never sets this on OAuth, but it IS the
+        # API-key code path's flag for direct-browser / non-cli callers.
+        # CLIProxyAPI sets it specifically when useAPIKey is true.
+        "anthropic-dangerous-direct-browser-access": "true",
+        "content-type": "application/json",
+        "Accept": "application/json",
+        "Accept-Encoding": "gzip, deflate, br, zstd",
+        "Connection": "keep-alive",
+        "User-Agent": CLAUDE_CODE_USER_AGENT,
+        "X-App": "cli",
+        "X-Claude-Code-Session-Id": CLAUDE_CODE_SESSION_ID,
+        "x-client-request-id": str(uuid4()),
+    }
+    headers.update(CLAUDE_STAINLESS_HEADERS)
+
     req = urllib.request.Request(
-        f"{CLAUDE_API_BASE_URL}/v1/messages",
+        f"{CLAUDE_API_BASE_URL}/v1/messages?beta=true",
         data=body,
-        headers={
-            "x-api-key": api_key,
-            "anthropic-version": "2023-06-01",
-            "content-type": "application/json",
-        },
+        headers=headers,
         method="POST",
     )
     try:

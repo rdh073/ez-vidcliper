@@ -165,8 +165,24 @@ def test_system_blocks_with_prefix_matches_claude_code_shape():
 def test_auth_headers_bundle_oauth_gate_requirements(fake_creds_file):
     h = oauth.auth_headers(entrypoint="agent_panel")
     assert h["Authorization"] == "Bearer live-access"
-    # Both betas comma-joined — the gate rejects requests missing either one.
-    assert h["anthropic-beta"] == "claude-code-20250219,oauth-2025-04-20"
+    # Beta header carries the full Claude Code 2.1.63 canonical list
+    # (mirrors /tmp/CLIProxyAPI/internal/runtime/executor/claude_executor.go).
+    # The two REQUIRED gates — Claude Code client + OAuth bearer auth —
+    # are checked explicitly so the test fails loud if either gets dropped.
+    betas = h["anthropic-beta"].split(",")
+    assert "claude-code-20250219" in betas, "Claude Code client gate missing"
+    assert "oauth-2025-04-20" in betas, "OAuth-bearer auth gate missing"
+    # Modern feature surface — interleaved thinking / structured outputs /
+    # token-efficient tools etc. — must travel with the request so the
+    # gateway routes it through the same path as the official CLI.
+    for required in (
+        "interleaved-thinking-2025-05-14",
+        "context-management-2025-06-27",
+        "structured-outputs-2025-12-15",
+        "fast-mode-2026-02-01",
+        "token-efficient-tools-2026-03-28",
+    ):
+        assert required in betas, f"missing canonical beta {required}"
     assert h["anthropic-version"] == "2023-06-01"
     assert h["content-type"] == "application/json"
     assert h["User-Agent"] == "claude-cli/2.1.126 (external, cli)"
@@ -281,14 +297,18 @@ def test_claude_oauth_provider_sends_required_headers_and_system_blocks(fake_cre
     # Original LLM-provided 80 + 1 length nudge (60s clip in 45-60 band).
     assert out[0]["overall_score"] == 81
 
-    # URL points at the Messages API
-    assert captured["url"].endswith("/v1/messages")
+    # URL points at the Messages API; ?beta=true unlocks the beta-feature
+    # surface advertised via the anthropic-beta header (CLIProxyAPI canon).
+    assert "/v1/messages" in captured["url"]
+    assert captured["url"].endswith("?beta=true")
     assert "api.anthropic.com" in captured["url"]
 
     # Header keys are stored lowercased by urllib's add_header
     headers = {k.lower(): v for k, v in captured["headers"].items()}
     assert headers["authorization"] == "Bearer live-access"
-    assert headers["anthropic-beta"] == "claude-code-20250219,oauth-2025-04-20"
+    betas = headers["anthropic-beta"].split(",")
+    assert "claude-code-20250219" in betas
+    assert "oauth-2025-04-20" in betas
     assert headers["user-agent"] == "claude-cli/2.1.126 (external, cli)"
     assert headers["x-app"] == "cli"
     assert headers["x-stainless-runtime"] == "node"

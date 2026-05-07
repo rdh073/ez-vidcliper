@@ -306,14 +306,24 @@ def test_anthropic_api_provider_uses_x_api_key_header(monkeypatch):
         )
     assert len(out) == 1
 
-    # Hits the Messages API
-    assert captured["url"].endswith("/v1/messages")
+    # Hits the Messages API with the ?beta=true query suffix that
+    # CLIProxyAPI uses to unlock the beta-feature surface.
+    assert "/v1/messages" in captured["url"]
+    assert captured["url"].endswith("?beta=true")
     headers = {k.lower(): v for k, v in captured["headers"].items()}
     assert headers["x-api-key"] == "sk-ant-fake"
     assert headers["anthropic-version"] == "2023-06-01"
-    # NO oauth bearer, NO claude-code beta — those are claude_oauth-only
+    # x-api-key path: NO oauth bearer (that's only for OAuth tokens).
     assert "authorization" not in headers
-    assert "anthropic-beta" not in headers
+    # anthropic-beta still travels with the API-key path so modern features
+    # (interleaved-thinking, structured-outputs, etc.) work — minus the
+    # oauth-2025-04-20 gate which only applies to OAuth bearer tokens.
+    betas = headers["anthropic-beta"].split(",")
+    assert "claude-code-20250219" in betas
+    assert "oauth-2025-04-20" not in betas, "oauth gate must not appear on API-key path"
+    assert "interleaved-thinking-2025-05-14" in betas
+    # API-key-specific browser-access flag (CLIProxyAPI's useAPIKey branch).
+    assert headers["anthropic-dangerous-direct-browser-access"] == "true"
 
     body = json.loads(captured["body"].decode("utf-8"))
     assert body["model"] == "claude-haiku-4-5"

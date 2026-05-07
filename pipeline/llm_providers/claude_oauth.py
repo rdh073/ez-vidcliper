@@ -45,7 +45,9 @@ def call(prompt: str, model: str | None = None) -> str:
     }).encode("utf-8")
 
     req = urllib.request.Request(
-        f"{CLAUDE_API_BASE_URL}/v1/messages",
+        # ?beta=true unlocks the beta-feature surface advertised via the
+        # anthropic-beta header. Mirrors the canonical CLIProxyAPI URL.
+        f"{CLAUDE_API_BASE_URL}/v1/messages?beta=true",
         data=body,
         headers=auth_headers(entrypoint="highlight_detector"),
         method="POST",

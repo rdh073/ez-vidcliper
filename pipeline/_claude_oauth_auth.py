@@ -46,15 +46,39 @@ CLAUDE_API_BASE_URL = "https://api.anthropic.com"
 
 # anthropic-beta values Claude Code sends with every OAuth-authenticated
 # Messages API call (claude-code/utils/betas.ts + constants/betas.ts).
-# Sent comma-joined as a single header.
+# Sent comma-joined as a single header. Mirrors the canonical baseline in
+# /tmp/CLIProxyAPI/internal/runtime/executor/claude_executor.go (Claude
+# Code 2.1.63 / @anthropic-ai/sdk 0.74.0, captured 2026-02-28). The
+# expanded list matches what the real Claude Code CLI sends; sending a
+# narrower subset works for basic completions but disables newer features
+# (interleaved thinking, structured outputs, redacted reasoning, etc.).
 #
-#   claude-code-20250219  — marks the request as a Claude Code client; the
-#                           server uses this to route through the OAuth /
-#                           subscription billing path. REQUIRED.
-#   oauth-2025-04-20      — opens the OAuth-bearer auth gate. REQUIRED.
+#   claude-code-20250219             — marks the request as a Claude Code
+#                                      client; routes through the OAuth /
+#                                      subscription billing path. REQUIRED.
+#   oauth-2025-04-20                 — opens the OAuth-bearer auth gate.
+#                                      REQUIRED for OAuth tokens.
+#   interleaved-thinking-2025-05-14  — multi-turn thinking interleaved with
+#                                      tool calls.
+#   context-management-2025-06-27    — server-side context window mgmt.
+#   prompt-caching-scope-2026-01-05  — finer-grained prompt cache control.
+#   structured-outputs-2025-12-15    — JSON-schema structured outputs.
+#   fast-mode-2026-02-01             — speed-optimised inference mode.
+#   redact-thinking-2026-02-12       — redacted thinking blocks for safety.
+#   token-efficient-tools-2026-03-28 — compact tool-call encoding.
 CLAUDE_CODE_BETA_HEADER = "claude-code-20250219"
 CLAUDE_OAUTH_BETA_HEADER = "oauth-2025-04-20"
-CLAUDE_REQUIRED_BETAS = (CLAUDE_CODE_BETA_HEADER, CLAUDE_OAUTH_BETA_HEADER)
+CLAUDE_REQUIRED_BETAS: tuple[str, ...] = (
+    CLAUDE_CODE_BETA_HEADER,
+    CLAUDE_OAUTH_BETA_HEADER,
+    "interleaved-thinking-2025-05-14",
+    "context-management-2025-06-27",
+    "prompt-caching-scope-2026-01-05",
+    "structured-outputs-2025-12-15",
+    "fast-mode-2026-02-01",
+    "redact-thinking-2026-02-12",
+    "token-efficient-tools-2026-03-28",
+)
 
 # User-pinned Claude Code billing attribution. Claude Code sends this as the
 # first system-prompt text block, not as an HTTP header.
@@ -244,10 +268,26 @@ def billing_header(entrypoint: str = "vidcliper") -> str:
 def auth_headers(entrypoint: str = "vidcliper", *, stream: bool = False) -> dict[str, str]:
     """Headers to send to api.anthropic.com when calling on the user's behalf.
 
-    ``anthropic-beta`` is sent as a single comma-joined value carrying both
-    required betas — ``claude-code-20250219`` (Claude Code client gate) and
-    ``oauth-2025-04-20`` (OAuth-bearer auth gate). Anthropic's gateway
-    rejects OAuth-authenticated calls that omit either one.
+    Mirrors the canonical Claude Code 2.1.63 set documented in
+    /tmp/CLIProxyAPI/internal/runtime/executor/claude_executor.go:
+      - Authorization: Bearer (OAuth tokens always; api-key path lives in
+        :mod:`pipeline.llm_providers.anthropic_api`)
+      - anthropic-beta = the full nine-beta list (gates both OAuth auth
+        and the modern feature surface — interleaved thinking, structured
+        outputs, etc.)
+      - anthropic-version + content-type — required by the gateway
+      - User-Agent + X-App + Stainless-* — Claude Code fingerprint headers
+      - X-Claude-Code-Session-Id (stable per-process) + x-client-request-id
+        (per-call UUID) — match the official CLI's session correlation
+      - Connection: keep-alive — pooled-connection hint
+      - Stream: Accept=text/event-stream, Accept-Encoding=identity (SSE
+        cannot be compressed without breaking the line scanner)
+      - Non-stream: Accept=application/json, Accept-Encoding=gzip+deflate+br+zstd
+
+    Note that the billing attribution block — ``x-anthropic-billing-header:
+    cc_version=2.1.126.88c; cc_entrypoint=cli; cch=00000;`` — is sent as
+    the FIRST system-prompt text block, NOT as an HTTP header. See
+    :func:`billing_header` and :func:`system_blocks_with_prefix`.
     """
     headers = {
         "Authorization": f"Bearer {get_valid_access_token()}",
@@ -257,11 +297,15 @@ def auth_headers(entrypoint: str = "vidcliper", *, stream: bool = False) -> dict
         "User-Agent": CLAUDE_CODE_USER_AGENT,
         "X-Claude-Code-Session-Id": CLAUDE_CODE_SESSION_ID,
         "x-client-request-id": str(uuid4()),
+        "Connection": "keep-alive",
     }
     headers.update(CLAUDE_STAINLESS_HEADERS)
     if stream:
         headers["Accept"] = "text/event-stream"
+        # SSE streams MUST stay uncompressed — the line scanner can't parse
+        # gzip/zstd byte streams. Don't let upstream config override this.
         headers["Accept-Encoding"] = "identity"
     else:
         headers["Accept"] = "application/json"
+        headers["Accept-Encoding"] = "gzip, deflate, br, zstd"
     return headers
