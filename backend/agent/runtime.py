@@ -656,7 +656,7 @@ class LiveAgentRuntime:
             except Exception:
                 pass
         except Exception as exc:  # noqa: BLE001
-            yield ErrorEvent(error=str(exc))
+            yield ErrorEvent(error=_format_runtime_error(exc))
             yield DoneEvent()
             return
 
@@ -851,6 +851,56 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
             out.append(ModelRequest(parts=return_parts))
 
     return out
+
+
+def _format_runtime_error(exc: BaseException) -> str:
+    """Turn a raw provider-side exception into a user-facing message.
+
+    The hot path is anthropic.APIStatusError 429 — Claude Code OAuth's
+    subscription billing has tight per-minute burst limits (~10 RPM on
+    Pro, more on Max). When the agent panel fires several tool-using
+    turns back-to-back the user sees the raw
+    ``status_code: 429, model_name: ..., body: ...`` traceback dump,
+    which doesn't help them know what to do next. We replace it with
+    a one-line "rate limited, wait N seconds" message and parse the
+    Retry-After header when the SDK surfaces it.
+
+    Other errors fall through to ``str(exc)`` so debugging stays possible.
+    """
+    # anthropic.APIStatusError carries .status_code + .response with headers
+    status = getattr(exc, "status_code", None) or getattr(
+        getattr(exc, "response", None), "status_code", None,
+    )
+    if status == 429:
+        retry_after = None
+        resp = getattr(exc, "response", None)
+        if resp is not None:
+            try:
+                retry_after = (resp.headers or {}).get("retry-after")
+            except Exception:
+                retry_after = None
+        body_msg = ""
+        body = getattr(exc, "body", None)
+        if isinstance(body, dict):
+            body_msg = (body.get("error") or {}).get("message") or ""
+        wait_hint = f" Retry after {retry_after}s." if retry_after else ""
+        # Distinguish the two common buckets so the user knows which lever
+        # to pull: bursts clear in seconds, the 5-hour subscription window
+        # doesn't. Heuristic: short Retry-After (< 120s) = burst.
+        try:
+            short = retry_after is not None and float(retry_after) < 120
+        except (TypeError, ValueError):
+            short = False
+        if short:
+            tail = "Burst limit (per-minute)."
+        else:
+            tail = (
+                "Subscription window may be exhausted; check your Claude "
+                "plan's quota or wait until the 5-hour window rolls over."
+            )
+        detail = f" — {body_msg}" if body_msg and body_msg.lower() != "error" else ""
+        return f"Rate limited (HTTP 429).{wait_hint} {tail}{detail}"
+    return str(exc)
 
 
 def _estimate_cost(model: str, tokens_in: int, tokens_out: int) -> float:
