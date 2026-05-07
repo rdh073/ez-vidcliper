@@ -34,11 +34,6 @@ Inspector or Agent (right, toggle via ⌘K). State lives in a Zustand store
 (`frontend/src/store/useAppStore.ts`); the agent panel has its own state
 machine (`frontend/src/hooks/useAgent.ts`).
 
-**Streamlit (legacy prototype):**
-```bash
-streamlit run app.py
-```
-
 **CLI:**
 ```bash
 python main.py <youtube-url-or-local-file> \
@@ -51,9 +46,9 @@ Default reframe is `face` (face-tracked 9:16 smart crop). Karaoke + hook overlay
 
 ## Architecture
 
-Three entry surfaces share the same `pipeline/` modules: CLI (`main.py`),
-Streamlit prototype (`app.py`), and FastAPI backend (`backend/`) plus the
-React dashboard (`frontend/`).
+Two entry surfaces share the same `pipeline/` modules: CLI (`main.py`)
+and the FastAPI backend (`backend/`) feeding the React dashboard
+(`frontend/`).
 
 ### Pipeline package
 
@@ -102,10 +97,9 @@ See `frontend/README.md`.
 
 ### Entry points
 
-`main.py` runs the pipeline sequentially with argparse. `app.py` is a
-Streamlit dark-theme UI that drives the same pipeline with live progress
-updates and surfaces virality scores + hooks. Backend is started with
-`uvicorn backend.api:app --reload`.
+`main.py` runs the pipeline sequentially with argparse. The FastAPI backend
+is started with `uvicorn backend.api:app --reload` (or `scripts/dev.sh` for
+backend + Vite dev server together).
 
 ## Key Implementation Details
 

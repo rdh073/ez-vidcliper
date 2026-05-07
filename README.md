@@ -55,12 +55,7 @@ GEMINI_API_KEY=...     # or another supported LLM API key
 
 ## Run The Web UI
 
-The modern dashboard is what `scripts/dev.sh` starts. The legacy Streamlit
-prototype is still around:
-
-```bash
-streamlit run app.py
-```
+The modern dashboard is what `scripts/dev.sh` starts.
 
 ## Run The CLI
 
