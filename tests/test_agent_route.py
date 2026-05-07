@@ -652,6 +652,58 @@ def test_create_session_default_builtin_tools_is_empty(client):
     assert r.json()["builtinTools"] == []
 
 
+@pytest.mark.asyncio
+async def test_claude_oauth_path_rejects_builtin_tools():
+    """Defense-in-depth: even if a session somehow has builtin_tools AND
+    a claude_oauth provider (shouldn't happen post-validation), the runtime
+    refuses to silently drop them. Errors with a clear redirect message."""
+    from backend.agent.runtime import (
+        AgentRunDeps, ErrorEvent, DoneEvent, LiveAgentRuntime,
+    )
+
+    rt = LiveAgentRuntime()
+    events = [
+        ev async for ev in rt.stream(
+            user_text="hi",
+            history=[],
+            provider="claude_oauth",
+            model="claude-sonnet-4-6",
+            tools=[],
+            deps=AgentRunDeps(allow_tools=True, builtin_tools=("web_search",)),
+        )
+    ]
+    types = [type(ev).__name__ for ev in events]
+    assert types == ["ErrorEvent", "DoneEvent"]
+    assert "built-in tools" in events[0].error.lower()
+
+
+def test_build_pa_builtin_tool_resolves_known_names():
+    from backend.agent.runtime import _build_pa_builtin_tool
+
+    ws = _build_pa_builtin_tool("web_search")
+    wf = _build_pa_builtin_tool("web_fetch")
+    assert ws is not None and type(ws).__name__ == "WebSearchTool"
+    assert wf is not None and type(wf).__name__ == "WebFetchTool"
+
+
+def test_build_pa_builtin_tool_returns_none_for_unknown():
+    from backend.agent.runtime import _build_pa_builtin_tool
+
+    assert _build_pa_builtin_tool("bogus") is None
+
+
+def test_coerce_run_deps_carries_builtin_tools():
+    """Dict form (the route's wire shape) round-trips builtin_tools as a tuple."""
+    from backend.agent.runtime import _coerce_run_deps
+
+    deps = _coerce_run_deps({
+        "allow_tools": True,
+        "job_id": "j",
+        "builtin_tools": ["web_search", "web_fetch"],
+    })
+    assert deps.builtin_tools == ("web_search", "web_fetch")
+
+
 def test_get_session_round_trips_builtin_tools(client):
     c, _ = client
     sid = c.post("/agent/sessions", json={

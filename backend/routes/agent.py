@@ -227,6 +227,7 @@ async def _stream_session_loop(
         run_deps = AgentRunDeps(
             allow_tools=allow_tools,
             job_id=session.get("job_id"),
+            builtin_tools=tuple(session.get("builtin_tools") or ()),
         )
 
         # Buffer the assistant turn so we can persist it once the stream completes

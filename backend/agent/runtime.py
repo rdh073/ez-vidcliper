@@ -116,6 +116,12 @@ class AgentRunDeps:
     # this. None when the user is on the form view or just chatting.
     job_id: str | None = None
 
+    # Provider-side built-in tools the session has opted into (web_search,
+    # web_fetch). Validated against the provider's support set at session
+    # create time, so by the time we get here every entry is supported by
+    # the chosen provider. Empty tuple = no built-in tools enabled.
+    builtin_tools: tuple[str, ...] = ()
+
 
 def _filter_visible(specs: list[dict], deps: AgentRunDeps) -> list[dict]:
     """Apply the deps-driven visibility gate to a tool registry.
@@ -157,9 +163,11 @@ def _coerce_run_deps(deps: Any) -> AgentRunDeps:
     if isinstance(deps, AgentRunDeps):
         return deps
     if isinstance(deps, dict):
+        builtin = deps.get("builtin_tools") or ()
         return AgentRunDeps(
             allow_tools=bool(deps.get("allow_tools", True)),
             job_id=(str(deps["job_id"]) if deps.get("job_id") else None),
+            builtin_tools=tuple(str(t) for t in builtin),
         )
     return AgentRunDeps()
 
@@ -300,6 +308,32 @@ def _build_pydantic_ai_model_id(provider: str, model: str) -> str:
     return model
 
 
+def _build_pa_builtin_tool(name: str) -> Any | None:
+    """Resolve a session.builtin_tools name to its pydantic-ai class instance.
+
+    Returns the constructed instance ready to pass to ``Agent(builtin_tools=)``,
+    or ``None`` if the name isn't recognised. The route validates names
+    against ``BUILTIN_TOOL_PROVIDER_SUPPORT`` at session-create time so this
+    is the only post-session gate that matters.
+
+    Provider-specific configuration (e.g. ``WebSearchTool(search_context_size=
+    'high')``) lives here when we want it; today we use defaults so the same
+    spec works across every supporting provider without surprises.
+    """
+    try:
+        if name == "web_search":
+            from pydantic_ai import WebSearchTool
+            return WebSearchTool()
+        if name == "web_fetch":
+            from pydantic_ai import WebFetchTool
+            return WebFetchTool()
+    except ImportError:
+        # Older pydantic-ai versions may lack one of these classes; fall
+        # through to the unknown-name path so the user sees a clear error.
+        return None
+    return None
+
+
 def _make_pa_tool(tool_cls: type, spec: dict) -> Any:
     """Build a pydantic-ai ``Tool`` from one of our JSON-schema specs.
 
@@ -358,6 +392,24 @@ class LiveAgentRuntime:
         visible_tools = _filter_visible(tools or [], run_deps)
 
         if _is_claude_code_provider(provider):
+            # The Claude OAuth path uses our own httpx Messages API streamer,
+            # not pydantic-ai's provider classes. Provider-side built-in
+            # tools (web_search, web_fetch) require sending Anthropic's
+            # `web_search_20250305` / `web_fetch_*` tool definitions in the
+            # request body — that's a separate implementation surface from
+            # what pydantic-ai's AnthropicProvider does. We reject up front
+            # so the user gets a clear error instead of a silently-dropped
+            # opt-in. Session creation already rejects this combo (see
+            # backend/schemas.py::BUILTIN_TOOL_PROVIDER_SUPPORT) — this is
+            # defense in depth.
+            if run_deps.builtin_tools:
+                yield ErrorEvent(error=(
+                    "Claude Code OAuth runtime does not yet support "
+                    "built-in tools. Switch to anthropic_api / openai / "
+                    "gemini / xai for web_search / web_fetch."
+                ))
+                yield DoneEvent()
+                return
             async for event in self._stream_claude_oauth(
                 user_text=user_text, history=history, model=model, tools=visible_tools,
             ):
@@ -366,7 +418,7 @@ class LiveAgentRuntime:
 
         async for event in self._stream_pydantic_ai(
             user_text=user_text, history=history, provider=provider, model=model,
-            tools=visible_tools,
+            tools=visible_tools, builtin_tools=run_deps.builtin_tools,
         ):
             yield event
 
@@ -380,6 +432,7 @@ class LiveAgentRuntime:
         provider: str,
         model: str,
         tools: list[dict],
+        builtin_tools: tuple[str, ...] = (),
     ) -> AsyncIterator[AgentEvent]:
         try:
             from pydantic_ai import Agent, Tool
@@ -403,14 +456,28 @@ class LiveAgentRuntime:
             yield DoneEvent()
             return
 
+        # Resolve any provider-side built-in tools the session opted into
+        # into pydantic-ai class instances. Unknown names get skipped with
+        # a clear warning event so a typo doesn't 500 the run.
+        pa_builtin_tools = []
+        for name in (builtin_tools or ()):
+            instance = _build_pa_builtin_tool(name)
+            if instance is None:
+                yield ErrorEvent(error=f"unknown built-in tool: {name!r}")
+                yield DoneEvent()
+                return
+            pa_builtin_tools.append(instance)
+
         pa_tools: list[Tool] = [
             t for t in (_make_pa_tool(Tool, spec) for spec in (tools or [])) if t is not None
         ]
-        agent = Agent(
-            model_id,
-            tools=pa_tools,
-            system_prompt=_BASE_AGENT_INSTRUCTIONS,
-        )
+        agent_kwargs: dict[str, Any] = {
+            "tools": pa_tools,
+            "system_prompt": _BASE_AGENT_INSTRUCTIONS,
+        }
+        if pa_builtin_tools:
+            agent_kwargs["builtin_tools"] = pa_builtin_tools
+        agent = Agent(model_id, **agent_kwargs)
 
         message_history = _history_to_pydantic_ai_messages(history)
 
