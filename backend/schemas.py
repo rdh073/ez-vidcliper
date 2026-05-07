@@ -157,13 +157,10 @@ BuiltinToolName = Literal["web_search", "web_fetch"]
 
 BUILTIN_TOOL_PROVIDER_SUPPORT: dict[str, set[BuiltinToolName]] = {
     "anthropic_api": {"web_search", "web_fetch"},
+    "claude_oauth":  {"web_search", "web_fetch"},
     "openai":        {"web_search", "web_fetch"},
     "gemini":        {"web_search", "web_fetch"},
     "xai":           {"web_search"},
-    # claude_oauth uses our hand-rolled httpx streamer (not pydantic-ai's
-    # provider classes), so its built-in tool path is implemented separately
-    # — currently empty until that path lands.
-    "claude_oauth":  set(),
 }
 
 
@@ -195,7 +192,7 @@ class AgentProviderSpec(BaseModel):
     default_model: str = Field("", max_length=120)
     models: list[str] = Field(default_factory=list)
     # Provider-side built-in tools this provider supports — empty for the
-    # ones that don't (deepseek, ollama, claude_oauth, etc.). Frontend uses
+    # ones that don't (deepseek, ollama, openrouter, etc.). Frontend uses
     # this to enable/disable per-provider toggles instead of duplicating the
     # support matrix client-side.
     builtin_tools_supported: list[BuiltinToolName] = Field(default_factory=list)

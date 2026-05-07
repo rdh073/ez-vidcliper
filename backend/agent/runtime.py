@@ -1,24 +1,31 @@
-"""Agent runtime — Protocol + Stub + Live runtime (pydantic-ai + Claude OAuth).
+"""Agent runtime — Protocol + Stub + Live runtime (pydantic-ai everywhere).
 
 The route layer consumes an :class:`AgentRuntime` as an async stream of small
-events. The production runtime is :class:`LiveAgentRuntime`, which dispatches
-by provider:
+events. The production runtime is :class:`LiveAgentRuntime`, which builds a
+:class:`pydantic_ai.Agent` for every provider and hooks into ``agent.iter()``
+to forward :class:`FunctionToolCallEvent` / :class:`FunctionToolResultEvent`.
 
-  * ``claude_oauth`` — direct Anthropic Messages API streaming over httpx,
-    using the user's Claude Code login credentials. No SDK dependency on top
-    of pydantic-ai because the OAuth path needs custom system-prefix +
-    refresh-on-expiry headers that don't map cleanly through provider classes.
-  * everything else — pydantic-ai's :class:`pydantic_ai.Agent` with provider
-    routing (``openai:gpt-4o-mini`` etc.), tool execution loop, and native
-    streaming. We hook into ``agent.iter()`` and forward
-    :class:`FunctionToolCallEvent` / :class:`FunctionToolResultEvent`.
+Provider routing:
+
+  * ``claude_oauth`` — :class:`pydantic_ai.providers.anthropic.AnthropicProvider`
+    wrapping a custom :class:`anthropic.AsyncAnthropic` whose ``auth_token``
+    is the Claude Code OAuth bearer and whose ``default_headers`` carry the
+    Claude Code beta-gate + billing + session headers. The Agent SDK system
+    prefix and our actual instructions are concatenated into a single
+    ``system_prompt`` string (the OAuth gate accepts it — verified by
+    ``scripts/smoke_pydantic_oauth.py``). Token refresh is handled by
+    :func:`pipeline._claude_oauth_auth.get_valid_access_token`; we re-resolve
+    on every session-start so a long-lived runtime never holds an expired
+    bearer.
+  * everything else — pydantic-ai's provider routing
+    (``openai:gpt-4o-mini`` etc.) plus its native streaming + tool loop.
 
 Tool visibility is owned by the runtime (not the route): the route always
 hands over the full registry, and :class:`AgentRunDeps` carries the
 per-turn flags (``allow_tools``, ``job_id``, …). :func:`_filter_visible`
-applies the gate uniformly across both runtime paths so ``allow_tools=False``
-and per-tool ``visible_when`` predicates produce the same observable shape
-on every provider.
+applies the gate uniformly so ``allow_tools=False`` and per-tool
+``visible_when`` predicates produce the same observable shape on every
+provider.
 
 Selection precedence:
 
@@ -357,13 +364,24 @@ def _make_pa_tool(tool_cls: type, spec: dict) -> Any:
     )
 
 
-# ── LiveAgentRuntime — production runtime (pydantic-ai + claude_oauth) ───────
+# ── LiveAgentRuntime — production runtime (pydantic-ai everywhere) ───────────
 
 class LiveAgentRuntime:
-    """Production runtime. Dispatches by provider:
+    """Production runtime. One pydantic-ai Agent path; provider-specific
+    plumbing happens at Agent-build time:
 
-      - claude_oauth → direct Anthropic Messages API via httpx + Claude Code creds
-      - everything else → pydantic-ai Agent with provider:model routing
+      - claude_oauth → AnthropicProvider wrapping a custom AsyncAnthropic
+        configured with our OAuth bearer token + Claude Code beta gate
+        headers. Session prefix concatenated into ``system_prompt``.
+      - everything else → AnthropicModel / OpenAIModel / GoogleModel / etc.
+        resolved from the ``provider:model`` prefix (gemini → ``google-gla``
+        etc.).
+
+    Both flows reach :meth:`_run_agent_streaming` which owns the actual
+    ``agent.iter()`` event forwarding. The httpx-based Claude OAuth
+    streamer was removed in 2026-05 after a smoke test confirmed
+    pydantic-ai carries our auth_token + default_headers transparently;
+    see ``scripts/smoke_pydantic_oauth.py`` for the regression check.
     """
 
     # Cap consecutive model→tool round-trips per user turn. Works alongside
@@ -385,57 +403,86 @@ class LiveAgentRuntime:
         tools: list[dict],
         deps: Any | None = None,
     ) -> AsyncIterator[AgentEvent]:
-        # Apply the deps-driven visibility filter ONCE before either runtime
-        # path inspects the tool list. Keeps `allow_tools` + per-tool
-        # `visible_when` semantics uniform across pydantic-ai and Claude OAuth.
+        # Apply the deps-driven visibility filter ONCE before agent build.
+        # Keeps `allow_tools` + per-tool `visible_when` semantics uniform.
         run_deps = _coerce_run_deps(deps)
         visible_tools = _filter_visible(tools or [], run_deps)
 
-        if _is_claude_code_provider(provider):
-            # The Claude OAuth path uses our own httpx Messages API streamer,
-            # not pydantic-ai's provider classes. Provider-side built-in
-            # tools (web_search, web_fetch) require sending Anthropic's
-            # `web_search_20250305` / `web_fetch_*` tool definitions in the
-            # request body — that's a separate implementation surface from
-            # what pydantic-ai's AnthropicProvider does. We reject up front
-            # so the user gets a clear error instead of a silently-dropped
-            # opt-in. Session creation already rejects this combo (see
-            # backend/schemas.py::BUILTIN_TOOL_PROVIDER_SUPPORT) — this is
-            # defense in depth.
-            if run_deps.builtin_tools:
-                yield ErrorEvent(error=(
-                    "Claude Code OAuth runtime does not yet support "
-                    "built-in tools. Switch to anthropic_api / openai / "
-                    "gemini / xai for web_search / web_fetch."
-                ))
-                yield DoneEvent()
-                return
-            async for event in self._stream_claude_oauth(
-                user_text=user_text, history=history, model=model, tools=visible_tools,
-            ):
-                yield event
+        try:
+            from pydantic_ai import Agent, Tool
+        except ImportError as exc:
+            yield ErrorEvent(error=f"pydantic-ai not installed: {exc}")
+            yield DoneEvent()
             return
 
-        async for event in self._stream_pydantic_ai(
-            user_text=user_text, history=history, provider=provider, model=model,
-            tools=visible_tools, builtin_tools=run_deps.builtin_tools,
+        # Resolve any provider-side built-in tools the session opted into
+        # into pydantic-ai class instances. Same path for every provider —
+        # Claude OAuth just routes through AnthropicProvider with a custom
+        # client, so its WebSearchTool / WebFetchTool work identically.
+        pa_builtin_tools = []
+        for name in (run_deps.builtin_tools or ()):
+            instance = _build_pa_builtin_tool(name)
+            if instance is None:
+                yield ErrorEvent(error=f"unknown built-in tool: {name!r}")
+                yield DoneEvent()
+                return
+            pa_builtin_tools.append(instance)
+
+        pa_tools: list[Tool] = [
+            t for t in (_make_pa_tool(Tool, spec) for spec in visible_tools) if t is not None
+        ]
+
+        # Build the model + system prompt by provider. Claude OAuth needs
+        # the Agent SDK prefix prepended (Anthropic's gate rejects calls
+        # whose system prompt doesn't start with one of the registered
+        # prefixes); other providers use the base instructions verbatim.
+        try:
+            if _is_claude_code_provider(provider):
+                pa_model_obj, system_prompt, cost_label = _build_claude_oauth_model(
+                    model or self.default_oauth_model,
+                )
+            else:
+                pa_model_obj = _build_pydantic_ai_model_id(provider, model)
+                system_prompt = _BASE_AGENT_INSTRUCTIONS
+                cost_label = model or ""
+        except (ValueError, RuntimeError) as exc:
+            yield ErrorEvent(error=str(exc))
+            yield DoneEvent()
+            return
+
+        agent_kwargs: dict[str, Any] = {
+            "tools": pa_tools,
+            "system_prompt": system_prompt,
+        }
+        if pa_builtin_tools:
+            agent_kwargs["builtin_tools"] = pa_builtin_tools
+        agent = Agent(pa_model_obj, **agent_kwargs)
+
+        async for event in self._run_agent_streaming(
+            agent=agent,
+            user_text=user_text,
+            history=history,
+            cost_label_model=cost_label,
         ):
             yield event
 
-    # ── pydantic-ai path ─────────────────────────────────────────────────────
-
-    async def _stream_pydantic_ai(
+    async def _run_agent_streaming(
         self,
         *,
+        agent: Any,
         user_text: str,
         history: list[dict],
-        provider: str,
-        model: str,
-        tools: list[dict],
-        builtin_tools: tuple[str, ...] = (),
+        cost_label_model: str,
     ) -> AsyncIterator[AgentEvent]:
+        """Drive a pre-built pydantic-ai Agent and forward stream events.
+
+        All providers — generic (openai / gemini / etc.) and claude_oauth —
+        funnel through here. The Agent already carries its model + tools +
+        builtin_tools + system_prompt; we just iterate it and translate
+        pydantic-ai's events into our wire format.
+        """
         try:
-            from pydantic_ai import Agent, Tool
+            from pydantic_ai import Agent
             from pydantic_ai.messages import (
                 FunctionToolCallEvent,
                 FunctionToolResultEvent,
@@ -449,45 +496,13 @@ class LiveAgentRuntime:
             yield DoneEvent()
             return
 
-        try:
-            model_id = _build_pydantic_ai_model_id(provider, model)
-        except ValueError as exc:
-            yield ErrorEvent(error=str(exc))
-            yield DoneEvent()
-            return
-
-        # Resolve any provider-side built-in tools the session opted into
-        # into pydantic-ai class instances. Unknown names get skipped with
-        # a clear warning event so a typo doesn't 500 the run.
-        pa_builtin_tools = []
-        for name in (builtin_tools or ()):
-            instance = _build_pa_builtin_tool(name)
-            if instance is None:
-                yield ErrorEvent(error=f"unknown built-in tool: {name!r}")
-                yield DoneEvent()
-                return
-            pa_builtin_tools.append(instance)
-
-        pa_tools: list[Tool] = [
-            t for t in (_make_pa_tool(Tool, spec) for spec in (tools or [])) if t is not None
-        ]
-        agent_kwargs: dict[str, Any] = {
-            "tools": pa_tools,
-            "system_prompt": _BASE_AGENT_INSTRUCTIONS,
-        }
-        if pa_builtin_tools:
-            agent_kwargs["builtin_tools"] = pa_builtin_tools
-        agent = Agent(model_id, **agent_kwargs)
-
         message_history = _history_to_pydantic_ai_messages(history)
 
         usage_in = 0
         usage_out = 0
 
         try:
-            async with agent.iter(
-                user_text, message_history=message_history,
-            ) as run:
+            async with agent.iter(user_text, message_history=message_history) as run:
                 async for node in run:
                     # Model-request node streams text + tool-call deltas
                     if Agent.is_model_request_node(node):
@@ -547,231 +562,85 @@ class LiveAgentRuntime:
             yield TokensUsedEvent(
                 in_=usage_in,
                 out=usage_out,
-                cost_usd=_estimate_cost(model or "", usage_in, usage_out),
+                cost_usd=_estimate_cost(cost_label_model, usage_in, usage_out),
             )
         yield DoneEvent()
 
-    # ── Claude OAuth direct streaming path ───────────────────────────────────
 
-    async def _stream_claude_oauth(
-        self,
-        *,
-        user_text: str,
-        history: list[dict],
-        model: str,
-        tools: list[dict],
-    ) -> AsyncIterator[AgentEvent]:
-        from pipeline._claude_oauth_auth import (
-            CLAUDE_API_BASE_URL,
-            auth_headers,
-            is_available,
-            system_blocks_with_prefix,
+def _build_claude_oauth_model(model: str) -> tuple[Any, str, str]:
+    """Construct an AnthropicModel that talks to the Claude Code OAuth gate.
+
+    Returns ``(pa_model, system_prompt, cost_label)`` ready to plug into
+    ``Agent(pa_model, system_prompt=system_prompt, ...)``. The model wraps
+    a custom :class:`anthropic.AsyncAnthropic` configured with:
+
+      - ``auth_token`` instead of ``api_key`` (sends ``Authorization: Bearer``)
+      - ``default_headers`` carrying both required ``anthropic-beta`` values
+        (``claude-code-20250219``, ``oauth-2025-04-20``), the Claude Code
+        billing attribution, the User-Agent string the gate expects, and
+        the Stainless headers Claude Code's runtime sends with every call.
+
+    Constructed per-call (not cached) so each turn refreshes the OAuth
+    bearer if it's about to expire — matches the behavior of the prior
+    httpx-based streamer.
+
+    Raises :class:`RuntimeError` when Claude Code credentials aren't
+    available locally; the caller surfaces that as an ErrorEvent.
+    """
+    try:
+        from anthropic import AsyncAnthropic
+        from pydantic_ai.models.anthropic import AnthropicModel
+        from pydantic_ai.providers.anthropic import AnthropicProvider
+    except ImportError as exc:
+        raise RuntimeError(f"pydantic-ai / anthropic SDK missing: {exc}") from exc
+
+    from pipeline._claude_oauth_auth import (
+        AGENT_SDK_SYSTEM_PREFIX,
+        CLAUDE_API_BASE_URL,
+        CLAUDE_CODE_BILLING_HEADER_VALUE,
+        CLAUDE_CODE_SESSION_ID,
+        CLAUDE_CODE_USER_AGENT,
+        CLAUDE_REQUIRED_BETAS,
+        CLAUDE_STAINLESS_HEADERS,
+        get_valid_access_token,
+        is_available,
+    )
+
+    if not is_available():
+        raise RuntimeError(
+            "Claude Code credentials not found. Run `claude` (the CLI) "
+            "to log in or pick a different runtime."
         )
 
-        if not is_available():
-            yield ErrorEvent(error=(
-                "Claude Code credentials not found. Run `claude` (the CLI) "
-                "to log in or pick a different runtime."
-            ))
-            yield DoneEvent()
-            return
+    token = get_valid_access_token()
+    default_headers = {
+        "anthropic-beta": ",".join(CLAUDE_REQUIRED_BETAS),
+        "anthropic-version": "2023-06-01",
+        "User-Agent": CLAUDE_CODE_USER_AGENT,
+        "X-Claude-Code-Session-Id": CLAUDE_CODE_SESSION_ID,
+        **CLAUDE_STAINLESS_HEADERS,
+    }
+    client = AsyncAnthropic(
+        auth_token=token,
+        default_headers=default_headers,
+        base_url=CLAUDE_API_BASE_URL,
+    )
 
-        local_tools = list(tools or [])
-        anthropic_tools = [
-            {
-                "name": spec["name"],
-                "description": spec.get("description", ""),
-                "input_schema": spec.get("parameters", {"type": "object", "properties": {}}),
-            }
-            for spec in local_tools
-        ]
-        tool_fns = {
-            spec["name"]: spec.get("fn")
-            for spec in local_tools
-            if callable(spec.get("fn"))
-        }
+    # Concatenated system prompt: billing attribution + Agent SDK prefix +
+    # base instructions. The OAuth gate accepts the string-concat shape;
+    # multi-block was preferred but not required (verified by smoke test
+    # 2026-05; see scripts/smoke_pydantic_oauth.py).
+    system_prompt = (
+        f"x-anthropic-billing-header: {CLAUDE_CODE_BILLING_HEADER_VALUE}\n\n"
+        f"{AGENT_SDK_SYSTEM_PREFIX}\n\n"
+        f"{_BASE_AGENT_INSTRUCTIONS}"
+    )
 
-        chosen_model = model or self.default_oauth_model
-        messages = _history_to_anthropic_messages(history)
-        messages.append({"role": "user", "content": user_text})
-        system = system_blocks_with_prefix(_BASE_AGENT_INSTRUCTIONS)
-
-        for _ in range(self.MAX_TOOL_LOOPS):
-            try:
-                turn_iter = _stream_one_turn(
-                    base_url=CLAUDE_API_BASE_URL,
-                    headers=auth_headers(entrypoint="agent_panel", stream=True),
-                    body={
-                        "model": chosen_model,
-                        "max_tokens": 4096,
-                        "system": system,
-                        "messages": messages,
-                        "tools": anthropic_tools,
-                        "stream": True,
-                    },
-                )
-            except Exception as exc:  # noqa: BLE001
-                yield ErrorEvent(error=str(exc))
-                yield DoneEvent()
-                return
-
-            tool_uses: list[dict] = []
-            assistant_blocks: list[dict] = []
-            stop_reason: str | None = None
-            usage_in = 0
-            usage_out = 0
-
-            try:
-                async for ev in turn_iter:
-                    kind = ev.get("type")
-                    if kind == "token":
-                        text = ev["text"]
-                        yield TokenEvent(text=text)
-                        if assistant_blocks and assistant_blocks[-1].get("type") == "text":
-                            assistant_blocks[-1]["text"] += text
-                        else:
-                            assistant_blocks.append({"type": "text", "text": text})
-                    elif kind == "tool_call":
-                        tc = ev["tool_call"]
-                        tool_uses.append(tc)
-                        assistant_blocks.append({
-                            "type": "tool_use",
-                            "id": tc["id"],
-                            "name": tc["name"],
-                            "input": json.loads(tc.get("argsJson") or "{}"),
-                        })
-                        yield ToolCallEvent(tool_call=tc)
-                    elif kind == "stop_reason":
-                        stop_reason = ev["stop_reason"]
-                    elif kind == "usage":
-                        usage_in = ev.get("input_tokens", 0)
-                        usage_out = ev.get("output_tokens", 0)
-            except Exception as exc:  # noqa: BLE001
-                yield ErrorEvent(error=str(exc))
-                yield DoneEvent()
-                return
-
-            if usage_in or usage_out:
-                yield TokensUsedEvent(
-                    in_=usage_in, out=usage_out,
-                    cost_usd=_estimate_cost(chosen_model, usage_in, usage_out),
-                )
-
-            if assistant_blocks:
-                messages.append({"role": "assistant", "content": assistant_blocks})
-
-            if stop_reason != "tool_use" or not tool_uses:
-                yield DoneEvent()
-                return
-
-            tool_results: list[dict] = []
-            for tc in tool_uses:
-                fn = tool_fns.get(tc["name"])
-                if fn is None:
-                    yield ToolErrorEvent(
-                        tool_call_id=tc["id"], error=f"unknown tool: {tc['name']}",
-                    )
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": tc["id"],
-                        "is_error": True,
-                        "content": f"unknown tool: {tc['name']}",
-                    })
-                    continue
-
-                args = json.loads(tc.get("argsJson") or "{}")
-                t0 = asyncio.get_event_loop().time()
-                try:
-                    result = await asyncio.to_thread(fn, args)
-                    latency_ms = int((asyncio.get_event_loop().time() - t0) * 1000)
-                    result_json = json.dumps(result, ensure_ascii=False)
-                    yield ToolResultEvent(
-                        tool_call_id=tc["id"],
-                        result_json=result_json,
-                        latency_ms=latency_ms,
-                    )
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": tc["id"],
-                        "content": result_json,
-                    })
-                except Exception as exc:  # noqa: BLE001
-                    yield ToolErrorEvent(tool_call_id=tc["id"], error=str(exc))
-                    tool_results.append({
-                        "type": "tool_result",
-                        "tool_use_id": tc["id"],
-                        "is_error": True,
-                        "content": str(exc),
-                    })
-
-            messages.append({"role": "user", "content": tool_results})
-
-        yield ErrorEvent(error=f"tool loop hit MAX_TOOL_LOOPS={self.MAX_TOOL_LOOPS}")
-        yield DoneEvent()
+    pa_model = AnthropicModel(model, provider=AnthropicProvider(anthropic_client=client))
+    return pa_model, system_prompt, model
 
 
 # ── History conversion helpers ────────────────────────────────────────────────
-
-def _expand_tool_record(record: list | None) -> tuple[list[dict], list[dict]]:
-    """Split stored ``tool_record`` into Anthropic-shaped tool_use + tool_result blocks.
-
-    The SSE handler persists tool_record as an interleaved list of
-    ``{"call": {...}}`` and ``{"result": {...}}`` entries. To replay the
-    assistant turn faithfully on the next user message we need:
-
-      * tool_use_blocks   — go on the assistant turn (alongside text)
-      * tool_result_blocks — go on a synthetic user turn that follows
-
-    Unmatched calls (loop hit MAX_TOOL_LOOPS) get a synthetic is_error result
-    so Anthropic doesn't reject the history.
-    """
-    tool_use_blocks: list[dict] = []
-    tool_result_blocks: list[dict] = []
-    seen_results: set[str] = set()
-
-    if not isinstance(record, list):
-        return tool_use_blocks, tool_result_blocks
-
-    for entry in record:
-        if not isinstance(entry, dict):
-            continue
-        if "call" in entry and isinstance(entry["call"], dict):
-            tc = entry["call"]
-            tc_id = str(tc.get("id") or "")
-            if not tc_id:
-                continue
-            try:
-                args = json.loads(tc.get("argsJson") or "{}")
-            except (TypeError, json.JSONDecodeError):
-                args = {}
-            tool_use_blocks.append({
-                "type": "tool_use",
-                "id": tc_id,
-                "name": str(tc.get("name") or "unknown"),
-                "input": args,
-            })
-        elif "result" in entry and isinstance(entry["result"], dict):
-            tr = entry["result"]
-            tc_id = str(tr.get("tool_call_id") or "")
-            if not tc_id or tc_id in seen_results:
-                continue
-            seen_results.add(tc_id)
-            tool_result_blocks.append({
-                "type": "tool_result",
-                "tool_use_id": tc_id,
-                "content": str(tr.get("result_json") or ""),
-            })
-
-    for block in tool_use_blocks:
-        if block["id"] not in seen_results:
-            tool_result_blocks.append({
-                "type": "tool_result",
-                "tool_use_id": block["id"],
-                "is_error": True,
-                "content": "tool result not persisted",
-            })
-
-    return tool_use_blocks, tool_result_blocks
 
 
 def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
@@ -871,52 +740,6 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
     return out
 
 
-def _history_to_anthropic_messages(history: list[dict]) -> list[dict]:
-    """Map stored agent_messages rows to Anthropic Messages API turns.
-
-    Replays text + tool_use/tool_result blocks so Claude OAuth sees what it
-    asked for and what came back. Plain text-only turns collapse to a string
-    for brevity; turns with tools expand to:
-
-        {role: assistant, content: [text?, tool_use_1, ...]}
-        {role: user,      content: [tool_result_1, ...]}
-    """
-    out: list[dict] = []
-    for h in history:
-        role = h.get("role")
-        content = h.get("content") or {}
-        if not isinstance(content, dict):
-            content = {"text": str(content)}
-
-        if role == "user":
-            text = (content.get("text") or "").strip()
-            if text:
-                out.append({"role": "user", "content": text})
-            continue
-
-        if role != "assistant":
-            continue
-
-        text = (content.get("text") or "").strip()
-        tool_uses, tool_results = _expand_tool_record(content.get("tool_record"))
-
-        if not tool_uses:
-            if text:
-                out.append({"role": "assistant", "content": text})
-            continue
-
-        assistant_blocks: list[dict] = []
-        if text:
-            assistant_blocks.append({"type": "text", "text": text})
-        assistant_blocks.extend(tool_uses)
-        out.append({"role": "assistant", "content": assistant_blocks})
-
-        if tool_results:
-            out.append({"role": "user", "content": tool_results})
-
-    return out
-
-
 def _estimate_cost(model: str, tokens_in: int, tokens_out: int) -> float:
     """Rough USD estimate. OAuth users on Claude Max don't pay per-token, but
     surfacing the equivalent retail cost shows what the subscription is doing."""
@@ -927,108 +750,6 @@ def _estimate_cost(model: str, tokens_in: int, tokens_out: int) -> float:
     }
     in_rate, out_rate = rates.get(model, (3.0, 15.0))
     return round((tokens_in * in_rate + tokens_out * out_rate) / 1_000_000, 6)
-
-
-# ── Anthropic Messages API SSE streamer (Claude OAuth direct path) ───────────
-
-async def _stream_one_turn(
-    *, base_url: str, headers: dict[str, str], body: dict,
-) -> AsyncIterator[dict]:
-    """Drive one Anthropic Messages API turn over SSE, yielding normalized dicts.
-
-    Output event shapes::
-
-        {"type": "token", "text": "..."}
-        {"type": "tool_call", "tool_call": {id, name, argsJson, status}}
-        {"type": "stop_reason", "stop_reason": "end_turn"|"tool_use"|...}
-        {"type": "usage", "input_tokens": N, "output_tokens": N}
-    """
-    import urllib.request
-    from urllib.error import HTTPError
-
-    payload = json.dumps(body).encode("utf-8")
-
-    def _open():
-        req = urllib.request.Request(
-            f"{base_url}/v1/messages",
-            data=payload,
-            headers=headers,
-            method="POST",
-        )
-        return urllib.request.urlopen(req, timeout=120)
-
-    try:
-        resp = await asyncio.to_thread(_open)
-    except HTTPError as exc:
-        detail = ""
-        try:
-            detail = exc.read().decode("utf-8", errors="ignore")
-        except Exception:
-            pass
-        raise RuntimeError(f"Messages API HTTP {exc.code}: {detail}") from exc
-
-    pending_tools: dict[int, dict] = {}
-
-    try:
-        while True:
-            line: bytes = await asyncio.to_thread(resp.readline)
-            if not line:
-                break
-            text = line.decode("utf-8", errors="ignore").rstrip()
-            if not text or text.startswith(":") or not text.startswith("data:"):
-                continue
-            data_str = text[5:].strip()
-            if not data_str:
-                continue
-            try:
-                data = json.loads(data_str)
-            except json.JSONDecodeError:
-                continue
-
-            event_type = data.get("type")
-            if event_type == "content_block_start":
-                idx = int(data.get("index") or 0)
-                block = data.get("content_block") or {}
-                if block.get("type") == "tool_use":
-                    pending_tools[idx] = {
-                        "id": block.get("id", f"tu_{idx}"),
-                        "name": block.get("name", "unknown"),
-                        "argsJson": "",
-                        "status": "running",
-                    }
-            elif event_type == "content_block_delta":
-                idx = int(data.get("index") or 0)
-                delta = data.get("delta") or {}
-                delta_type = delta.get("type")
-                if delta_type == "text_delta":
-                    yield {"type": "token", "text": delta.get("text", "")}
-                elif delta_type == "input_json_delta" and idx in pending_tools:
-                    pending_tools[idx]["argsJson"] += delta.get("partial_json", "")
-            elif event_type == "content_block_stop":
-                idx = int(data.get("index") or 0)
-                if idx in pending_tools:
-                    yield {"type": "tool_call", "tool_call": pending_tools.pop(idx)}
-            elif event_type == "message_delta":
-                delta = data.get("delta") or {}
-                if "stop_reason" in delta:
-                    yield {"type": "stop_reason", "stop_reason": delta["stop_reason"]}
-                usage = data.get("usage") or {}
-                if usage:
-                    yield {
-                        "type": "usage",
-                        "input_tokens": int(usage.get("input_tokens") or 0),
-                        "output_tokens": int(usage.get("output_tokens") or 0),
-                    }
-            elif event_type == "message_stop":
-                break
-            elif event_type == "error":
-                error = (data.get("error") or {}).get("message") or "stream error"
-                raise RuntimeError(error)
-    finally:
-        try:
-            resp.close()
-        except Exception:
-            pass
 
 
 # ── Module-level singleton + injection ────────────────────────────────────────

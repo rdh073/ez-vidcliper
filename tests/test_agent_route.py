@@ -628,17 +628,17 @@ def test_create_session_rejects_partial_unsupported_tool(client):
     assert "web_fetch" in r.json()["detail"]
 
 
-def test_create_session_rejects_builtin_tools_for_claude_oauth(client):
-    """claude_oauth uses our hand-rolled httpx streamer — built-in tools land
-    on the pydantic-ai path only for now. Reject explicitly so users don't
-    silently get nothing."""
+def test_create_session_accepts_builtin_tools_for_claude_oauth(client):
+    """claude_oauth now runs through pydantic-ai (same AnthropicProvider as
+    the API-key path), so it gets web_search / web_fetch like anthropic_api."""
     c, _ = client
     r = c.post("/agent/sessions", json={
         "provider": "claude_oauth",
         "model": "claude-sonnet-4-6",
-        "builtin_tools": ["web_search"],
+        "builtin_tools": ["web_search", "web_fetch"],
     })
-    assert r.status_code == 422
+    assert r.status_code == 201
+    assert r.json()["builtinTools"] == ["web_search", "web_fetch"]
 
 
 def test_create_session_default_builtin_tools_is_empty(client):
@@ -650,31 +650,6 @@ def test_create_session_default_builtin_tools_is_empty(client):
     })
     assert r.status_code == 201
     assert r.json()["builtinTools"] == []
-
-
-@pytest.mark.asyncio
-async def test_claude_oauth_path_rejects_builtin_tools():
-    """Defense-in-depth: even if a session somehow has builtin_tools AND
-    a claude_oauth provider (shouldn't happen post-validation), the runtime
-    refuses to silently drop them. Errors with a clear redirect message."""
-    from backend.agent.runtime import (
-        AgentRunDeps, ErrorEvent, DoneEvent, LiveAgentRuntime,
-    )
-
-    rt = LiveAgentRuntime()
-    events = [
-        ev async for ev in rt.stream(
-            user_text="hi",
-            history=[],
-            provider="claude_oauth",
-            model="claude-sonnet-4-6",
-            tools=[],
-            deps=AgentRunDeps(allow_tools=True, builtin_tools=("web_search",)),
-        )
-    ]
-    types = [type(ev).__name__ for ev in events]
-    assert types == ["ErrorEvent", "DoneEvent"]
-    assert "built-in tools" in events[0].error.lower()
 
 
 def test_build_pa_builtin_tool_resolves_known_names():
@@ -736,7 +711,7 @@ def test_provider_catalog_exposes_builtin_tools_supported(client, tmp_path, monk
     assert by_id["openai"]["builtin_tools_supported"] == ["web_fetch", "web_search"]
     assert by_id["xai"]["builtin_tools_supported"] == ["web_search"]
     assert by_id["deepseek"]["builtin_tools_supported"] == []
-    assert by_id["claude_oauth"]["builtin_tools_supported"] == []
+    assert by_id["claude_oauth"]["builtin_tools_supported"] == ["web_fetch", "web_search"]
 
 
 @pytest.mark.asyncio
