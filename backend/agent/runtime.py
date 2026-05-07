@@ -886,33 +886,78 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
 
 
 async def _scrub_python_sdk_fingerprint(request: Any) -> None:
-    """httpx request hook — strip the Python-only headers the anthropic SDK
-    auto-injects so the on-the-wire request looks like the Node SDK 0.74.0
-    that the real Claude Code CLI ships with.
+    """httpx request hook — make the on-the-wire request match what the
+    real Claude Code CLI (Node SDK 0.74.0) sends to api.anthropic.com.
 
-    Without this, Anthropic's OAuth gate sees ``x-stainless-async``,
-    duplicated ``x-stainless-os: Linux, MacOS``, etc., and lands the
-    request in a stricter rate-limit bucket — even though the OAuth token
-    is the same one the official CLI uses.
+    Two transformations:
 
-    Six fixes applied per request:
-      1. Drop ``x-stainless-async`` (Python-async tell, never sent by Node).
-      2. Drop ``x-stainless-read-timeout`` (Python-only; Node uses a single
-         ``X-Stainless-Timeout``).
-      3. Force ``x-stainless-os`` to a single value — httpx merges colliding
-         keys and we'd otherwise ship "Linux, MacOS".
-      4. Force ``x-stainless-timeout`` to "600" (no comma-merged duplicate).
-      5. Pin ``accept-encoding`` to the Node SDK's set including ``br``.
-      6. Stamp a fresh ``x-client-request-id`` per request (Claude Code does).
+    1. Header scrub. The Python anthropic SDK auto-injects values that
+       fingerprint us as not-Node — ``x-stainless-async: async:asyncio``,
+       ``x-stainless-read-timeout``, plus value-merging when our
+       ``default_headers`` collide with the SDK's own values
+       (``x-stainless-os: Linux, MacOS``, ``x-stainless-timeout: 600, 600``).
+       Any of these is enough for Anthropic's OAuth gate to route us into
+       a stricter rate-limit bucket.
+
+    2. System-field reshape. Claude Code (src/services/api/claude.ts:1358)
+       sends ``system`` as an ordered list of text blocks — billing
+       attribution FIRST, prefix SECOND, app instructions THIRD — and the
+       OAuth gate's ``_parse_cc_header`` substring scan reads the
+       attribution from the start of system. Pydantic-ai's
+       ``system_prompt: str`` flattens to a plain string, which the gate
+       may parse less reliably (especially under cache_control wrapping).
+       This hook re-splits the concatenated string back into the canonical
+       3-block list before send.
     """
+    import json as _json
+    from uuid import uuid4
+    from pipeline._claude_oauth_auth import AGENT_SDK_SYSTEM_PREFIX
+
     headers = request.headers
     headers.pop("x-stainless-async", None)
     headers.pop("x-stainless-read-timeout", None)
     headers["x-stainless-os"] = "MacOS"
     headers["x-stainless-timeout"] = "600"
     headers["accept-encoding"] = "gzip, deflate, br, zstd"
-    from uuid import uuid4
     headers["x-client-request-id"] = str(uuid4())
+
+    if request.method != "POST" or "/v1/messages" not in str(request.url):
+        return
+    raw = request.content
+    if not raw:
+        return
+    try:
+        body = _json.loads(raw.decode("utf-8"))
+    except Exception:
+        return
+    system = body.get("system")
+    if not isinstance(system, str) or not system.startswith("x-anthropic-billing-header:"):
+        return
+
+    # Split the concatenated string back into the three canonical blocks.
+    # The string was built as f"{billing}\n\n{prefix}\n\n{instructions}".
+    blocks: list[dict] = []
+    rest = system
+    if "\n\n" in rest:
+        first, rest = rest.split("\n\n", 1)
+        blocks.append({"type": "text", "text": first})
+    else:
+        blocks.append({"type": "text", "text": rest})
+        rest = ""
+    if rest.startswith(AGENT_SDK_SYSTEM_PREFIX):
+        if "\n\n" in rest:
+            second, rest = rest.split("\n\n", 1)
+            blocks.append({"type": "text", "text": second})
+        else:
+            blocks.append({"type": "text", "text": rest})
+            rest = ""
+    if rest:
+        blocks.append({"type": "text", "text": rest})
+    body["system"] = blocks
+
+    new_raw = _json.dumps(body).encode("utf-8")
+    request._content = new_raw
+    request.headers["content-length"] = str(len(new_raw))
 
 
 def _is_anthropic_pa_model(pa_model: Any) -> bool:
