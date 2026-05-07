@@ -129,15 +129,15 @@ The React dashboard ships with a sidebar agent (⌘K). Pick the runtime that bac
 
 | Runtime | Cost | Setup |
 | --- | --- | --- |
-| `auto` (default) | — | picks `langgraph` when an API-key provider or Claude Code credentials exist, else `stub` |
+| `auto` (default) | — | picks `live` when an API-key provider or Claude Code credentials exist, else `stub` |
 | `stub` | Free | none — emits a scripted demo stream so the UI works without an LLM |
-| `langgraph` | provider-dependent | uses the selected API-key provider or `claude_oauth`; supports streaming + dashboard tools |
+| `live` | provider-dependent | pydantic-ai for generic providers (gemini / openai / anthropic_api / etc.) and a direct Anthropic Messages API streamer for `claude_oauth`; supports streaming + dashboard tools |
 
-The LangGraph runtime sends Anthropic's required gate headers automatically: the
-Claude Code + OAuth `anthropic-beta` betas, the `x-anthropic-billing-header` for
-attribution, and prepends the Agent SDK system-prompt prefix. Override the
-billing app id with `CLIPER_BILLING_APP_ID` and the credentials path with
-`CLIPER_CLAUDE_CREDS`.
+The `live` runtime's Claude OAuth path sends Anthropic's required gate headers
+automatically: the Claude Code + OAuth `anthropic-beta` betas, the
+`x-anthropic-billing-header` for attribution, and prepends the Agent SDK
+system-prompt prefix. Override the billing app id with `CLIPER_BILLING_APP_ID`
+and the credentials path with `CLIPER_CLAUDE_CREDS`.
 
 The dashboard agent also has YTVid.Chat tools for YouTube video knowledge:
 `ytvid_ingest_video`, `ytvid_get_summary`, and `ytvid_chat`. They use the public

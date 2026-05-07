@@ -86,8 +86,37 @@ def configured_api_key_provider() -> str | None:
     return None
 
 
+def is_provider_configured(provider: str) -> bool:
+    """Return True iff the given provider has the credentials it needs locally.
+
+    The UI uses this to hide options the user can't actually pick (e.g. no
+    ``GEMINI_API_KEY`` set → Gemini disappears from the dropdown). When the
+    key IS present but the call later errors (rate limit, bad model id), the
+    provider stays visible so the user sees the runtime error rather than
+    mistaking config-missing for service-broken.
+
+    Special cases:
+      - ``ollama`` is always considered configured: it talks to a local
+        server, no env key needed. If the server is down the runtime errors —
+        which is the visible-error path the user wants.
+      - ``claude_oauth`` checks for the credentials file (env-overridable
+        via ``CLIPER_CLAUDE_CREDS`` for tests).
+    """
+    if provider == "ollama":
+        return True
+    if provider == "claude_oauth":
+        from .._claude_oauth_auth import is_available as _claude_logged_in
+        return bool(_claude_logged_in())
+    for known_provider, env_names in _API_KEY_PROVIDER_ENVS:
+        if known_provider == provider:
+            return any(_env_has_value(name) for name in env_names)
+    # Unknown provider: assume configured so we don't over-hide third-party
+    # registrations the registry has but this map doesn't know about.
+    return True
+
+
 def has_live_provider_config() -> bool:
-    """Whether auto runtime mode should use the live LangGraph adapter."""
+    """Whether auto runtime mode should use the live (pydantic-ai) adapter."""
     if os.environ.get("CLIPER_LLM_PROVIDER"):
         return True
     if configured_api_key_provider():

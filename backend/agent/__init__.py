@@ -1,15 +1,19 @@
-"""Agent runtime adapter — see docs/agent-runtime.md.
+"""Agent runtime adapter — see backend/agent/runtime.py.
 
-Default runtime is ``auto``: configured API-key providers or Claude Code OAuth
-credentials select the LangGraph production agent, otherwise the
-zero-dependency stub keeps the frontend usable without live LLM config. Set
-``CLIPER_AGENT_RUNTIME`` explicitly to ``langgraph`` or ``stub`` to force
+Default runtime is ``auto``: when any LLM provider is configured (API key in
+env or Claude Code OAuth creds present), the live runtime takes over. The
+live runtime uses pydantic-ai for generic providers (gemini / openai /
+anthropic_api / etc.) and a direct Anthropic Messages API streamer for
+``claude_oauth`` (Claude Code login). Without configured creds the
+zero-dependency stub keeps the frontend usable.
+
+Set ``CLIPER_AGENT_RUNTIME`` explicitly to ``live`` or ``stub`` to force
 either path.
 """
 from .runtime import (
     AgentEvent,
     AgentRuntime,
-    LangGraphAgentRuntime,
+    LiveAgentRuntime,
     StubAgentRuntime,
     get_runtime,
     set_runtime,
@@ -19,7 +23,7 @@ from .tools import build_tool_specs
 __all__ = [
     "AgentEvent",
     "AgentRuntime",
-    "LangGraphAgentRuntime",
+    "LiveAgentRuntime",
     "StubAgentRuntime",
     "build_tool_specs",
     "get_runtime",

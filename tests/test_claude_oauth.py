@@ -365,18 +365,18 @@ def test_provider_auto_select_falls_back_to_gemini_without_creds(tmp_path, monke
 
 # ── Agent runtime selection ──────────────────────────────────────────────────
 
-def test_agent_runtime_auto_picks_langgraph_when_logged_in(fake_creds_file, monkeypatch):
+def test_agent_runtime_auto_picks_live_when_logged_in(fake_creds_file, monkeypatch):
     monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
     _clear_api_key_env(monkeypatch)
     from backend.agent import runtime as runtime_mod
 
     runtime_mod.reset_runtime()
     rt = runtime_mod.get_runtime()
-    assert isinstance(rt, runtime_mod.LangGraphAgentRuntime)
+    assert isinstance(rt, runtime_mod.LiveAgentRuntime)
     runtime_mod.reset_runtime()
 
 
-def test_agent_runtime_auto_picks_langgraph_with_api_key(tmp_path, monkeypatch):
+def test_agent_runtime_auto_picks_live_with_api_key(tmp_path, monkeypatch):
     monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
     monkeypatch.setenv("CLIPER_AGENT_RUNTIME", "auto")
     _clear_api_key_env(monkeypatch)
@@ -385,7 +385,7 @@ def test_agent_runtime_auto_picks_langgraph_with_api_key(tmp_path, monkeypatch):
 
     runtime_mod.reset_runtime()
     rt = runtime_mod.get_runtime()
-    assert isinstance(rt, runtime_mod.LangGraphAgentRuntime)
+    assert isinstance(rt, runtime_mod.LiveAgentRuntime)
     runtime_mod.reset_runtime()
 
 
