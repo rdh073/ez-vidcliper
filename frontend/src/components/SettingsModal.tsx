@@ -17,6 +17,35 @@ const SECTION_LABELS: Record<string, { label: string; hint: string }> = {
 
 const SECTION_ORDER = ["providers", "transcription", "external", "advanced"];
 
+// Subgroup taxonomy for the Providers section. Frontier = the three model
+// houses we treat as first-class (Anthropic / OpenAI / Google). Compatible
+// = OpenAI-API-compatible vendors that work but aren't where we expect
+// most users to start. Default-keys (CLIPER_*) drop into "Defaults" at
+// the bottom of the section so they sit visually separated from the
+// secrets they configure.
+const PROVIDERS_SUBGROUPS: Array<{ label: string; keys: string[] }> = [
+  {
+    label: "Frontier",
+    keys: ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY"],
+  },
+  {
+    label: "Compatible",
+    keys: [
+      "OPENROUTER_API_KEY", "XAI_API_KEY", "DEEPSEEK_API_KEY",
+      "DASHSCOPE_API_KEY", "QWEN_API_KEY", "MOONSHOT_API_KEY",
+      "KIMI_API_KEY", "MINIMAX_API_KEY",
+    ],
+  },
+  {
+    label: "Defaults",
+    keys: [
+      "CLIPER_LLM_PROVIDER", "CLIPER_LLM_MODEL",
+      "CLIPER_AGENT_RUNTIME",
+      "CLIPER_PROMPT_REFINER_PROVIDER", "CLIPER_PROMPT_REFINER_MODEL",
+    ],
+  },
+];
+
 /**
  * Settings modal — read the resolved env state, patch hot-reloadable keys.
  *
@@ -185,14 +214,22 @@ export function SettingsModal({ open, onClose }: Props) {
                   </p>
                 </header>
 
-                {entries.map((entry) => (
-                  <SettingRow
-                    key={entry.key}
-                    entry={entry}
-                    value={fieldValue(entry)}
-                    onChange={(v) => updateField(entry.key, v)}
+                {sectionId === "providers" ? (
+                  <ProviderSubgroups
+                    entries={entries}
+                    fieldValue={fieldValue}
+                    onChange={updateField}
                   />
-                ))}
+                ) : (
+                  entries.map((entry) => (
+                    <SettingRow
+                      key={entry.key}
+                      entry={entry}
+                      value={fieldValue(entry)}
+                      onChange={(v) => updateField(entry.key, v)}
+                    />
+                  ))
+                )}
 
                 {/* Footer: save / status (right column only — bottom: -1rem
                     pulls into the JobFormSheet body's bottom padding so the
@@ -248,6 +285,55 @@ export function SettingsModal({ open, onClose }: Props) {
         </div>
       </div>
     </JobFormSheet>
+  );
+}
+
+/**
+ * Renders the Providers section as three labelled subgroups (Frontier /
+ * Compatible / Defaults). Any entries the backend sends that aren't in
+ * the taxonomy fall through to a final "Other" group so we never silently
+ * drop a key the route added.
+ */
+function ProviderSubgroups({
+  entries, fieldValue, onChange,
+}: {
+  entries: SettingsEntry[];
+  fieldValue: (e: SettingsEntry) => string;
+  onChange: (key: string, val: string) => void;
+}) {
+  const byKey = new Map(entries.map((e) => [e.key, e]));
+  const seen = new Set<string>();
+  const groups = PROVIDERS_SUBGROUPS.map((g) => ({
+    label: g.label,
+    items: g.keys.map((k) => byKey.get(k)).filter((e): e is SettingsEntry => {
+      if (e) seen.add(e.key);
+      return !!e;
+    }),
+  })).filter((g) => g.items.length > 0);
+
+  const leftover = entries.filter((e) => !seen.has(e.key));
+  if (leftover.length > 0) {
+    groups.push({ label: "Other", items: leftover });
+  }
+
+  return (
+    <>
+      {groups.map((group) => (
+        <section key={group.label} className="space-y-3">
+          <h4 className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-faint">
+            {group.label}
+          </h4>
+          {group.items.map((entry) => (
+            <SettingRow
+              key={entry.key}
+              entry={entry}
+              value={fieldValue(entry)}
+              onChange={(v) => onChange(entry.key, v)}
+            />
+          ))}
+        </section>
+      ))}
+    </>
   );
 }
 
