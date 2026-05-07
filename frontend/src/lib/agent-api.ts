@@ -9,6 +9,7 @@ const BASE = import.meta.env.VITE_API_URL ?? "/api";
 
 export type AgentProviderSpec = components["schemas"]["AgentProviderSpec"];
 export type AgentProviderCatalog = components["schemas"]["AgentProviderCatalogResponse"];
+export type BuiltinToolName = NonNullable<components["schemas"]["CreateAgentSessionRequest"]["builtin_tools"]>[number];
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const r = await fetch(`${BASE}${path}`, {
@@ -28,13 +29,23 @@ export const agentApi = {
     request<AgentProviderCatalog>("/agent/providers"),
 
   /** Create a new conversation session, optionally bound to a job for context. */
-  createSession: (params: { jobId?: string | null; provider?: string; model?: string }) =>
+  createSession: (params: {
+    jobId?: string | null;
+    provider?: string;
+    model?: string;
+    /** Provider-side built-in tools to enable on this session ("web_search",
+     *  "web_fetch"). Validated against the chosen provider's support set. */
+    builtinTools?: BuiltinToolName[];
+  }) =>
     request<AgentSession>("/agent/sessions", {
       method: "POST",
       body: JSON.stringify({
         job_id: params.jobId ?? null,
         provider: params.provider,
         model: params.model,
+        builtin_tools: params.builtinTools && params.builtinTools.length > 0
+          ? params.builtinTools
+          : null,
       }),
     }),
 

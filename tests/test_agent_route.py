@@ -716,6 +716,29 @@ def test_get_session_round_trips_builtin_tools(client):
     assert r.json()["session"]["builtinTools"] == ["web_search"]
 
 
+def test_provider_catalog_exposes_builtin_tools_supported(client, tmp_path, monkeypatch):
+    """Every provider entry tells the frontend exactly which built-in tools
+    can be enabled — no client-side duplication of the support matrix."""
+    c, _ = client
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+    monkeypatch.setenv("XAI_API_KEY", "fake-xai")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
+    creds = tmp_path / "creds.json"
+    creds.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
+    _model_catalog_cache.clear()
+
+    r = c.get("/agent/providers")
+    assert r.status_code == 200
+    by_id = {p["id"]: p for p in r.json()["providers"]}
+
+    assert by_id["openai"]["builtin_tools_supported"] == ["web_fetch", "web_search"]
+    assert by_id["xai"]["builtin_tools_supported"] == ["web_search"]
+    assert by_id["deepseek"]["builtin_tools_supported"] == []
+    assert by_id["claude_oauth"]["builtin_tools_supported"] == []
+
+
 @pytest.mark.asyncio
 async def test_plain_stream_passes_registry_with_allow_tools_false_in_deps(client):
     """Tool execution is gated by deps.allow_tools inside the runtime, not by

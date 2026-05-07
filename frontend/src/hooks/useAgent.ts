@@ -8,7 +8,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { agentApi } from "../lib/agent-api";
+import { agentApi, type BuiltinToolName } from "../lib/agent-api";
 import type {
   AgentEvent,
   AgentSession,
@@ -22,6 +22,8 @@ interface UseAgentOptions {
   jobId?: string | null;
   provider?: string;
   model?: string;
+  /** Provider-side built-in tools to enable on this session. */
+  builtinTools?: BuiltinToolName[];
 }
 
 interface UseAgentReturn {
@@ -46,6 +48,9 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
   const activeSendIdRef = useRef(0);
   const isStreamingRef = useRef(false);
 
+  // Stable JSON of the requested built-in tools so the dep array doesn't
+  // re-fire when a new array reference with the same contents lands.
+  const builtinToolsKey = (opts.builtinTools ?? []).slice().sort().join(",");
   const createSession = useCallback(async () => {
     const requestId = ++sessionRequestIdRef.current;
     setMessages([]);
@@ -55,6 +60,7 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
         jobId: opts.jobId ?? null,
         provider: opts.provider,
         model: opts.model,
+        builtinTools: opts.builtinTools,
       });
       if (requestId === sessionRequestIdRef.current) {
         setSession(s);
@@ -66,7 +72,8 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
       }
       throw e;
     }
-  }, [opts.jobId, opts.provider, opts.model]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [opts.jobId, opts.provider, opts.model, builtinToolsKey]);
 
   const ensureSession = useCallback(() => {
     if (session) return Promise.resolve(session);

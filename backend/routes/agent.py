@@ -394,12 +394,17 @@ def _provider_catalog() -> list[AgentProviderSpec]:
     real_specs = [s for s in _PROVIDER_CATALOG if s.id in registered and is_provider_configured(s.id)]
 
     if real_specs:
+        # Auto inherits whatever the resolved default provider supports —
+        # the UI can render the same toggle set as if the user picked that
+        # provider explicitly.
+        default_provider_id = _default_provider()
         specs.append(
             AgentProviderSpec(
                 id="auto",
                 label="Auto",
-                default_model=_default_model(_default_provider()),
+                default_model=_default_model(default_provider_id),
                 models=[],
+                builtin_tools_supported=sorted(builtin_tools_supported(default_provider_id)),
             )
         )
 
@@ -410,6 +415,7 @@ def _provider_catalog() -> list[AgentProviderSpec]:
                 label=spec.label,
                 default_model=_default_model(spec.id),
                 models=_models_for_provider(spec),
+                builtin_tools_supported=sorted(builtin_tools_supported(spec.id)),
             )
         )
 

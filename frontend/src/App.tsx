@@ -16,6 +16,7 @@ import { PaneStrip } from "./components/layout/PaneStrip";
 import { useAgentProviderCatalog } from "./hooks/useAgentProviderCatalog";
 import { useCmdK } from "./hooks/useCmdK";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import type { BuiltinToolName } from "./lib/agent-api";
 import { api } from "./lib/api";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
 import { PANE_BOUNDS, buildGridTemplate, usePaneLayout } from "./store/usePaneLayout";
@@ -66,6 +67,7 @@ export default function App() {
   } = useAgentProviderCatalog();
   const [agentProvider, setAgentProvider] = useState<string>("auto");
   const [agentModel, setAgentModel] = useState<string>("");
+  const [agentBuiltinTools, setAgentBuiltinTools] = useState<BuiltinToolName[]>([]);
   const [agentSelectionTouched, setAgentSelectionTouched] = useState(false);
   const isDockedLayout = useMediaQuery("(min-width: 1400px)");
   const isCompactDesktop = useMediaQuery("(min-width: 1024px)");
@@ -334,22 +336,26 @@ export default function App() {
                       <AgentProviderSwitch
                         provider={agentProvider}
                         model={agentModel}
-                        onChange={(p, m) => {
+                        builtinTools={agentBuiltinTools}
+                        onChange={(p, m, builtin) => {
                           setAgentSelectionTouched(true);
                           setAgentProvider(p);
                           setAgentModel(m);
+                          setAgentBuiltinTools(builtin);
                         }}
                       />
                     }
                   />
                   <div className="flex-1 min-h-0">
-                    {/* Key by provider+model so the agent session is recreated
-                        from scratch when the user picks a different LLM. */}
+                    {/* Key by provider+model+builtin_tools so the agent session
+                        is recreated from scratch when the user picks a different
+                        LLM or toggles a built-in tool. */}
                     <AgentPanel
-                      key={`${agentProvider}::${agentModel}`}
+                      key={`${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
                       jobId={activeJobId}
                       provider={agentProvider === "auto" ? undefined : agentProvider}
                       model={agentModel || undefined}
+                      builtinTools={agentBuiltinTools}
                     />
                   </div>
                 </aside>
@@ -385,10 +391,11 @@ export default function App() {
           {isCompactDesktop && layout.agentVisible && (
             <section className="min-h-[560px] overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised">
               <AgentPanel
-                key={`compact::${agentProvider}::${agentModel}`}
+                key={`compact::${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
                 jobId={activeJobId}
                 provider={agentProvider === "auto" ? undefined : agentProvider}
                 model={agentModel || undefined}
+                builtinTools={agentBuiltinTools}
               />
             </section>
           )}

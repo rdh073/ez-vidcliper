@@ -482,6 +482,8 @@ export interface components {
             default_model: string;
             /** Models */
             models?: string[];
+            /** Builtin Tools Supported */
+            builtin_tools_supported?: ("web_search" | "web_fetch")[];
         };
         /** Body_upload_broll_broll_upload_post */
         Body_upload_broll_broll_upload_post: {
@@ -655,6 +657,11 @@ export interface components {
             model?: string | null;
             /** Title */
             title?: string | null;
+            /**
+             * Builtin Tools
+             * @description Provider-side built-in tools to enable on this session (web_search, web_fetch). Validated against the chosen provider's support set; mismatch returns 422. Costs are billed by the provider, not by VidCliper.
+             */
+            builtin_tools?: ("web_search" | "web_fetch")[] | null;
         };
         /** CreateJobRequest */
         CreateJobRequest: {

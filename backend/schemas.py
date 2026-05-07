@@ -194,6 +194,11 @@ class AgentProviderSpec(BaseModel):
     label: str = Field(..., min_length=1, max_length=80)
     default_model: str = Field("", max_length=120)
     models: list[str] = Field(default_factory=list)
+    # Provider-side built-in tools this provider supports — empty for the
+    # ones that don't (deepseek, ollama, claude_oauth, etc.). Frontend uses
+    # this to enable/disable per-provider toggles instead of duplicating the
+    # support matrix client-side.
+    builtin_tools_supported: list[BuiltinToolName] = Field(default_factory=list)
 
 
 class AgentProviderCatalogResponse(BaseModel):

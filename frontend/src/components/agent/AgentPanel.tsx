@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 
 import { useAgent } from "../../hooks/useAgent";
+import type { BuiltinToolName } from "../../lib/agent-api";
 import { CommandPalette } from "./CommandPalette";
 import { Composer } from "./Composer";
 import { MessageStream } from "./MessageStream";
@@ -14,6 +15,8 @@ interface Props {
   provider?: string;
   /** Model id override. None = provider default. */
   model?: string;
+  /** Provider-side built-in tools to enable on this session. */
+  builtinTools?: BuiltinToolName[];
 }
 
 /**
@@ -23,8 +26,10 @@ interface Props {
  * button + context chip. This component renders only the body:
  *   [ message stream (flex-1, scrollable) | suggestion chips | composer ]
  */
-export function AgentPanel({ jobId, provider, model }: Props) {
-  const { session, messages, isStreaming, error, send } = useAgent({ jobId, provider, model });
+export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
+  const { session, messages, isStreaming, error, send } = useAgent({
+    jobId, provider, model, builtinTools,
+  });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingCreateClip, setPendingCreateClip] = useState(false);
   const [pendingYtvidIngest, setPendingYtvidIngest] = useState(false);
