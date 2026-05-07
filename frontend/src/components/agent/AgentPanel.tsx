@@ -2,6 +2,8 @@ import { useMemo, useState } from "react";
 
 import { useAgent } from "../../hooks/useAgent";
 import type { BuiltinToolName } from "../../lib/agent-api";
+import { useAgentStore } from "../../store/useAgentStore";
+import { AgentProviderSwitch } from "./AgentProviderSwitch";
 import { CommandPalette } from "./CommandPalette";
 import { Composer } from "./Composer";
 import { MessageStream } from "./MessageStream";
@@ -27,12 +29,27 @@ interface Props {
  *   [ message stream (flex-1, scrollable) | suggestion chips | composer ]
  */
 export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
-  const { session, messages, isStreaming, error, send } = useAgent({
+  const { session, messages, isStreaming, error, send, newSession } = useAgent({
     jobId, provider, model, builtinTools,
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingCreateClip, setPendingCreateClip] = useState(false);
   const [pendingYtvidIngest, setPendingYtvidIngest] = useState(false);
+
+  // Provider/model/builtin-tools switcher reads + writes the store directly.
+  // Living inside the panel (not just in the docked PaneHeader chyron) means
+  // compact viewports can also reach these controls.
+  const switchProvider = useAgentStore((s) => s.provider);
+  const switchModel = useAgentStore((s) => s.model);
+  const switchBuiltinTools = useAgentStore((s) => s.builtinTools);
+  const setConfig = useAgentStore((s) => s.setConfig);
+  const setSelectionTouched = useAgentStore((s) => s.setSelectionTouched);
+
+  function handleNewChat() {
+    setPendingCreateClip(false);
+    setPendingYtvidIngest(false);
+    void newSession().catch(() => undefined);
+  }
 
   const suggestions: Suggestion[] = useMemo(() => {
     if (jobId) {
@@ -106,6 +123,38 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
       className="relative flex h-full min-h-0 flex-col overflow-hidden bg-vc-raised"
       aria-label="Agent assistant"
     >
+      {/* Toolbar — provider/model switcher always visible (so compact
+          viewports without a PaneHeader still have it), plus a "New chat"
+          affordance that surfaces when there's an existing conversation
+          to clear. Lives above the stream (no absolute overlay) so it
+          never collides with the rightmost user-message edge. The chat
+          button is disabled mid-stream so the user can't accidentally
+          cut off an in-flight reply. */}
+      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-vc-divider/50 px-3 py-1.5">
+        <AgentProviderSwitch
+          provider={switchProvider}
+          model={switchModel}
+          builtinTools={switchBuiltinTools}
+          onChange={(p, m, b) => {
+            setSelectionTouched(true);
+            setConfig({ provider: p, model: m, builtinTools: b });
+          }}
+        />
+        {messages.length > 0 && (
+          <button
+            type="button"
+            onClick={handleNewChat}
+            disabled={isStreaming}
+            aria-label="Start a new chat"
+            title="Start a new chat (clears the current conversation)"
+            className="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted transition hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span aria-hidden="true">+</span>
+            <span>new chat</span>
+          </button>
+        )}
+      </div>
+
       <MessageStream messages={messages} isStreaming={isStreaming} />
 
       {error && (

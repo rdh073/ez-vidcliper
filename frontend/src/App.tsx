@@ -10,7 +10,6 @@ import { PipelineSidebar } from "./components/PipelineSidebar";
 import { Inspector } from "./components/Inspector";
 import { StatusBar } from "./components/StatusBar";
 import { AgentPanel } from "./components/agent";
-import { AgentProviderSwitch } from "./components/agent/AgentProviderSwitch";
 import { PaneSplitter } from "./components/layout/PaneSplitter";
 import { PaneHeader } from "./components/layout/PaneHeader";
 import { PaneStrip } from "./components/layout/PaneStrip";
@@ -74,7 +73,6 @@ export default function App() {
   const agentBuiltinTools = useAgentStore((s) => s.builtinTools);
   const agentSelectionTouched = useAgentStore((s) => s.selectionTouched);
   const setAgentConfig = useAgentStore((s) => s.setConfig);
-  const setAgentSelectionTouched = useAgentStore((s) => s.setSelectionTouched);
   const isDockedLayout = useMediaQuery("(min-width: 1400px)");
 
   // Compact viewports use the agent pane as the main surface and surface
@@ -354,17 +352,6 @@ export default function App() {
                     label="Agent"
                     chip={activeJobId ? `Job ${activeJobId.slice(0, 6)}` : undefined}
                     onCollapse={() => layout.setCollapsed("agent", true)}
-                    actions={
-                      <AgentProviderSwitch
-                        provider={agentProvider}
-                        model={agentModel}
-                        builtinTools={agentBuiltinTools}
-                        onChange={(p, m, builtin) => {
-                          setAgentSelectionTouched(true);
-                          setAgentConfig({ provider: p, model: m, builtinTools: builtin });
-                        }}
-                      />
-                    }
                   />
                   <div className="flex-1 min-h-0">
                     {/* Key by provider+model+builtin_tools so the agent session
