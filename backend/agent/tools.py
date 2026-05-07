@@ -401,6 +401,9 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "required": ["clip_id"],
             },
             "fn": _rerender_clip(store),
+            # Only meaningful when the user is on a job — without job context
+            # the agent has no way to know which clip the user means.
+            "visible_when": lambda deps: deps.job_id is not None,
         },
 
         # ── Brand templates ───────────────────────────────────────────────────
@@ -482,6 +485,11 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "required": ["job_id"],
             },
             "fn": _set_job_template(store),
+            # Hide unless the session is bound to a job — the agent could in
+            # principle ask for a job_id, but exposing this on the form view
+            # invites it to ask the user for arguments mid-chat. Better UX:
+            # hidden until job context exists.
+            "visible_when": lambda deps: deps.job_id is not None,
         },
 
         # ── B-roll ────────────────────────────────────────────────────────────

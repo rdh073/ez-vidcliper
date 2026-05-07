@@ -560,6 +560,33 @@ def test_coerce_run_deps_defaults_for_unknown_input():
     assert out.job_id is None
 
 
+def test_context_sensitive_tools_hidden_without_job_context(client):
+    """rerender_clip + set_job_template are pointless without a job binding.
+    Verify they're filtered out when the session has no job_id."""
+    from backend.agent.runtime import AgentRunDeps, _filter_visible
+
+    _, store = client
+    specs = build_tool_specs(store)
+    visible = _filter_visible(specs, AgentRunDeps(allow_tools=True, job_id=None))
+    names = {s["name"] for s in visible}
+    assert "rerender_clip" not in names
+    assert "set_job_template" not in names
+    # Other tools should still be visible
+    assert "list_jobs" in names
+    assert "create_job" in names
+
+
+def test_context_sensitive_tools_visible_with_job_context(client):
+    from backend.agent.runtime import AgentRunDeps, _filter_visible
+
+    _, store = client
+    specs = build_tool_specs(store)
+    visible = _filter_visible(specs, AgentRunDeps(allow_tools=True, job_id="job-123"))
+    names = {s["name"] for s in visible}
+    assert "rerender_clip" in names
+    assert "set_job_template" in names
+
+
 @pytest.mark.asyncio
 async def test_plain_stream_passes_registry_with_allow_tools_false_in_deps(client):
     """Tool execution is gated by deps.allow_tools inside the runtime, not by
