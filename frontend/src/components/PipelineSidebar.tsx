@@ -183,7 +183,7 @@ function JobHistorySection({
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Filter jobs"
               aria-label="Filter job history"
-              className="mb-2 rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-xs outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent"
+              className="mb-2 rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-xs transition-colors placeholder:text-vc-faint focus:border-vc-accent"
             />
           )}
           {jobs.length === 0 && <p className="px-1 py-2 text-xs text-vc-muted">No jobs yet.</p>}

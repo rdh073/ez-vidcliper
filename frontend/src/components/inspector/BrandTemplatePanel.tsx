@@ -196,7 +196,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           onChange={(e) => setName(e.target.value)}
           maxLength={80}
           placeholder="e.g. Hormozi Pop"
-          className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+          className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
         />
       </Field>
 
@@ -228,7 +228,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             max="0.49"
             value={fontPct}
             onChange={(e) => setFontPct(e.target.value)}
-            className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
         </Field>
         <Field label="Outline width">
@@ -239,7 +239,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
             max="20"
             value={outlineW}
             onChange={(e) => setOutlineW(e.target.value)}
-            className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
         </Field>
       </div>
@@ -270,7 +270,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
               value={logoPath}
               onChange={(e) => setLogoPath(e.target.value)}
               placeholder="/abs/path/to/logo.png (leave blank to disable)"
-              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
           </Field>
 
@@ -281,7 +281,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 onChange={(e) =>
                   setLogoPos(e.target.value as BrandTemplate["logo_position"])
                 }
-                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 text-xs outline-none focus:border-vc-accent"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 text-xs focus:border-vc-accent"
               >
                 <option value="top-left">Top-left</option>
                 <option value="top-right">Top-right</option>
@@ -294,7 +294,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 type="number" step="0.01" min="0.01" max="0.49"
                 value={logoScale}
                 onChange={(e) => setLogoScale(e.target.value)}
-                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs focus:border-vc-accent"
               />
             </Field>
             <Field label="Opacity">
@@ -302,7 +302,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 type="number" step="0.05" min="0" max="1"
                 value={logoOpacity}
                 onChange={(e) => setLogoOpacity(e.target.value)}
-                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs focus:border-vc-accent"
               />
             </Field>
           </div>
@@ -314,7 +314,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 onChange={(e) => setCtaText(e.target.value)}
                 placeholder="e.g. FOLLOW @CLIPER"
                 maxLength={120}
-                className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+                className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
               />
             </Field>
             <Field label="Duration (s)">
@@ -322,7 +322,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
                 type="number" step="0.5" min="0" max="15"
                 value={ctaDur}
                 onChange={(e) => setCtaDur(e.target.value)}
-                className="block w-20 rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs outline-none focus:border-vc-accent"
+                className="block w-20 rounded-md border border-vc-border bg-vc-soft px-2 py-2 font-mono text-xs focus:border-vc-accent"
               />
             </Field>
           </div>
@@ -332,7 +332,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
               value={introPath}
               onChange={(e) => setIntroPath(e.target.value)}
               placeholder="/abs/path/to/intro.mp4"
-              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
           </Field>
           <Field label="Outro file (mp4, optional)">
@@ -340,7 +340,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
               value={outroPath}
               onChange={(e) => setOutroPath(e.target.value)}
               placeholder="/abs/path/to/outro.mp4"
-              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="block w-full rounded-md border border-vc-border bg-vc-soft px-3 py-2 font-mono text-[0.78rem] focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
           </Field>
         </div>

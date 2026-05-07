@@ -89,7 +89,7 @@ export function CommandPalette({ open, onClose, onPick, commands = SLASH_COMMAND
             value={query}
             onChange={(e) => { setQuery(e.target.value); setActiveIdx(0); }}
             placeholder="Type a command..."
-            className="block w-full bg-transparent font-mono text-sm text-vc-text outline-none placeholder:text-vc-faint"
+            className="block w-full bg-transparent font-mono text-sm text-vc-text placeholder:text-vc-faint"
           />
         </div>
         <ul className="max-h-72 overflow-auto py-1.5">

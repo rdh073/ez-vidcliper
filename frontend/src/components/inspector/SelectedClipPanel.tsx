@@ -107,7 +107,7 @@ export function SelectedClipPanel() {
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           maxLength={200}
-          className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+          className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
         />
       </Field>
 
@@ -116,7 +116,7 @@ export function SelectedClipPanel() {
           value={hook}
           onChange={(e) => setHook(e.target.value)}
           maxLength={200}
-          className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm uppercase outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+          className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm uppercase focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
         />
       </Field>
 
@@ -128,7 +128,7 @@ export function SelectedClipPanel() {
             min="0"
             value={start}
             onChange={(e) => setStart(e.target.value)}
-            className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
         </Field>
         <Field label="End (s)">
@@ -138,7 +138,7 @@ export function SelectedClipPanel() {
             min="0"
             value={end}
             onChange={(e) => setEnd(e.target.value)}
-            className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm outline-none focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="block w-full rounded-lg border border-vc-border bg-vc-soft px-3 py-2 font-mono text-sm focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
         </Field>
       </div>

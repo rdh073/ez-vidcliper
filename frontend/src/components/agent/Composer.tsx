@@ -84,7 +84,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
         placeholder="Describe the clip you want, paste a URL, or ask the agent anything. Type / for commands."
         disabled={disabled}
         data-agent-composer="true"
-        className="block w-full resize-none rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm leading-relaxed text-vc-text outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:[box-shadow:0_0_0_2px_rgb(91_126_248_/_0.25)]"
+        className="block w-full resize-none rounded-md border border-vc-border bg-vc-sunken px-3 py-2 text-body leading-relaxed text-vc-text transition-colors placeholder:text-vc-faint focus:border-vc-accent"
         style={{ minHeight: `${MIN_PX}px`, maxHeight: `${MAX_PX}px` }}
       />
       <div className="mt-2 flex items-center justify-between">

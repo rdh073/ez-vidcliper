@@ -214,7 +214,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                 if (uploadedInfo) setUploadedInfo(null);
               }}
               placeholder="https://youtube.com/watch?v=... or /path/to/video.mp4"
-              className="min-w-0 flex-1 rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+              className="min-w-0 flex-1 rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
             />
             <button
               type="button"
@@ -318,7 +318,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
             onChange={(e) => setUserPrompt(e.target.value)}
             rows={3}
             placeholder="Focus on moments where the speaker discusses pricing strategy."
-            className="w-full resize-none rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm outline-none transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
+            className="w-full resize-none rounded-md border border-vc-border bg-vc-bg/55 px-4 py-3 text-sm transition-colors placeholder:text-vc-faint focus:border-vc-accent focus:ring-2 focus:ring-vc-accent/20"
           />
           {promptRefineError && (
             <p className="mt-2 text-xs text-vc-error">Prompt refine failed: {promptRefineError}</p>
@@ -366,7 +366,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                     name="llm_provider"
                     value={llmProvider}
                     onChange={(event) => handleProviderChange(event.target.value)}
-                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent"
+                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent"
                   >
                     {providers.map((provider) => (
                       <option key={provider.id} value={provider.id}>
@@ -384,7 +384,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                     value={llmProvider === "auto" ? "" : llmModel}
                     onChange={(event) => setLlmModel(event.target.value)}
                     disabled={llmProvider === "auto" || modelOptions.length === 0}
-                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent disabled:opacity-50"
+                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent disabled:opacity-50"
                   >
                     {llmProvider === "auto" ? (
                       <option value="">{defaultModel || "Backend default"}</option>
@@ -489,7 +489,7 @@ function NumberInput({
         max={max}
         value={value}
         onChange={(e) => onChange(Number(e.target.value))}
-        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent"
+        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent"
       />
     </label>
   );
@@ -515,7 +515,7 @@ function SelectInput<T extends string>({
         value={value}
         onChange={(e) => onChange(e.target.value as T)}
         disabled={disabled}
-        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm outline-none transition-colors focus:border-vc-accent disabled:opacity-50"
+        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent disabled:opacity-50"
       >
         {(Object.keys(options) as T[]).map((k) => (
           <option key={k} value={k}>{options[k]}</option>
