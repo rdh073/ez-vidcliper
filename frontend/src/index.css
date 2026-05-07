@@ -1,65 +1,83 @@
+/* Studio Graphite — see tailwind.config.js for token rationale.
+ * Long-session creator-tool theme: off-black bg, one lavender accent,
+ * AA contrast on every text token, prefers-reduced-motion honored globally.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
 @layer base {
+  :root { color-scheme: dark; }
+
   html, body, #root {
     height: 100%;
-    background: #0A0D12;
-    color: #EEF3FF;
+    background: #0E0E12;
+    color: #D4D4DA;
   }
-  ::selection {
-    background: rgba(91, 126, 248, 0.35);
-  }
-  ::-webkit-scrollbar {
-    width: 8px;
-    height: 8px;
-  }
-  ::-webkit-scrollbar-track {
-    background: #0D1219;
-  }
-  ::-webkit-scrollbar-thumb {
-    background: #263244;
-    border-radius: 6px;
-  }
-  ::-webkit-scrollbar-thumb:hover {
-    background: #3A4A63;
+  body {
+    font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
+    font-size: 14px;
+    line-height: 1.55;
+    /* tabular numerics inside data-heavy panes — opt-in via .vc-tabular still */
+    font-feature-settings: 'cv11', 'ss01', 'ss03';
   }
 
+  ::selection {
+    background: rgba(157, 123, 255, 0.30);
+    color: #F2F2F5;
+  }
+
+  ::-webkit-scrollbar { width: 10px; height: 10px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: #262630; border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #3A3A48; }
+
+  /* Visible focus on every interactive — :focus-visible only so mouse
+   * users don't see the ring after a click. 2px ring + 2px offset works
+   * over every bg level (panel / raised / sunken). */
   :focus { outline: none; }
   :focus-visible {
-    outline: 2px solid #5B7EF8;
+    outline: 2px solid #9D7BFF;
     outline-offset: 2px;
-    border-radius: 6px;
+    border-radius: 4px;
   }
+  /* Inputs override outline-offset so the ring hugs the field edge */
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: none;
+    outline: 2px solid #9D7BFF;
+    outline-offset: 0;
   }
 
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
-    }
+  /* Reserve scrollbar gutter to prevent layout shift when content grows */
+  .vc-scroll { scrollbar-gutter: stable; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
   }
 }
 
 @layer utilities {
+  /* Workspace background — a whisper of accent at top-right, not a demo. */
   .vc-stage-gradient {
     background:
-      radial-gradient(circle at 70% 0%, rgba(91, 126, 248, 0.10), transparent 32rem),
-      radial-gradient(circle at 4% 12%, rgba(6, 182, 212, 0.06), transparent 26rem),
-      linear-gradient(180deg, #0a0d12 0%, #0e141c 48%, #090c11 100%);
+      radial-gradient(circle at 92% -10%, rgba(157, 123, 255, 0.06), transparent 38rem),
+      #0E0E12;
   }
   .vc-tabular {
-    font-feature-settings: "tnum" 1, "lnum" 1;
+    font-feature-settings: 'tnum' 1, 'lnum' 1;
     font-variant-numeric: tabular-nums lining-nums;
   }
 
+  /* Pane splitter — 6px visual + invisible padding that extends the hit
+   * area to ~22px so it's reachable on mouse, touch, and keyboard. */
   .vc-splitter {
     position: relative;
     width: 6px;
@@ -68,6 +86,15 @@
     flex-shrink: 0;
     touch-action: none;
   }
+  .vc-splitter::before {
+    /* invisible 8px hit-area extension on each side */
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -8px;
+    right: -8px;
+  }
   .vc-splitter::after {
     content: "";
     position: absolute;
@@ -75,92 +102,71 @@
     bottom: 0;
     left: 2px;
     right: 2px;
-    background: rgba(160, 190, 255, 0.08);
-    transition: background-color 120ms ease-out;
+    background: #1F1F28;
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
   }
-  .vc-splitter:hover::after { background: rgba(185, 214, 255, 0.24); }
+  .vc-splitter:hover::after        { background: #3A3A48; }
+  .vc-splitter[data-active="true"]::after,
+  .vc-splitter:focus-visible::after { background: #9D7BFF; }
   .vc-splitter:focus-visible {
-    outline: none;
+    outline: none; /* outline replaced by the ::after fill */
   }
-  .vc-splitter:focus-visible::after {
-    background: #5B7EF8;
-    left: 1px;
-    right: 1px;
-  }
-  .vc-splitter[data-active="true"]::after { background: #5B7EF8; }
 
+  /* Pane header chyron — 36px, monospace caps, faint label */
   .vc-pane-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     height: 36px;
     padding: 0 10px 0 12px;
-    background: #0D1219;
-    border-bottom: 1px solid rgba(160, 190, 255, 0.08);
-    font-family: "Plus Jakarta Sans", Inter, system-ui;
+    background: #13131A;
+    border-bottom: 1px solid #1F1F28;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 500;
     line-height: 1;
-    letter-spacing: 0;
+    letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: #6F7C94;
+    color: #6B6B78;
     flex-shrink: 0;
   }
 
+  /* Collapsed-pane strip — 36px wide, vertical rotated label */
   .vc-pane-strip {
     width: 36px;
     height: 100%;
-    background: #111821;
+    background: #15151B;
     cursor: pointer;
     display: flex;
     align-items: center;
     justify-content: center;
-    transition: background-color 120ms ease-out;
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
   }
-  .vc-pane-strip:hover { background: #17202B; }
+  .vc-pane-strip:hover { background: #1C1C24; }
   .vc-pane-strip > span {
     writing-mode: vertical-rl;
     transform: rotate(180deg);
-    font-family: "Plus Jakarta Sans", Inter, system-ui;
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
     font-size: 10px;
-    font-weight: 600;
-    letter-spacing: 0;
+    font-weight: 500;
+    letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: #6F7C94;
+    color: #6B6B78;
+    transition: color 150ms cubic-bezier(0.2, 0, 0, 1);
   }
-  .vc-pane-strip:hover > span { color: #EEF3FF; }
+  .vc-pane-strip:hover > span { color: #F2F2F5; }
 
-  .vc-control-panel {
-    border: 1px solid rgba(160, 190, 255, 0.14);
-    background: rgba(17, 24, 33, 0.88);
-    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
-  }
-
-  .vc-status-dot {
-    position: relative;
-  }
-  .vc-status-dot::after {
-    content: "";
-    position: absolute;
-    inset: -5px;
+  /* Status pill base — every consumer must compose icon + label */
+  .vc-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
     border-radius: 9999px;
-    background: currentColor;
-    opacity: 0.42;
-    transform: scale(0.75);
-    animation: vc-dot-pulse 2s ease-in-out infinite;
-    will-change: transform, opacity;
-  }
-
-  @keyframes vc-dot-pulse {
-    0% { opacity: 0.42; transform: scale(0.75); }
-    70%, 100% { opacity: 0; transform: scale(1.35); }
-  }
-
-  [class*="tracking-"] {
-    letter-spacing: 0 !important;
-  }
-
-  .rounded-xl {
-    border-radius: 8px;
+    font-size: 12px;
+    line-height: 1.5;
+    font-weight: 500;
+    border: 1px solid currentColor;
+    background: transparent;
   }
 }

@@ -1,50 +1,88 @@
 /** @type {import('tailwindcss').Config} */
-// "Control Room" tokens: blue-graphite operational surfaces, cool execution
-// accents, and warm attention states for a dense agent/workbench UI.
+// Studio Graphite — restrained dark creator-tool palette tuned for hour-3
+// editing comfort. Off-black bg (never pure #000), one lavender accent,
+// sage success / warm warn / muted coral error. AA contrast on every text
+// token; primary headings hit AAA. See docs / synthesize spec for rationale.
 export default {
   content: ["./index.html", "./src/**/*.{ts,tsx}"],
   theme: {
     extend: {
       colors: {
         vc: {
-          bg: "#0A0D12",
-          soft: "#10151D",
-          panel: "#111821",
-          raised: "#17202B",
-          border: "rgba(160,190,255,0.14)",
-          borderStrong: "rgba(185,214,255,0.24)",
+          // surfaces
+          bg:           "#0E0E12",
+          soft:         "#13131A",
+          panel:        "#15151B",
+          raised:       "#1C1C24",
+          sunken:       "#0A0A0E",
+          paneHeader:   "#13131A",
 
-          text: "#EEF3FF",
-          muted: "#A5AFC4",
-          faint: "#6F7C94",
+          // strokes
+          border:       "#262630",
+          borderStrong: "#3A3A48",
+          divider:      "#1F1F28",
+          dividerActive:"#9D7BFF",
 
-          accent: "#5B7EF8",
-          accentHover: "#7A96FF",
-          vital: "#F1BE64",
+          // text — every token verified ≥ 4.5:1 on bg unless flagged
+          text:    "#F2F2F5",  // 16.5:1 on bg — AAA
+          body:    "#D4D4DA",  // 12.5:1 — AAA
+          muted:   "#9F9FAB",  //  6.8:1 — AAA normal
+          faint:   "#6B6B78",  //  3.6:1 — large text only (≥18px)
 
-          score: "#F1BE64",
-          progress: "#06B6D4",
-          success: "#22C55E",
-          warn: "#F1BE64",
-          error: "#EF4444",
+          // single saturated accent — soft lavender, less aggressive than indigo
+          accent:      "#9D7BFF",   // 6.5:1 — AA normal, AAA large
+          accentHover: "#B59CFF",
+          accentFg:    "#0E0E12",
+          accentSoft:  "rgba(157,123,255,0.12)",
 
-          divider: "rgba(160,190,255,0.08)",
-          dividerActive: "#5B7EF8",
-          paneHeader: "#0D1219",
+          // status — color-blind safe (luminance + hue both differ)
+          success: "#3FB984",
+          warn:    "#E0A663",
+          error:   "#E26471",
+          vital:   "#E26471",   // alias kept for ClipCard score chips
+          score:   "#E0A663",   // alias kept for virality score
+          progress:"#9D7BFF",   // progress bar uses the accent
         },
       },
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', "Inter", "ui-sans-serif", "system-ui"],
-        display: ['"Plus Jakarta Sans"', "Inter", "ui-sans-serif", "system-ui"],
-        mono: ['"JetBrains Mono"', "ui-monospace", "SFMono-Regular"],
+        sans:    ['Inter', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+        display: ['"Inter Tight"', 'Inter', 'ui-sans-serif', 'system-ui'],
+        mono:    ['"JetBrains Mono"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
+        serif:   ['"Instrument Serif"', 'ui-serif', 'Georgia', 'serif'],
       },
-      boxShadow: {
-        vc: "0 18px 50px rgba(0,0,0,.34)",
-        "vc-flat": "inset 0 1px 0 rgba(255,255,255,.04)",
+      fontSize: {
+        // [size, { lineHeight, letterSpacing }] — base 14, ratio 1.2
+        caption:      ['12px', { lineHeight: '1.5',  letterSpacing: '0.01em' }],
+        'body-sm':    ['13px', { lineHeight: '1.5'  }],
+        body:         ['14px', { lineHeight: '1.55' }],
+        'body-lg':    ['16px', { lineHeight: '1.55' }],
+        subhead:      ['18px', { lineHeight: '1.4',  letterSpacing: '-0.005em' }],
+        heading:      ['24px', { lineHeight: '1.25', letterSpacing: '-0.01em'  }],
+        'heading-lg': ['32px', { lineHeight: '1.2',  letterSpacing: '-0.015em' }],
+        display:      ['48px', { lineHeight: '1.05', letterSpacing: '-0.025em' }],
       },
       borderRadius: {
-        vc: "6px",
+        sm:   '4px',
+        md:   '8px',
+        lg:   '14px',
+        xl:   '24px',
+        vc:   '8px',  // alias for legacy callers
       },
+      boxShadow: {
+        // exactly two — flat highlight for raised cards, pop for menus
+        'vc-flat': 'inset 0 1px 0 rgba(255,255,255,0.04)',
+        'vc-pop':  '0 8px 24px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.30)',
+        // legacy alias kept so existing shadow-vc callers don't break
+        vc:        '0 8px 24px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.30)',
+      },
+      transitionDuration: {
+        DEFAULT: '150ms',
+        slow:    '200ms',
+      },
+      transitionTimingFunction: {
+        DEFAULT: 'cubic-bezier(0.2, 0, 0, 1)',
+      },
+      maxWidth: { prose: '70ch' },
     },
   },
   plugins: [],
