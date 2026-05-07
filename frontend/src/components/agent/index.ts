@@ -1,5 +1,4 @@
 export { AgentPanel } from "./AgentPanel";
-export { AgentHeader } from "./AgentHeader";
 export { MessageStream } from "./MessageStream";
 export { UserMessage } from "./UserMessage";
 export { AssistantMessage } from "./AssistantMessage";

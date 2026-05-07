@@ -94,58 +94,42 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
     send(text);
   }
 
+  // Quiet Rail: SuggestionChips render only on empty state. Once the
+  // first turn lands they become permanent visual debt. PaneHeader
+  // (in App.tsx) already carries provider+model+job context, so this
+  // body has no internal status row — the wire frame's one decoration
+  // budget is spent on the assistant gutter rule, not on chyron pills.
+  const showSuggestions = messages.length === 0;
+
   return (
     <div
       className="relative flex h-full min-h-0 flex-col overflow-hidden bg-vc-raised"
       aria-label="Agent assistant"
     >
-      {/* 4px accent rail on the left. */}
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute left-0 top-0 z-0 h-full w-[3px] bg-vc-accent/[0.08]"
-      />
+      <MessageStream messages={messages} isStreaming={isStreaming} />
 
-      <div className="relative z-10 flex h-full min-h-0 flex-col">
-        <div className="border-b border-vc-divider bg-vc-soft/55 px-4 py-2">
-          <div className="flex flex-wrap items-center gap-2 font-mono text-[0.62rem] uppercase text-vc-faint">
-            <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
-              {session?.model ?? "session pending"}
-            </span>
-            <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
-              {jobId ? `job ${jobId.slice(0, 8)}` : "global"}
-            </span>
-            <span className="rounded-full border border-vc-border bg-vc-bg/60 px-2 py-0.5">
-              tools visible in timeline
-            </span>
-          </div>
-          <div className="mt-2 grid grid-cols-4 overflow-hidden rounded-md border border-vc-border bg-vc-bg/50 text-center font-mono text-[0.58rem] uppercase">
-            <span className="border-r border-vc-divider px-2 py-1 text-vc-accent">Brief</span>
-            <span className="border-r border-vc-divider px-2 py-1 text-vc-progress">Plan</span>
-            <span className="border-r border-vc-divider px-2 py-1 text-vc-score">Edit</span>
-            <span className="px-2 py-1 text-vc-success">Review</span>
-          </div>
+      {error && (
+        <div
+          role="alert"
+          className="mx-4 mb-2 rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error"
+        >
+          {error}
         </div>
+      )}
 
-        <MessageStream messages={messages} isStreaming={isStreaming} />
-
-        {error && (
-          <div className="mx-4 mb-2 rounded-lg border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-xs text-vc-error">
-            {error}
-          </div>
-        )}
-
+      {showSuggestions && (
         <SuggestionChips
           suggestions={suggestions}
           onPick={handleChip}
           disabled={isStreaming}
         />
+      )}
 
-        <Composer
-          onSubmit={handleSubmit}
-          disabled={isStreaming || !session}
-          onSlashOpen={() => setPaletteOpen(true)}
-        />
-      </div>
+      <Composer
+        onSubmit={handleSubmit}
+        disabled={isStreaming || !session}
+        onSlashOpen={() => setPaletteOpen(true)}
+      />
 
       <CommandPalette
         open={paletteOpen}
