@@ -99,6 +99,13 @@ def _request_fields() -> dict[str, str]:
     if beam_raw and beam_raw != "auto":
         fields["beam_size"] = beam_raw
 
+    # Optional model override. Single-model servers (148.251.2.227-style)
+    # ignore unknown multipart fields harmlessly; OpenAI-compatible servers
+    # honor `model`. Blank = server's preloaded default.
+    model = (os.environ.get("CLIPER_FWHISPER_REMOTE_MODEL") or "").strip()
+    if model:
+        fields["model"] = model
+
     language = _env_value("CLIPER_FWHISPER_REMOTE_LANGUAGE", "").strip()
     if language and language.lower() not in {"auto", "detect", "none"}:
         fields["language"] = language

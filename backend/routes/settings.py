@@ -14,6 +14,7 @@ restart.
 from __future__ import annotations
 
 import os
+import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -51,8 +52,9 @@ _SECTIONS: dict[str, list[str]] = {
         "CLIPER_FW_COMPUTE", "CLIPER_FW_LANGUAGE",
         "CLIPER_VEXA_BASE_URL", "CLIPER_VEXA_MODEL",
         "CLIPER_VEXA_LANGUAGE", "CLIPER_VEXA_TIMEOUT",
-        "CLIPER_FWHISPER_REMOTE_BASE_URL", "CLIPER_FWHISPER_REMOTE_LANGUAGE",
-        "CLIPER_FWHISPER_REMOTE_BEAM_SIZE", "CLIPER_FWHISPER_REMOTE_TIMEOUT",
+        "CLIPER_FWHISPER_REMOTE_BASE_URL", "CLIPER_FWHISPER_REMOTE_MODEL",
+        "CLIPER_FWHISPER_REMOTE_LANGUAGE", "CLIPER_FWHISPER_REMOTE_BEAM_SIZE",
+        "CLIPER_FWHISPER_REMOTE_TIMEOUT",
     ],
     "external": [
         "PEXELS_API_KEY",
@@ -218,7 +220,15 @@ _DATALIST_KEYS: frozenset[str] = frozenset({
     "CLIPER_FWHISPER_REMOTE_LANGUAGE",
     "CLIPER_FW_MODEL",
     "CLIPER_VEXA_MODEL",
+    "CLIPER_FWHISPER_REMOTE_MODEL",
 })
+
+# Cache for /v1/models / /v1/capabilities probes — keyed by base URL so
+# changing CLIPER_FWHISPER_REMOTE_BASE_URL invalidates naturally. 5-min TTL
+# is plenty for "what models are loaded" since servers rarely swap models
+# at runtime.
+_FWHISPER_MODEL_CACHE_TTL_S = 300
+_fwhisper_model_cache: dict[str, tuple[float, list[str]]] = {}
 
 # Required env keys per transcriber. faster_whisper + vexa carry baked-in
 # defaults so they're always "ready"; the others need their managed-API
@@ -368,6 +378,10 @@ SETTINGS_META: dict[str, dict[str, str]] = {
         "label": "Remote Faster Whisper URL",
         "description": "URL of your self-hosted Faster Whisper API server (POST /v1/transcribe).",
     },
+    "CLIPER_FWHISPER_REMOTE_MODEL": {
+        "label": "Remote FW model",
+        "description": "Whisper model the remote server should use. List is auto-fetched from /v1/models when supported, else falls back to /v1/capabilities.",
+    },
     "CLIPER_FWHISPER_REMOTE_LANGUAGE": {
         "label": "Remote FW language",
         "description": "Two-letter language hint. Blank = autodetect.",
@@ -447,6 +461,7 @@ RELEVANCE_BY_KEY: dict[str, dict[str, list[str]]] = {
     "CLIPER_VEXA_LANGUAGE": {"CLIPER_TRANSCRIBER": ["vexa"]},
     "CLIPER_VEXA_TIMEOUT":  {"CLIPER_TRANSCRIBER": ["vexa"]},
     "CLIPER_FWHISPER_REMOTE_BASE_URL":  {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
+    "CLIPER_FWHISPER_REMOTE_MODEL":     {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
     "CLIPER_FWHISPER_REMOTE_LANGUAGE":  {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
     "CLIPER_FWHISPER_REMOTE_BEAM_SIZE": {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
     "CLIPER_FWHISPER_REMOTE_TIMEOUT":   {"CLIPER_TRANSCRIBER": ["fwhisper_remote"]},
@@ -501,6 +516,13 @@ def _options_for_key(key: str, settings) -> list | None:
     Plain enum keys (CLIPER_FW_DEVICE etc.) get their static option list
     unchanged.
     """
+    if key == "CLIPER_FWHISPER_REMOTE_MODEL":
+        # Dynamic — probe the configured server's /v1/models or
+        # /v1/capabilities endpoint. Empty list signals the frontend to
+        # render a free-text datalist (no suggestions, but user can type
+        # any model name they want).
+        return _fetch_fwhisper_remote_models(settings)
+
     if key not in OPTIONS_BY_KEY:
         return None
 
@@ -510,6 +532,64 @@ def _options_for_key(key: str, settings) -> list | None:
     if key == "CLIPER_TRANSCRIBER":
         return _filter_transcriber_options(base, settings, current=getattr(settings, key, None))
     return list(base)
+
+
+def _fetch_fwhisper_remote_models(settings) -> list[str]:
+    """Ask the configured fwhisper_remote server which models it can serve.
+
+    Two server flavors in the wild:
+      1. OpenAI-compatible (e.g. Speaches, faster-whisper-server) — exposes
+         GET /v1/models returning ``{"data": [{"id": "...", ...}, ...]}``.
+         Returns the full list.
+      2. Single-model FastAPI shim (e.g. ``148.251.2.227:9001``) —
+         exposes GET /v1/capabilities returning ``{"model": "<name>", ...}``.
+         Server has loaded ONE model; we surface it as a one-item list so
+         the user can see what they're talking to.
+
+    Cached per base URL for 5 min so repeated /settings GETs don't hammer
+    the server. Network errors / unsupported endpoints fall through to
+    an empty list — the datalist input still works as plain free-text.
+    """
+    from .agent import _fetch_json  # reuse the same urllib-backed helper
+    from pipeline.transcribers.fwhisper_remote import DEFAULT_BASE_URL
+
+    base = (getattr(settings, "CLIPER_FWHISPER_REMOTE_BASE_URL", None) or DEFAULT_BASE_URL).strip().rstrip("/")
+    if not base:
+        return []
+
+    now = time.monotonic()
+    cached = _fwhisper_model_cache.get(base)
+    if cached and now - cached[0] < _FWHISPER_MODEL_CACHE_TTL_S:
+        return list(cached[1])
+
+    models: list[str] = []
+
+    # Try /v1/models first — OpenAI-compatible servers.
+    try:
+        payload = _fetch_json(f"{base}/v1/models", {})
+        items = payload.get("data") or []
+        ids = sorted({
+            str(item.get("id") or "").strip()
+            for item in items
+            if isinstance(item, dict) and item.get("id")
+        })
+        if ids:
+            models = ids
+    except Exception:
+        pass
+
+    # Fall back to /v1/capabilities — single-model servers.
+    if not models:
+        try:
+            payload = _fetch_json(f"{base}/v1/capabilities", {})
+            single = str(payload.get("model") or "").strip()
+            if single:
+                models = [single]
+        except Exception:
+            pass
+
+    _fwhisper_model_cache[base] = (now, models)
+    return list(models)
 
 
 def _filter_provider_options(

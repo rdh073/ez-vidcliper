@@ -100,6 +100,7 @@ class Settings(BaseSettings):
     CLIPER_FWHISPER_REMOTE_TIMEOUT:  str | None = None
     CLIPER_FWHISPER_REMOTE_LANGUAGE: str | None = None
     CLIPER_FWHISPER_REMOTE_BEAM_SIZE: str | None = None
+    CLIPER_FWHISPER_REMOTE_MODEL:    str | None = None
 
     # ── External base URLs / hosts ────────────────────────────────────────────
     CLIPER_DASHSCOPE_BASE_URL: str | None = None
@@ -150,6 +151,7 @@ ALLOWED_PATCH_KEYS: frozenset[str] = frozenset({
     # Remote Faster Whisper API tuning.
     "CLIPER_FWHISPER_REMOTE_BASE_URL", "CLIPER_FWHISPER_REMOTE_TIMEOUT",
     "CLIPER_FWHISPER_REMOTE_LANGUAGE", "CLIPER_FWHISPER_REMOTE_BEAM_SIZE",
+    "CLIPER_FWHISPER_REMOTE_MODEL",
     # External base URLs.
     "CLIPER_DASHSCOPE_BASE_URL", "CLIPER_MINIMAX_BASE_URL",
     "CLIPER_MOONSHOT_BASE_URL", "CLIPER_OLLAMA_HOST",
