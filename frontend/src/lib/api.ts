@@ -207,8 +207,18 @@ export interface SettingsEntry {
   editable: boolean;  // false for storage paths / claude creds (restart-required)
   /** Closed-set enum values when the key has a fixed vocabulary
    *  (e.g. CLIPER_LLM_PROVIDER, CLIPER_TRANSCRIBER). Frontend renders
-   *  these as a <select> instead of a free-text input. */
-  options?: string[];
+   *  these as a <select> instead of a free-text input.
+   *
+   *  Mixed-shape: either a plain string (single ungrouped list) or
+   *  an object {value, kind} where kind is "local" | "external" — the
+   *  latter triggers <optgroup>-style rendering so users see the
+   *  local-vs-external trust trade at a glance. */
+  options?: Array<string | SettingsOption>;
+}
+
+export interface SettingsOption {
+  value: string;
+  kind?: "local" | "external";
 }
 
 export interface SettingsHealthSlice {

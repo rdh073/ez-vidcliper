@@ -78,18 +78,45 @@ _SECTIONS: dict[str, list[str]] = {
 # Models (CLIPER_LLM_MODEL etc.) stay free-text because the valid set
 # depends on the chosen provider — that lookup happens via /agent/providers
 # instead, where the dropdown lives in the agent panel.
-_PROVIDER_NAMES = [
-    "claude_oauth", "anthropic_api", "gemini", "openai", "openrouter",
-    "ollama", "deepseek", "qwen", "kimi", "xai", "minimax",
+# Each option carries a `kind` so the frontend can render local-vs-external
+# optgroups. "local" = runs in-process on the user's machine; nothing
+# leaves the box. "external" = phones home to a remote service; audio /
+# prompts cross the network. Plain options have no kind label and render
+# under a single un-grouped list.
+_PROVIDER_OPTIONS: list[dict[str, str]] = [
+    # Local first so users see the no-network option at the top.
+    {"value": "ollama",        "kind": "local"},
+    # External — frontier model houses.
+    {"value": "claude_oauth",  "kind": "external"},
+    {"value": "anthropic_api", "kind": "external"},
+    {"value": "openai",        "kind": "external"},
+    {"value": "gemini",        "kind": "external"},
+    # External — OpenAI-API-compatible vendors.
+    {"value": "openrouter",    "kind": "external"},
+    {"value": "deepseek",      "kind": "external"},
+    {"value": "xai",           "kind": "external"},
+    {"value": "qwen",          "kind": "external"},
+    {"value": "kimi",          "kind": "external"},
+    {"value": "minimax",       "kind": "external"},
 ]
 
-OPTIONS_BY_KEY: dict[str, list[str]] = {
-    "CLIPER_LLM_PROVIDER":            _PROVIDER_NAMES,
-    "CLIPER_PROMPT_REFINER_PROVIDER": _PROVIDER_NAMES,
-    "CLIPER_TRANSCRIBER": [
-        "groq", "faster_whisper", "vexa", "fwhisper_remote",
-        "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini",
-    ],
+_TRANSCRIBER_OPTIONS: list[dict[str, str]] = [
+    {"value": "faster_whisper",    "kind": "local"},
+    {"value": "fwhisper_remote",   "kind": "external"},
+    {"value": "vexa",              "kind": "external"},
+    {"value": "groq",              "kind": "external"},
+    {"value": "openai_whisper",    "kind": "external"},
+    {"value": "openai_gpt4o",      "kind": "external"},
+    {"value": "openai_gpt4o_mini", "kind": "external"},
+]
+
+# OPTIONS_BY_KEY values are list[str | dict] — strings stay as plain
+# options (no kind), dicts opt into local/external grouping. Frontend
+# normalises on read.
+OPTIONS_BY_KEY: dict[str, list] = {
+    "CLIPER_LLM_PROVIDER":            _PROVIDER_OPTIONS,
+    "CLIPER_PROMPT_REFINER_PROVIDER": _PROVIDER_OPTIONS,
+    "CLIPER_TRANSCRIBER":             _TRANSCRIBER_OPTIONS,
     "CLIPER_AGENT_RUNTIME": ["auto", "live", "stub"],
     "CLIPER_FW_DEVICE":     ["auto", "cuda", "cpu"],
     "CLIPER_FW_COMPUTE":    ["auto", "float16", "int8_float16", "int8", "float32"],

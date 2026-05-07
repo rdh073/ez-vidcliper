@@ -4,6 +4,7 @@ import {
   api,
   type SettingsEntry,
   type SettingsHealthSlice,
+  type SettingsOption,
   type SettingsResponse,
 } from "../lib/api";
 import { JobFormSheet } from "./JobFormSheet";
@@ -413,6 +414,50 @@ function ProviderSubgroups({
   );
 }
 
+/**
+ * Render a closed-set vocabulary as <option> nodes, grouping entries by
+ * their `kind` field when present. Plain strings (no kind) render as
+ * ungrouped options at the top — used by keys like CLIPER_FW_DEVICE
+ * where local-vs-external isn't meaningful. Grouped options expose the
+ * trust trade visually: "Local" = audio stays on this machine,
+ * "External" = audio leaves the machine.
+ */
+function renderOptions(options: Array<string | SettingsOption>) {
+  const ungrouped: SettingsOption[] = [];
+  const local: SettingsOption[] = [];
+  const external: SettingsOption[] = [];
+
+  for (const opt of options) {
+    const norm: SettingsOption =
+      typeof opt === "string" ? { value: opt } : opt;
+    if (norm.kind === "local") local.push(norm);
+    else if (norm.kind === "external") external.push(norm);
+    else ungrouped.push(norm);
+  }
+
+  return (
+    <>
+      {ungrouped.map((o) => (
+        <option key={o.value} value={o.value}>{o.value}</option>
+      ))}
+      {local.length > 0 && (
+        <optgroup label="Local — runs on your machine">
+          {local.map((o) => (
+            <option key={o.value} value={o.value}>{o.value}</option>
+          ))}
+        </optgroup>
+      )}
+      {external.length > 0 && (
+        <optgroup label="External — sends data to a third party">
+          {external.map((o) => (
+            <option key={o.value} value={o.value}>{o.value}</option>
+          ))}
+        </optgroup>
+      )}
+    </>
+  );
+}
+
 function SettingRow({
   entry, value, onChange,
 }: {
@@ -455,9 +500,7 @@ function SettingRow({
           className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
         >
           <option value="">{entry.set ? "(unset — clear value)" : "(unset)"}</option>
-          {entry.options!.map((opt) => (
-            <option key={opt} value={opt}>{opt}</option>
-          ))}
+          {renderOptions(entry.options!)}
         </select>
       ) : (
         <input
