@@ -485,6 +485,7 @@ def _models_for_provider(spec: AgentProviderSpec) -> list[str]:
         "gemini": _fetch_gemini_models,
         "openai": _fetch_openai_models,
         "openrouter": _fetch_openrouter_models,
+        "ollama": _fetch_ollama_models,
     }.get(spec.id)
     if fetcher is None:
         return fallback
@@ -537,6 +538,32 @@ def _fetch_gemini_models() -> list[str]:
         for model_id in _model_ids_from_payload(payload)
         if _is_gemini_text_model(_strip_gemini_model_prefix(model_id))
     })
+
+
+def _fetch_ollama_models() -> list[str]:
+    """List models pulled on the configured Ollama host.
+
+    Ollama's GET /api/tags returns ``{"models": [{"name": "llama3.1:8b", ...}, ...]}``
+    where ``name`` is the tag-qualified model id we pass back to /api/generate.
+    Honors CLIPER_OLLAMA_HOST so users running Ollama on a remote box (or
+    any non-default port) get the dropdown reflecting THAT host's models,
+    not localhost. Empty / network-errored response falls through to the
+    static catalog so the dropdown stays usable when the host is offline.
+    """
+    from pipeline.llm_providers.ollama import DEFAULT_HOST
+    host = (os.environ.get("CLIPER_OLLAMA_HOST") or DEFAULT_HOST).rstrip("/")
+    try:
+        payload = _fetch_json(f"{host}/api/tags", {})
+    except Exception:
+        return []
+    models: list[str] = []
+    for item in payload.get("models", []):
+        if not isinstance(item, dict):
+            continue
+        name = str(item.get("name") or "").strip()
+        if name:
+            models.append(name)
+    return sorted(set(models))
 
 
 def _fetch_openrouter_models() -> list[str]:

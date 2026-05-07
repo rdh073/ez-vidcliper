@@ -285,7 +285,7 @@ SETTINGS_META: dict[str, dict[str, str]] = {
     # ── External hosts ──────────────────────────────────────────────────────
     "CLIPER_OLLAMA_HOST": {
         "label": "Ollama host",
-        "description": "URL of your local Ollama server. Default http://localhost:11434.",
+        "description": "URL of your Ollama server (local or remote). Default http://localhost:11434. The model dropdown lists tags pulled on this host.",
     },
     "CLIPER_DASHSCOPE_BASE_URL": {
         "label": "DashScope base URL",
