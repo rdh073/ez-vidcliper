@@ -91,10 +91,13 @@ def _request_fields() -> dict[str, str]:
         "vad_filter": _bool_env(
             "CLIPER_FWHISPER_REMOTE_VAD_FILTER", DEFAULT_VAD_FILTER,
         ),
-        "beam_size": _env_value(
-            "CLIPER_FWHISPER_REMOTE_BEAM_SIZE", str(DEFAULT_BEAM_SIZE),
-        ),
     }
+
+    # "auto" / blank = let the server choose (don't send a beam_size param).
+    # Anything else is forwarded verbatim — server will 422 if it's not an int.
+    beam_raw = (os.environ.get("CLIPER_FWHISPER_REMOTE_BEAM_SIZE") or "").strip().lower()
+    if beam_raw and beam_raw != "auto":
+        fields["beam_size"] = beam_raw
 
     language = _env_value("CLIPER_FWHISPER_REMOTE_LANGUAGE", "").strip()
     if language and language.lower() not in {"auto", "detect", "none"}:

@@ -100,6 +100,82 @@ _PROVIDER_OPTIONS: list[dict[str, str]] = [
     {"value": "minimax",       "kind": "external"},
 ]
 
+# Whisper-supported language codes (BCP-47 / ISO 639-1) with display names.
+# Used by the CLIPER_FW_LANGUAGE / CLIPER_VEXA_LANGUAGE /
+# CLIPER_FWHISPER_REMOTE_LANGUAGE datalists so users can search by code
+# (e.g. "id") OR by name (e.g. "indonesian"). Frontend renders
+# "<option value=id>id — Indonesian</option>" so the visible label carries
+# both — modern browsers (Chrome, Firefox) filter the autocomplete against
+# both the value and the option text.
+_WHISPER_LANGUAGES: list[tuple[str, str]] = [
+    ("auto", "autodetect"),
+    ("af", "Afrikaans"), ("am", "Amharic"), ("ar", "Arabic"),
+    ("as", "Assamese"), ("az", "Azerbaijani"), ("ba", "Bashkir"),
+    ("be", "Belarusian"), ("bg", "Bulgarian"), ("bn", "Bengali"),
+    ("bo", "Tibetan"), ("br", "Breton"), ("bs", "Bosnian"),
+    ("ca", "Catalan"), ("cs", "Czech"), ("cy", "Welsh"),
+    ("da", "Danish"), ("de", "German"), ("el", "Greek"),
+    ("en", "English"), ("es", "Spanish"), ("et", "Estonian"),
+    ("eu", "Basque"), ("fa", "Persian"), ("fi", "Finnish"),
+    ("fo", "Faroese"), ("fr", "French"), ("gl", "Galician"),
+    ("gu", "Gujarati"), ("ha", "Hausa"), ("haw", "Hawaiian"),
+    ("he", "Hebrew"), ("hi", "Hindi"), ("hr", "Croatian"),
+    ("ht", "Haitian Creole"), ("hu", "Hungarian"), ("hy", "Armenian"),
+    ("id", "Indonesian"), ("is", "Icelandic"), ("it", "Italian"),
+    ("ja", "Japanese"), ("jw", "Javanese"), ("ka", "Georgian"),
+    ("kk", "Kazakh"), ("km", "Khmer"), ("kn", "Kannada"),
+    ("ko", "Korean"), ("la", "Latin"), ("lb", "Luxembourgish"),
+    ("ln", "Lingala"), ("lo", "Lao"), ("lt", "Lithuanian"),
+    ("lv", "Latvian"), ("mg", "Malagasy"), ("mi", "Maori"),
+    ("mk", "Macedonian"), ("ml", "Malayalam"), ("mn", "Mongolian"),
+    ("mr", "Marathi"), ("ms", "Malay"), ("mt", "Maltese"),
+    ("my", "Burmese"), ("ne", "Nepali"), ("nl", "Dutch"),
+    ("nn", "Norwegian Nynorsk"), ("no", "Norwegian"), ("oc", "Occitan"),
+    ("pa", "Punjabi"), ("pl", "Polish"), ("ps", "Pashto"),
+    ("pt", "Portuguese"), ("ro", "Romanian"), ("ru", "Russian"),
+    ("sa", "Sanskrit"), ("sd", "Sindhi"), ("si", "Sinhala"),
+    ("sk", "Slovak"), ("sl", "Slovenian"), ("sn", "Shona"),
+    ("so", "Somali"), ("sq", "Albanian"), ("sr", "Serbian"),
+    ("su", "Sundanese"), ("sv", "Swedish"), ("sw", "Swahili"),
+    ("ta", "Tamil"), ("te", "Telugu"), ("tg", "Tajik"),
+    ("th", "Thai"), ("tk", "Turkmen"), ("tl", "Filipino"),
+    ("tr", "Turkish"), ("tt", "Tatar"), ("uk", "Ukrainian"),
+    ("ur", "Urdu"), ("uz", "Uzbek"), ("vi", "Vietnamese"),
+    ("yi", "Yiddish"), ("yo", "Yoruba"), ("yue", "Cantonese"),
+    ("zh", "Chinese"),
+]
+
+_LANGUAGE_OPTIONS: list[dict[str, str]] = [
+    {"value": code, "label": f"{code} — {name}"}
+    for code, name in _WHISPER_LANGUAGES
+]
+
+# Faster-Whisper supported model tags. The local provider downloads these
+# automatically from HuggingFace; remote / vexa servers may have a subset
+# baked in. Users can still type a custom tag (e.g. a fine-tune they
+# pushed to HF) — datalist allows free-text fallback.
+_FW_MODEL_TAGS: list[str] = [
+    "tiny", "tiny.en",
+    "base", "base.en",
+    "small", "small.en",
+    "medium", "medium.en",
+    "large-v2", "large-v3", "large-v3-turbo",
+    "distil-small.en", "distil-medium.en", "distil-large-v3",
+]
+
+# Vexa publishes a smaller hand-curated set; rather than couple to whatever
+# the operator has pre-loaded, we surface a sensible default subset and
+# fall through to free-text for custom builds.
+_VEXA_MODEL_TAGS: list[str] = [
+    "large-v3-turbo", "large-v3", "medium", "small", "tiny",
+]
+
+# Beam-size sentinel: "auto" maps to "no beam_size param sent" so the
+# remote server uses its own default. Treated specially in
+# pipeline.transcribers.fwhisper_remote._request_fields.
+_FWHISPER_BEAM_SIZE_OPTIONS: list[str] = ["auto", "1", "3", "5", "10"]
+
+
 _TRANSCRIBER_OPTIONS: list[dict[str, str]] = [
     {"value": "faster_whisper",    "kind": "local"},
     {"value": "fwhisper_remote",   "kind": "external"},
@@ -120,7 +196,29 @@ OPTIONS_BY_KEY: dict[str, list] = {
     "CLIPER_AGENT_RUNTIME": ["auto", "live", "stub"],
     "CLIPER_FW_DEVICE":     ["auto", "cuda", "cpu"],
     "CLIPER_FW_COMPUTE":    ["auto", "float16", "int8_float16", "int8", "float32"],
+    # Whisper model tags — curated dropdowns. Datalist mode keeps free-text
+    # fallback so users can pick custom HuggingFace tags.
+    "CLIPER_FW_MODEL":      _FW_MODEL_TAGS,
+    "CLIPER_VEXA_MODEL":    _VEXA_MODEL_TAGS,
+    # Whisper-supported language codes — searchable datalist.
+    "CLIPER_FW_LANGUAGE":              _LANGUAGE_OPTIONS,
+    "CLIPER_VEXA_LANGUAGE":            _LANGUAGE_OPTIONS,
+    "CLIPER_FWHISPER_REMOTE_LANGUAGE": _LANGUAGE_OPTIONS,
+    # Beam size — plain enum dropdown, "auto" = let server pick its default.
+    "CLIPER_FWHISPER_REMOTE_BEAM_SIZE": _FWHISPER_BEAM_SIZE_OPTIONS,
 }
+
+# Keys that should render as a searchable <input list="datalist"> instead of
+# a strict <select>. Datalist gives the user filter-as-you-type semantics
+# AND keeps free-text fallback for values the catalog doesn't know about
+# (rare languages, custom HuggingFace model tags).
+_DATALIST_KEYS: frozenset[str] = frozenset({
+    "CLIPER_FW_LANGUAGE",
+    "CLIPER_VEXA_LANGUAGE",
+    "CLIPER_FWHISPER_REMOTE_LANGUAGE",
+    "CLIPER_FW_MODEL",
+    "CLIPER_VEXA_MODEL",
+})
 
 # Required env keys per transcriber. faster_whisper + vexa carry baked-in
 # defaults so they're always "ready"; the others need their managed-API
@@ -386,6 +484,8 @@ def _serialize_setting(key: str) -> dict[str, Any]:
     options = _options_for_key(key, settings)
     if options is not None:
         payload["options"] = options
+    if key in _DATALIST_KEYS:
+        payload["input"] = "datalist"
     return payload
 
 

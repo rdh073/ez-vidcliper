@@ -220,6 +220,11 @@ export interface SettingsEntry {
    *  latter triggers <optgroup>-style rendering so users see the
    *  local-vs-external trust trade at a glance. */
   options?: Array<string | SettingsOption>;
+  /** Render hint. "datalist" produces a searchable <input list="..."> +
+   *  <datalist> so users can filter-as-you-type AND fall back to a
+   *  custom value the catalog doesn't know about (rare languages,
+   *  custom HuggingFace model tags). Default = strict <select>. */
+  input?: "select" | "datalist";
 }
 
 export interface SettingsOption {
@@ -230,6 +235,10 @@ export interface SettingsOption {
    *  can see what's configured-but-broken); other unconfigured options
    *  are filtered out by the backend before they reach the response. */
   unconfigured?: string;
+  /** Display text for the option in dropdowns. Used by the language
+   *  datalist to render "id — Indonesian" while still saving "id" as
+   *  the value. Falls back to the value when missing. */
+  label?: string;
 }
 
 export interface SettingsHealthSlice {
