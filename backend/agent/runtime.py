@@ -546,18 +546,19 @@ class LiveAgentRuntime:
         }
         if pa_builtin_tools:
             agent_kwargs["builtin_tools"] = pa_builtin_tools
-        # Anthropic prompt caching — REQUIRED for usable rate limits on the
-        # OAuth path (subscription quota counts cache-read tokens at ~10%).
-        # Without this, every turn re-pays full token cost for the same
-        # system prompt + tool registry, blowing through the per-minute
-        # token budget on turn 2. Three breakpoints (auto last-block +
-        # instructions + tools) leaves room for one explicit CachePoint
-        # per request inside Anthropic's 4-point ceiling.
+        # Anthropic prompt caching — auto-cache (rolling history's last
+        # cacheable block) + tool definitions. We DELIBERATELY omit
+        # anthropic_cache_instructions because that flag wraps the system
+        # prompt into a single text block carrying ``cache_control``, which
+        # appears to interfere with the OAuth gate's parsing of the
+        # ``x-anthropic-billing-header:`` line — the gate routes us into a
+        # stricter rate bucket when it can't read the attribution at the
+        # top of system. Plain string keeps the header at offset 0 where
+        # the gate's substring scan finds it.
         if _is_anthropic_pa_model(pa_model_obj):
             from pydantic_ai.models.anthropic import AnthropicModelSettings
             agent_kwargs["model_settings"] = AnthropicModelSettings(
                 anthropic_cache=True,
-                anthropic_cache_instructions=True,
                 anthropic_cache_tool_definitions=True,
             )
         agent = Agent(pa_model_obj, **agent_kwargs)
