@@ -106,7 +106,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
             aria-label="Open slash commands"
             onClick={onSlashOpen}
             disabled={disabled}
-            className="rounded-sm border border-vc-border px-1.5 py-0.5 font-mono text-[11px] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-vc-border font-mono text-[12px] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-50"
           >
             /
           </button>
@@ -116,7 +116,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
           <button
             type="submit"
             disabled={!canSend}
-            className="ml-auto inline-flex items-center gap-1 rounded-md bg-vc-accent px-3 py-1 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+            className="ml-auto inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
           >
             Send
             <span aria-hidden="true">→</span>

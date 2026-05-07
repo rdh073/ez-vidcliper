@@ -24,7 +24,7 @@ export function SuggestionChips({ suggestions, onPick, disabled }: Props) {
           type="button"
           disabled={disabled}
           onClick={() => onPick(s)}
-          className="shrink-0 rounded-full border border-vc-border bg-vc-soft px-3 py-1 font-mono text-[0.72rem] text-vc-muted transition hover:border-vc-accent/50 hover:text-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
+          className="inline-flex h-8 shrink-0 items-center rounded-full border border-vc-border bg-vc-soft px-3 font-mono text-[0.72rem] text-vc-muted transition hover:border-vc-accent/50 hover:text-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
         >
           {s.label}
         </button>
