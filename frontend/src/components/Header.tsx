@@ -30,8 +30,11 @@ export function Header({ onNewJob }: HeaderProps) {
         </div>
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <h1 className="font-display text-lg font-semibold leading-tight text-vc-text">
-              VidCliper Control
+            <h1 className="font-display text-subhead font-semibold leading-tight text-vc-text">
+              VidCliper{" "}
+              <span className="font-serif text-[1.05em] italic font-normal text-vc-accent">
+                Control
+              </span>
             </h1>
             <span className="rounded-full border border-vc-border bg-vc-soft px-2 py-0.5 font-mono text-[0.6rem] uppercase text-vc-faint">
               {status}

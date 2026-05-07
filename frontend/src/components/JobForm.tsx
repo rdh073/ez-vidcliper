@@ -189,8 +189,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
                 Launch brief
               </p>
-              <h2 className="mt-1 font-display text-xl font-semibold text-vc-text">
-                Generate a review queue
+              <h2 className="mt-1 font-display text-heading font-semibold text-vc-text">
+                Generate a review{" "}
+                <span className="font-serif italic font-normal text-vc-accent">queue</span>
               </h2>
               <p className="mt-1 max-w-2xl text-xs leading-5 text-vc-muted">
                 Start from a URL, path, or upload, then constrain the output for vertical review.

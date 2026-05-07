@@ -21,7 +21,7 @@ export function ProgressPanel({ jobId, events }: ProgressPanelProps) {
             <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
               Active job
             </p>
-            <h2 className="mt-1 font-display text-xl font-semibold leading-tight">
+            <h2 className="mt-1 font-display text-heading font-semibold leading-tight text-vc-text">
               {STATUS_LABEL[status]}
             </h2>
             <p className="mt-1 truncate font-mono text-[0.7rem] text-vc-faint">
