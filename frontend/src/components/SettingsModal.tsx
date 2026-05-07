@@ -479,15 +479,23 @@ function SettingRow({
 
   return (
     <label className="flex flex-col gap-1.5">
-      <div className="flex items-center justify-between">
-        <span className="font-mono text-[12px] text-vc-text">{entry.key}</span>
-        {entry.set && (
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-success">
+      <div className="flex items-baseline justify-between gap-2">
+        <div className="min-w-0">
+          <span className="block truncate text-[13px] font-medium text-vc-text">
+            {entry.label ?? entry.key}
+          </span>
+          {entry.label && (
+            <span className="block truncate font-mono text-[10.5px] text-vc-faint">
+              {entry.key}
+            </span>
+          )}
+        </div>
+        {entry.set ? (
+          <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-success">
             set
           </span>
-        )}
-        {!entry.set && (
-          <span className="font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-muted">
+        ) : (
+          <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-muted">
             unset
           </span>
         )}
@@ -513,6 +521,11 @@ function SettingRow({
           spellCheck={false}
           className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
         />
+      )}
+      {entry.description && (
+        <span className="text-[11.5px] leading-snug text-vc-muted">
+          {entry.description}
+        </span>
       )}
     </label>
   );

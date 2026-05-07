@@ -146,6 +146,187 @@ _TRANSCRIBER_REQUIREMENTS: dict[str, list[str]] = {
 # Frontend uses dirty drafts when present, falls back to the resolved
 # value otherwise — so changing the transcriber dropdown immediately
 # reveals/hides the relevant rows before Save lands.
+# Human-facing labels + plain-English descriptions for each key. The
+# frontend renders `label` as the row's headline and `description` as a
+# small caption beneath the input — the env-var name (e.g. ANTHROPIC_API_KEY)
+# stays visible as monospace meta so devs can still see what they're
+# actually setting. Keep descriptions short (under ~110 chars), focused on
+# WHAT this knob controls and WHY a user would touch it.
+SETTINGS_META: dict[str, dict[str, str]] = {
+    # ── API keys ────────────────────────────────────────────────────────────
+    "GROQ_API_KEY": {
+        "label": "Groq API key",
+        "description": "Powers Groq Whisper transcription (free tier available). Get one at console.groq.com.",
+    },
+    "GEMINI_API_KEY": {
+        "label": "Google Gemini API key",
+        "description": "Default LLM for highlight detection. Free tier covers normal use. aistudio.google.com.",
+    },
+    "OPENAI_API_KEY": {
+        "label": "OpenAI API key",
+        "description": "Enables openai_whisper / gpt-4o transcription and the openai LLM provider.",
+    },
+    "ANTHROPIC_API_KEY": {
+        "label": "Anthropic API key",
+        "description": "Enables the anthropic_api LLM provider (Claude). console.anthropic.com.",
+    },
+    "OPENROUTER_API_KEY": {
+        "label": "OpenRouter API key",
+        "description": "One key, hundreds of models — Claude, Llama, DeepSeek, etc. openrouter.ai.",
+    },
+    "XAI_API_KEY": {
+        "label": "xAI (Grok) API key",
+        "description": "Enables the xai LLM provider (Grok models). x.ai/api.",
+    },
+    "DEEPSEEK_API_KEY": {
+        "label": "DeepSeek API key",
+        "description": "Enables the deepseek LLM provider. Cheap, fast, but excluded from auto-pick.",
+    },
+    "DASHSCOPE_API_KEY": {
+        "label": "Alibaba DashScope key",
+        "description": "Alternative to QWEN_API_KEY for Qwen models. Either one works.",
+    },
+    "QWEN_API_KEY": {
+        "label": "Qwen API key",
+        "description": "Enables the qwen LLM provider. Either this or DASHSCOPE_API_KEY suffices.",
+    },
+    "MOONSHOT_API_KEY": {
+        "label": "Moonshot (Kimi) key",
+        "description": "Alternative to KIMI_API_KEY for Kimi/Moonshot models. Either one works.",
+    },
+    "KIMI_API_KEY": {
+        "label": "Kimi API key",
+        "description": "Enables the kimi LLM provider. Either this or MOONSHOT_API_KEY suffices.",
+    },
+    "MINIMAX_API_KEY": {
+        "label": "MiniMax API key",
+        "description": "Enables the minimax LLM provider.",
+    },
+    "PEXELS_API_KEY": {
+        "label": "Pexels API key",
+        "description": "Lets the agent search Pexels for stock B-roll. Free key at pexels.com/api.",
+    },
+    # ── Default selection ───────────────────────────────────────────────────
+    "CLIPER_LLM_PROVIDER": {
+        "label": "Default LLM provider",
+        "description": "Which LLM picks highlights and runs the agent. Leave blank to auto-pick from configured keys.",
+    },
+    "CLIPER_LLM_MODEL": {
+        "label": "Default LLM model",
+        "description": "Specific model id to use. Leave blank for the provider's recommended default.",
+    },
+    "CLIPER_AGENT_RUNTIME": {
+        "label": "Agent runtime",
+        "description": "auto = pick live when an LLM is configured, otherwise stub. Override only for testing.",
+    },
+    "CLIPER_PROMPT_REFINER_PROVIDER": {
+        "label": "Prompt refiner provider",
+        "description": "LLM that polishes job prompts before submission. Falls back to the default LLM provider.",
+    },
+    "CLIPER_PROMPT_REFINER_MODEL": {
+        "label": "Prompt refiner model",
+        "description": "Model id used by the prompt refiner. Blank = provider default.",
+    },
+    "CLIPER_TRANSCRIBER": {
+        "label": "Transcriber",
+        "description": "Speech-to-text engine. faster_whisper runs locally; the others call out to a remote service.",
+    },
+    # ── Faster Whisper local ────────────────────────────────────────────────
+    "CLIPER_FW_MODEL": {
+        "label": "Faster Whisper model",
+        "description": "Local Whisper model size. tiny.en is fastest; large-v3 is most accurate.",
+    },
+    "CLIPER_FW_DEVICE": {
+        "label": "Faster Whisper device",
+        "description": "Where to run the model. auto = CUDA if a GPU is detected, else CPU.",
+    },
+    "CLIPER_FW_COMPUTE": {
+        "label": "Faster Whisper compute type",
+        "description": "Numerical precision. int8 is smallest/fastest; float16 is GPU-friendly; float32 is most accurate.",
+    },
+    "CLIPER_FW_LANGUAGE": {
+        "label": "Faster Whisper language",
+        "description": "Force a language code (e.g. 'en', 'id'). Blank = autodetect from the audio.",
+    },
+    # ── Vexa ────────────────────────────────────────────────────────────────
+    "CLIPER_VEXA_BASE_URL": {
+        "label": "Vexa base URL",
+        "description": "URL of your Vexa transcription server. A baked-in default ships with the pipeline.",
+    },
+    "CLIPER_VEXA_MODEL": {
+        "label": "Vexa model",
+        "description": "Whisper model variant Vexa should run (e.g. large-v3-turbo).",
+    },
+    "CLIPER_VEXA_LANGUAGE": {
+        "label": "Vexa language",
+        "description": "Two-letter language hint passed to Vexa. Blank = autodetect.",
+    },
+    "CLIPER_VEXA_TIMEOUT": {
+        "label": "Vexa timeout (seconds)",
+        "description": "How long to wait for a Vexa response before giving up.",
+    },
+    # ── Remote Faster Whisper ───────────────────────────────────────────────
+    "CLIPER_FWHISPER_REMOTE_BASE_URL": {
+        "label": "Remote Faster Whisper URL",
+        "description": "URL of your self-hosted Faster Whisper API server (POST /v1/transcribe).",
+    },
+    "CLIPER_FWHISPER_REMOTE_LANGUAGE": {
+        "label": "Remote FW language",
+        "description": "Two-letter language hint. Blank = autodetect.",
+    },
+    "CLIPER_FWHISPER_REMOTE_BEAM_SIZE": {
+        "label": "Remote FW beam size",
+        "description": "Decoder beam width. Higher = slower but slightly more accurate.",
+    },
+    "CLIPER_FWHISPER_REMOTE_TIMEOUT": {
+        "label": "Remote FW timeout (seconds)",
+        "description": "How long to wait for a transcription response.",
+    },
+    # ── External hosts ──────────────────────────────────────────────────────
+    "CLIPER_OLLAMA_HOST": {
+        "label": "Ollama host",
+        "description": "URL of your local Ollama server. Default http://localhost:11434.",
+    },
+    "CLIPER_DASHSCOPE_BASE_URL": {
+        "label": "DashScope base URL",
+        "description": "Override Alibaba DashScope endpoint (e.g. for an internal proxy).",
+    },
+    "CLIPER_MINIMAX_BASE_URL": {
+        "label": "MiniMax base URL",
+        "description": "Override the MiniMax API endpoint.",
+    },
+    "CLIPER_MOONSHOT_BASE_URL": {
+        "label": "Moonshot base URL",
+        "description": "Override the Moonshot/Kimi API endpoint.",
+    },
+    "CLIPER_YTVID_BASE_URL": {
+        "label": "YouTube downloader URL",
+        "description": "URL of your video-extraction microservice (handles age-gated / region-locked URLs).",
+    },
+    "CLIPER_YTVID_TIMEOUT": {
+        "label": "YouTube downloader timeout",
+        "description": "Seconds to wait before falling back to a direct yt-dlp call.",
+    },
+    # ── Storage / paths (read-only here) ────────────────────────────────────
+    "CLIPER_BROLL_DIR": {
+        "label": "B-roll directory",
+        "description": "Where uploaded B-roll assets live on disk. Restart required to change.",
+    },
+    "CLIPER_UPLOAD_DIR": {
+        "label": "Upload directory",
+        "description": "Where source video uploads land. Restart required to change.",
+    },
+    "CLIPER_SCRFD_MODEL": {
+        "label": "SCRFD model path",
+        "description": "Path to the local SCRFD ONNX model used for face tracking. Restart required.",
+    },
+    "CLIPER_CLAUDE_CREDS": {
+        "label": "Claude credentials path",
+        "description": "Override location of ~/.claude/.credentials.json. Restart required.",
+    },
+}
+
+
 RELEVANCE_BY_KEY: dict[str, dict[str, list[str]]] = {
     "CLIPER_FW_MODEL":    {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
     "CLIPER_FW_DEVICE":   {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
@@ -186,6 +367,10 @@ def _serialize_setting(key: str) -> dict[str, Any]:
     payload["key"] = key
     payload["secret"] = key in SECRET_KEYS
     payload["editable"] = key in ALLOWED_PATCH_KEYS
+    meta = SETTINGS_META.get(key)
+    if meta:
+        payload["label"] = meta["label"]
+        payload["description"] = meta["description"]
     if key in OPTIONS_BY_KEY:
         payload["options"] = list(OPTIONS_BY_KEY[key])
     return payload

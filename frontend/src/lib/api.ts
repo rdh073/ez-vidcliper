@@ -205,6 +205,12 @@ export interface SettingsEntry {
   preview?: string;   // present for secrets when set
   secret: boolean;
   editable: boolean;  // false for storage paths / claude creds (restart-required)
+  /** Human-friendly title (e.g. "Anthropic API key" instead of
+   *  ANTHROPIC_API_KEY). Falls back to the env-var name when missing. */
+  label?: string;
+  /** One-line plain-English explanation of what this setting controls
+   *  and why a user would touch it. */
+  description?: string;
   /** Closed-set enum values when the key has a fixed vocabulary
    *  (e.g. CLIPER_LLM_PROVIDER, CLIPER_TRANSCRIBER). Frontend renders
    *  these as a <select> instead of a free-text input.
