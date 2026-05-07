@@ -326,7 +326,7 @@ _VIDCLIPER_TOOLSET_INSTRUCTIONS = (
     "a default source of curiosity.\n"
     "- Prefer the smallest read-only tool that answers the question: status -> "
     "get_job_status, clip list -> list_clips, one clip -> get_clip, transcript "
-    "except -> get_job_transcript.\n"
+    "excerpt -> get_job_transcript.\n"
     "- discover_job_capabilities is read-only. Use it for questions about available "
     "transcribers, providers, models, missing configuration, or before create_job "
     "when the user asks for the best/default stack.\n"

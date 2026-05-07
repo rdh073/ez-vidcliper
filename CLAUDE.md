@@ -25,7 +25,7 @@ Requires `ffmpeg` and `ffprobe` installed system-wide.
 **Modern dashboard (FastAPI + React):**
 ```bash
 # backend
-uvicorn backend.api:app --reload
+uvicorn backend.app:app --reload
 # frontend (in another shell)
 cd frontend && npm install && npm run dev
 ```
@@ -54,7 +54,6 @@ and the FastAPI backend (`backend/`) feeding the React dashboard
 
 | Module | Responsibility |
 |---|---|
-| `pipeline/contracts.py` | `PipelineRunner` / `Transcriber` / `HighlightDetector` Protocols — DIP boundaries |
 | `pipeline/downloader.py` | yt-dlp download or local file validation; ffprobe corruption check |
 | `pipeline/audio_extractor.py` | ffmpeg → 16 kHz mono MP3 |
 | `pipeline/transcriber.py` | Back-compat shim. Real impls in `pipeline/transcribers/` (groq default, faster_whisper local, openai_whisper, openai_gpt4o[_mini]). Selected via `--transcriber` / `CLIPER_TRANSCRIBER`. Returns `{"segments", "words"}` |
@@ -73,7 +72,7 @@ and the FastAPI backend (`backend/`) feeding the React dashboard
 | Module | Responsibility |
 |---|---|
 | `backend/app.py` | FastAPI instance + CORS + lifespan + router wiring (thin) |
-| `backend/api.py` | Back-compat shim re-exporting `app` and `store` |
+| `backend/contracts.py` | `PipelineRunner` Protocol + progress callback boundary for workers |
 | `backend/store_singleton.py` | Module-level `JobStore` instance + `get_store()` lookup helper |
 | `backend/job_store.py` | SQLite repo for jobs / clips / brand_templates |
 | `backend/schemas.py` | Pydantic request/response models |
@@ -98,7 +97,7 @@ See `frontend/README.md`.
 ### Entry points
 
 `main.py` runs the pipeline sequentially with argparse. The FastAPI backend
-is started with `uvicorn backend.api:app --reload` (or `scripts/dev.sh` for
+is started with `uvicorn backend.app:app --reload` (or `scripts/dev.sh` for
 backend + Vite dev server together).
 
 ## Key Implementation Details

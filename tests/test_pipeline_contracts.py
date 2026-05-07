@@ -1,7 +1,7 @@
-"""Tests for pipeline.contracts — the DIP boundary between backend and pipeline."""
+"""Tests for backend.contracts — the worker boundary around the pipeline."""
 from typing import Any, Optional
 
-from pipeline.contracts import PipelineRunner, ProgressCallback
+from backend.contracts import PipelineRunner, ProgressCallback
 
 
 def _ctx_shape() -> dict[str, Any]:
@@ -29,6 +29,7 @@ def test_minimal_stub_satisfies_protocol():
         min_dur: int = 30,
         max_dur: int = 180,
         reframe: str = "face",
+        aspect_ratio: str = "9:16",
         karaoke: bool = True,
         hook_overlay: bool = True,
         tracker: str = "auto",
@@ -36,6 +37,9 @@ def test_minimal_stub_satisfies_protocol():
         output_dir: str = "output",
         temp_dir: str = "temp",
         user_prompt: Optional[str] = None,
+        transcriber: Optional[str] = None,
+        llm_provider: Optional[str] = None,
+        llm_model: Optional[str] = None,
         on_progress: Optional[ProgressCallback] = None,
     ) -> dict[str, Any]:
         return _ctx_shape()

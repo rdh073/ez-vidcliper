@@ -1,6 +1,6 @@
 """Background job + clip workers — long-running tasks scheduled by routes.
 
-Workers depend on the :class:`pipeline.contracts.PipelineRunner` Protocol rather
+Workers depend on the :class:`backend.contracts.PipelineRunner` Protocol rather
 than ``main.run_pipeline_with_context`` directly. The default runner is the real
 one; tests / alternate runtimes can call :func:`set_pipeline_runner` (or patch
 ``backend.workers._pipeline_runner``) to swap.
@@ -11,8 +11,8 @@ import json
 from typing import Any
 
 from main import run_pipeline_with_context
-from pipeline.contracts import PipelineRunner
 
+from .contracts import PipelineRunner
 from .job_store import JobStore
 
 

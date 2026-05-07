@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api as api_module
+from backend.app import app
 from backend.job_store import JobStore
 from pipeline.subtitle_styler import _style_block, generate_karaoke_ass
 
@@ -14,7 +14,7 @@ def client(tmp_path, monkeypatch):
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
     store.init_schema()
     monkeypatch.setattr("backend.store_singleton.store", store)
-    return TestClient(api_module.app), store
+    return TestClient(app), store
 
 
 # ── JobStore CRUD ──────────────────────────────────────────────────────────────

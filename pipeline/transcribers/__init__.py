@@ -1,7 +1,7 @@
 """Transcriber providers — pick by name, configure by env / CLI / API.
 
-Each module exposes a ``transcribe(audio_path: str) -> dict`` callable that
-satisfies :class:`pipeline.contracts.Transcriber`.
+Each module exposes a ``transcribe(audio_path: str) -> dict`` callable returning
+``{"segments": [...], "words": [...]}``.
 
 Built-in providers (in priority order — cheap/free first):
 

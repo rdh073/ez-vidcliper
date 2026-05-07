@@ -12,7 +12,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api as api_module
+from backend.app import app
 from backend.agent import build_tool_specs
 from backend.agent.runtime import (
     DeferredToolRequestEvent,
@@ -94,7 +94,7 @@ def client(tmp_path, monkeypatch):
     store.init_schema()
     monkeypatch.setattr("backend.store_singleton.store", store)
     reset_runtime()
-    yield TestClient(api_module.app), store
+    yield TestClient(app), store
     reset_runtime()
 
 
@@ -756,16 +756,16 @@ def test_context_sensitive_tools_visible_with_job_context(client):
 # ── Built-in tools (web_search / web_fetch) — schema + storage round-trip ────
 
 def test_create_session_accepts_builtin_tools_for_supported_provider(client):
-    """openai supports both web_search + web_fetch — opt-in lands cleanly."""
+    """openai supports web_search — opt-in lands cleanly."""
     c, _ = client
     r = c.post("/agent/sessions", json={
         "provider": "openai",
         "model": "gpt-4o-mini",
-        "builtin_tools": ["web_search", "web_fetch"],
+        "builtin_tools": ["web_search"],
     })
     assert r.status_code == 201
     body = r.json()
-    assert body["builtinTools"] == ["web_search", "web_fetch"]
+    assert body["builtinTools"] == ["web_search"]
 
 
 def test_create_session_rejects_unsupported_builtin_tool(client):
@@ -789,6 +789,18 @@ def test_create_session_rejects_partial_unsupported_tool(client):
         "provider": "xai",
         "model": "grok-3-mini",
         "builtin_tools": ["web_search", "web_fetch"],
+    })
+    assert r.status_code == 422
+    assert "web_fetch" in r.json()["detail"]
+
+
+def test_create_session_rejects_openai_web_fetch(client):
+    """Pydantic AI supports WebFetchTool on Anthropic and Google, not OpenAI."""
+    c, _ = client
+    r = c.post("/agent/sessions", json={
+        "provider": "openai",
+        "model": "gpt-4o-mini",
+        "builtin_tools": ["web_fetch"],
     })
     assert r.status_code == 422
     assert "web_fetch" in r.json()["detail"]
@@ -914,7 +926,7 @@ def test_provider_catalog_exposes_builtin_tools_supported(client, tmp_path, monk
     assert r.status_code == 200
     by_id = {p["id"]: p for p in r.json()["providers"]}
 
-    assert by_id["openai"]["builtin_tools_supported"] == ["web_fetch", "web_search"]
+    assert by_id["openai"]["builtin_tools_supported"] == ["web_search"]
     assert by_id["xai"]["builtin_tools_supported"] == ["web_search"]
     assert by_id["deepseek"]["builtin_tools_supported"] == []
     assert by_id["claude_oauth"]["builtin_tools_supported"] == ["web_fetch", "web_search"]

@@ -159,7 +159,7 @@ BuiltinToolName = Literal["web_search", "web_fetch"]
 BUILTIN_TOOL_PROVIDER_SUPPORT: dict[str, set[BuiltinToolName]] = {
     "anthropic_api": {"web_search", "web_fetch"},
     "claude_oauth":  {"web_search", "web_fetch"},
-    "openai":        {"web_search", "web_fetch"},
+    "openai":        {"web_search"},
     "gemini":        {"web_search", "web_fetch"},
     "xai":           {"web_search"},
 }

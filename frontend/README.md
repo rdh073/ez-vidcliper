@@ -65,7 +65,7 @@ Assistant extension).
 
 ```bash
 # backend
-uvicorn backend.api:app --reload
+uvicorn backend.app:app --reload
 
 # frontend
 cd frontend

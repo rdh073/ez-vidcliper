@@ -4,7 +4,7 @@ from unittest.mock import patch
 import pytest
 from fastapi.testclient import TestClient
 
-from backend import api as api_module
+from backend.app import app
 from backend.job_store import JobStore
 
 
@@ -13,7 +13,7 @@ def client(tmp_path, monkeypatch):
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
     store.init_schema()
     monkeypatch.setattr("backend.store_singleton.store", store)
-    yield TestClient(api_module.app), store
+    yield TestClient(app), store
 
 
 def _seed_completed_job(store, job_id="job1"):

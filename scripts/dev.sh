@@ -111,7 +111,7 @@ cleanup() {
 trap cleanup EXIT INT TERM
 
 log "Starting backend on http://localhost:$BACKEND_PORT"
-"$VENV/bin/uvicorn" backend.api:app \
+"$VENV/bin/uvicorn" backend.app:app \
     --host 0.0.0.0 --port "$BACKEND_PORT" \
     --reload \
     2>&1 | sed -u "s/^/${C_BLUE}[backend]${C_RESET} /" &
