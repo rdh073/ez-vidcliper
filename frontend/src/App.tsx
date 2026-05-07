@@ -4,6 +4,7 @@ import { useShallow } from "zustand/react/shallow";
 import { Header } from "./components/Header";
 import { JobForm } from "./components/JobForm";
 import { JobFormSheet } from "./components/JobFormSheet";
+import { SettingsModal } from "./components/SettingsModal";
 import { ProgressPanel } from "./components/ProgressPanel";
 import { ClipGallery } from "./components/ClipGallery";
 import { PipelineSidebar } from "./components/PipelineSidebar";
@@ -79,6 +80,10 @@ export default function App() {
   // the launch form behind a sheet — chat is the entry point. Docked
   // (≥1400px) keeps the inline JobForm in the workspace pane.
   const [formSheetOpen, setFormSheetOpen] = useState(false);
+
+  // Settings modal — read/write API keys + provider defaults at runtime
+  // without a backend restart. Triggered by the gear icon in Header.
+  const [settingsOpen, setSettingsOpen] = useState(false);
 
   const lastEvent = useLastEvent();
   const unsubRef = useRef<(() => void) | null>(null);
@@ -218,7 +223,7 @@ export default function App() {
 
   return (
     <main className="flex h-screen min-h-0 flex-col bg-vc-bg text-vc-text">
-      <Header onNewJob={handleNewJob} />
+      <Header onNewJob={handleNewJob} onOpenSettings={() => setSettingsOpen(true)} />
 
         {/* Wide desktop: IDE-style 4-pane grid driven by usePaneLayout. */}
       {isDockedLayout && (
@@ -439,6 +444,7 @@ export default function App() {
         </JobFormSheet>
       )}
 
+      <SettingsModal open={settingsOpen} onClose={() => setSettingsOpen(false)} />
       <StatusBar />
     </main>
   );

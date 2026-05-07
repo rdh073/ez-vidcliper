@@ -5,9 +5,10 @@ import { JobStatusPill, type StatusKind } from "./JobStatusPill";
 
 interface HeaderProps {
   onNewJob: () => void;
+  onOpenSettings: () => void;
 }
 
-export function Header({ onNewJob }: HeaderProps) {
+export function Header({ onNewJob, onOpenSettings }: HeaderProps) {
   const jobs = useAppStore((s) => s.jobs);
   const activeJob = useAppStore((s) => s.activeJob);
   const clips = useAppStore((s) => s.clips);
@@ -80,6 +81,18 @@ export function Header({ onNewJob }: HeaderProps) {
         <span className="hidden rounded-md border border-vc-border bg-vc-soft px-2 py-1 font-mono text-[0.65rem] text-vc-faint lg:inline-flex">
           Cmd/Ctrl K
         </span>
+        <button
+          type="button"
+          onClick={onOpenSettings}
+          aria-label="Open settings"
+          title="Settings (API keys, providers, defaults)"
+          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-vc-border text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+        >
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="12" cy="12" r="3" />
+            <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z" />
+          </svg>
+        </button>
         <button
           type="button"
           onClick={onNewJob}

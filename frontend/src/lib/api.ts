@@ -188,4 +188,30 @@ export const api = {
     if (onError) source.onerror = onError;
     return () => source.close();
   },
+
+  // ── Settings (resolved env state, runtime patches) ─────────────────────────
+  getSettings: () => request<SettingsResponse>("/settings"),
+  patchSettings: (patch: Record<string, string | null>) =>
+    request<SettingsPatchResponse>("/settings", {
+      method: "PATCH",
+      body: JSON.stringify({ patch }),
+    }),
 };
+
+export interface SettingsEntry {
+  key: string;
+  set: boolean;
+  value: string | null;
+  preview?: string;   // present for secrets when set
+  secret: boolean;
+  editable: boolean;  // false for storage paths / claude creds (restart-required)
+}
+
+export interface SettingsResponse {
+  sections: Record<string, SettingsEntry[]>;
+  allowed_patch_keys: string[];
+}
+
+export interface SettingsPatchResponse extends SettingsResponse {
+  applied: string[];
+}
