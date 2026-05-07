@@ -1,0 +1,289 @@
+import { useEffect, useId, useMemo, useRef, useState } from "react";
+
+import type { SettingsOption } from "../lib/api";
+
+interface Props {
+  value: string;
+  onChange: (v: string) => void;
+  options: Array<string | SettingsOption>;
+  placeholder?: string;
+  disabled?: boolean;
+  /** Allow committing arbitrary typed text that isn't in the catalog
+   *  (true for language codes / custom HF model tags). */
+  allowCustom?: boolean;
+}
+
+interface NormOpt {
+  value: string;
+  label: string;
+  kind?: "local" | "external";
+  unconfigured?: boolean;
+}
+
+function normalize(opts: Array<string | SettingsOption>): NormOpt[] {
+  return opts.map((o) => {
+    if (typeof o === "string") return { value: o, label: o };
+    return {
+      value: o.value,
+      label: o.label ?? o.value,
+      kind: o.kind,
+      unconfigured: !!o.unconfigured,
+    };
+  });
+}
+
+/**
+ * Searchable dropdown with rich rows. Built to the WAI-ARIA combobox
+ * pattern (role=combobox, aria-expanded, aria-controls, aria-activedescendant
+ * on the input; role=listbox + role=option in the popup). DOM focus stays
+ * on the input the whole time — typeahead and filtering keep working
+ * while the active option is tracked via aria-activedescendant.
+ *
+ * Replaces native <datalist> for fields with long catalogs (99-language
+ * Whisper list, 399-model fwhisper_remote registry, 40+ ollama tags) where
+ * inline kind badges, "needs setup" markers, and a visible filtered list
+ * matter. Native <select> stays in use for short ≤7-option enums per
+ * the Helsinki Design System rule (combobox = 8+, select = ≤7).
+ */
+export function SearchableCombobox({
+  value,
+  onChange,
+  options,
+  placeholder,
+  disabled,
+  allowCustom = true,
+}: Props) {
+  const norms = useMemo(() => normalize(options), [options]);
+  const listboxId = useId();
+  const inputRef = useRef<HTMLInputElement>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState("");
+  const [active, setActive] = useState(-1);
+
+  // The visible label for the current value (e.g. "id — Indonesian"
+  // when value="id") so the trigger reads cleanly when closed. Falls
+  // back to the raw value when it's outside the catalog.
+  const displayLabel = useMemo(() => {
+    const hit = norms.find((o) => o.value === value);
+    return hit ? hit.label : value;
+  }, [norms, value]);
+
+  // Filtered options shown in the listbox. Empty query = full list.
+  // Match against both value AND label so users can type "indo" or "id".
+  const filtered = useMemo(() => {
+    if (!query.trim()) return norms;
+    const q = query.toLowerCase();
+    return norms.filter(
+      (o) => o.value.toLowerCase().includes(q) || o.label.toLowerCase().includes(q),
+    );
+  }, [norms, query]);
+
+  // Close on outside click. Only attach when open so we're not leaking
+  // a doc listener for every combobox on the page.
+  useEffect(() => {
+    if (!open) return;
+    const onDoc = (ev: MouseEvent) => {
+      if (!wrapRef.current?.contains(ev.target as Node)) setOpen(false);
+    };
+    document.addEventListener("mousedown", onDoc);
+    return () => document.removeEventListener("mousedown", onDoc);
+  }, [open]);
+
+  // Reset the active highlight when the filtered list changes — sticky
+  // index would point at the wrong option after filtering.
+  useEffect(() => {
+    setActive(filtered.length > 0 ? 0 : -1);
+  }, [filtered]);
+
+  // Scroll the active option into view as the user arrows through.
+  useEffect(() => {
+    if (!open || active < 0 || !listRef.current) return;
+    const el = listRef.current.querySelector<HTMLElement>(
+      `[data-idx="${active}"]`,
+    );
+    el?.scrollIntoView({ block: "nearest" });
+  }, [active, open]);
+
+  function commit(v: string) {
+    onChange(v);
+    setOpen(false);
+    setQuery("");
+  }
+
+  function handleKey(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      setActive((i) => (filtered.length === 0 ? -1 : (i + 1) % filtered.length));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) {
+        setOpen(true);
+        return;
+      }
+      setActive((i) =>
+        filtered.length === 0 ? -1 : (i - 1 + filtered.length) % filtered.length,
+      );
+    } else if (e.key === "Home") {
+      if (open) {
+        e.preventDefault();
+        setActive(filtered.length > 0 ? 0 : -1);
+      }
+    } else if (e.key === "End") {
+      if (open) {
+        e.preventDefault();
+        setActive(filtered.length > 0 ? filtered.length - 1 : -1);
+      }
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      if (open && active >= 0 && active < filtered.length) {
+        commit(filtered[active].value);
+      } else if (allowCustom) {
+        commit(query.trim());
+      }
+    } else if (e.key === "Escape") {
+      if (open) {
+        e.preventDefault();
+        setOpen(false);
+        setQuery("");
+      }
+    } else if (e.key === "Tab") {
+      // Tab away — commit the typed value if free-text is allowed and
+      // the user has typed something distinct, otherwise just close.
+      if (open) setOpen(false);
+    }
+  }
+
+  const inputValue = open ? query : displayLabel;
+  const activeId =
+    open && active >= 0 && active < filtered.length
+      ? `${listboxId}-opt-${active}`
+      : undefined;
+
+  return (
+    <div ref={wrapRef} className="relative">
+      <div
+        role="combobox"
+        aria-expanded={open}
+        aria-haspopup="listbox"
+        aria-controls={listboxId}
+        className={`flex items-center gap-1 rounded-sm border border-vc-border bg-vc-sunken pr-1 transition focus-within:border-vc-accent ${
+          disabled ? "cursor-not-allowed opacity-50" : ""
+        }`}
+      >
+        <input
+          ref={inputRef}
+          type="text"
+          value={inputValue}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            if (!open) setOpen(true);
+          }}
+          onFocus={() => setOpen(true)}
+          onKeyDown={handleKey}
+          disabled={disabled}
+          placeholder={placeholder}
+          autoComplete="off"
+          spellCheck={false}
+          aria-autocomplete="list"
+          aria-activedescendant={activeId}
+          className="min-w-0 flex-1 bg-transparent px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:outline-hidden disabled:cursor-not-allowed"
+        />
+        {value && !disabled && (
+          <button
+            type="button"
+            onClick={() => commit("")}
+            aria-label="Clear"
+            className="rounded-sm px-1 text-[11px] text-vc-muted transition hover:text-vc-text"
+          >
+            ×
+          </button>
+        )}
+        <button
+          type="button"
+          onClick={() => {
+            if (disabled) return;
+            setOpen((o) => !o);
+            inputRef.current?.focus();
+          }}
+          aria-label={open ? "Close options" : "Open options"}
+          tabIndex={-1}
+          className="px-1 text-[10px] text-vc-muted transition hover:text-vc-text"
+        >
+          ▾
+        </button>
+      </div>
+
+      {open && (
+        <ul
+          ref={listRef}
+          id={listboxId}
+          role="listbox"
+          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-md border border-vc-border bg-vc-raised py-1 shadow-lg"
+        >
+          {filtered.length === 0 ? (
+            <li className="px-2 py-1.5 font-mono text-[11.5px] text-vc-muted">
+              {allowCustom ? "No match — press Enter to use what you typed" : "No matches"}
+            </li>
+          ) : (
+            filtered.map((o, idx) => {
+              const id = `${listboxId}-opt-${idx}`;
+              const isActive = idx === active;
+              const isSelected = o.value === value;
+              return (
+                <li
+                  key={o.value}
+                  id={id}
+                  role="option"
+                  aria-selected={isSelected}
+                  data-idx={idx}
+                  onMouseDown={(e) => {
+                    // mousedown not click — click fires after blur which
+                    // would close the popover before we can commit.
+                    e.preventDefault();
+                    commit(o.value);
+                  }}
+                  onMouseEnter={() => setActive(idx)}
+                  className={`flex cursor-pointer items-center gap-2 px-2 py-1 font-mono text-[12px] ${
+                    isActive ? "bg-vc-accent/15 text-vc-text" : "text-vc-text"
+                  }`}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {o.label}
+                  </span>
+                  {o.kind && (
+                    <span
+                      className={`shrink-0 rounded-full px-1.5 py-0.5 text-[9.5px] uppercase tracking-[0.04em] ${
+                        o.kind === "local"
+                          ? "bg-vc-success/15 text-vc-success"
+                          : "bg-vc-warn/15 text-vc-warn"
+                      }`}
+                    >
+                      {o.kind}
+                    </span>
+                  )}
+                  {o.unconfigured && (
+                    <span className="shrink-0 rounded-full bg-vc-muted/15 px-1.5 py-0.5 text-[9.5px] uppercase tracking-[0.04em] text-vc-muted">
+                      needs setup
+                    </span>
+                  )}
+                  {isSelected && !isActive && (
+                    <span aria-hidden="true" className="shrink-0 text-[11px] text-vc-accent">
+                      ✓
+                    </span>
+                  )}
+                </li>
+              );
+            })
+          )}
+        </ul>
+      )}
+    </div>
+  );
+}

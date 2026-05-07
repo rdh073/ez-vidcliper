@@ -8,6 +8,7 @@ import {
   type SettingsResponse,
 } from "../lib/api";
 import { JobFormSheet } from "./JobFormSheet";
+import { SearchableCombobox } from "./SearchableCombobox";
 
 interface Props {
   open: boolean;
@@ -504,17 +505,18 @@ function SettingRow({
       ? "Set"
       : "Not set";
 
-  // Render mode by precedence:
-  //   datalist → searchable <input list> + <datalist> (typed search,
-  //              free-text fallback). Used for big enums like the
-  //              99-language Whisper code list.
-  //   select   → strict <select> with the closed-set vocabulary +
+  // Render mode by precedence (ordered most-rich → simplest):
+  //   combobox → custom searchable popup (filter-as-you-type, kind
+  //              badges inline, free-text fallback) for any field with
+  //              ≥8 options or input="datalist". Helsinki Design System
+  //              guidance: combobox at 8+, native select below that.
+  //   select   → strict <select> with closed-set vocabulary plus
   //              "(unset)" sentinel option for clearing.
   //   text     → free-text <input>.
   const hasOptions = Array.isArray(entry.options) && entry.options.length > 0;
-  const isDatalist = hasOptions && entry.input === "datalist";
-  const isSelect = hasOptions && !isDatalist;
-  const datalistId = isDatalist ? `dl-${entry.key}` : undefined;
+  const optionCount = entry.options?.length ?? 0;
+  const isCombobox = hasOptions && (entry.input === "datalist" || optionCount >= 8);
+  const isSelect = hasOptions && !isCombobox;
 
   return (
     <label className="flex flex-col gap-1.5">
@@ -549,21 +551,15 @@ function SettingRow({
           <option value="">{entry.set ? "(unset — clear value)" : "(unset)"}</option>
           {renderOptions(entry.options!)}
         </select>
-      ) : isDatalist ? (
-        <>
-          <input
-            type="text"
-            list={datalistId}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={!entry.editable}
-            placeholder={placeholder || "type to search…"}
-            autoComplete="off"
-            spellCheck={false}
-            className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-          />
-          <datalist id={datalistId}>{renderOptions(entry.options!)}</datalist>
-        </>
+      ) : isCombobox ? (
+        <SearchableCombobox
+          value={value}
+          onChange={onChange}
+          options={entry.options!}
+          disabled={!entry.editable}
+          placeholder={placeholder || "type to search…"}
+          allowCustom={entry.input === "datalist"}
+        />
       ) : (
         <input
           type={entry.secret ? "password" : "text"}
