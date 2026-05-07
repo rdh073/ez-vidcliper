@@ -8,3 +8,6 @@ yt-dlp>=2024.1.0
 python-dotenv>=1.0.0
 opencv-python-headless>=4.9.0
 pydantic-ai>=1.9.0
+# Direct dep for the OAuth path's AsyncAnthropic in backend/agent/runtime.py;
+# also a transitive of pydantic-ai. Explicit pin documents the first-class use.
+anthropic>=0.100.0,<1.0.0
