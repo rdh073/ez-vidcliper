@@ -366,6 +366,82 @@ def _make_pa_tool(tool_cls: type, spec: dict) -> Any:
     )
 
 
+# ── Multimodal attachment conversion ──────────────────────────────────────────
+
+# Wire-shape attachment kind → pydantic-ai URL class for the URL form.
+# Mirrors the AttachmentKind Literal in backend.schemas.
+_PA_URL_CLASSES_BY_KIND = {
+    "image":    "ImageUrl",
+    "audio":    "AudioUrl",
+    "video":    "VideoUrl",
+    "document": "DocumentUrl",
+}
+
+
+def _build_attachment_parts(attachments: list[dict]) -> list[Any]:
+    """Convert wire-shape attachments to pydantic-ai content parts.
+
+    Each input dict matches :class:`backend.schemas.Attachment` after
+    ``model_dump(exclude_none=True)``. Produces:
+
+      - ``ImageUrl(url=...)`` / ``AudioUrl`` / ``VideoUrl`` / ``DocumentUrl``
+        when the attachment has a ``url``.
+      - ``BinaryContent(data=<decoded bytes>, media_type=...)`` when the
+        attachment has ``data_base64`` (and the schema-validated
+        ``media_type``).
+
+    The route validated kinds against the provider's support matrix, so
+    we don't re-check that here; raise :class:`ValueError` only on shape
+    issues (unknown kind, malformed base64).
+    """
+    if not attachments:
+        return []
+
+    import base64 as _b64
+
+    try:
+        from pydantic_ai import (
+            AudioUrl,
+            BinaryContent,
+            DocumentUrl,
+            ImageUrl,
+            VideoUrl,
+        )
+    except ImportError as exc:
+        raise ValueError(f"pydantic-ai missing multimodal classes: {exc}") from exc
+
+    url_class = {
+        "image": ImageUrl, "audio": AudioUrl,
+        "video": VideoUrl, "document": DocumentUrl,
+    }
+
+    parts: list[Any] = []
+    for raw in attachments:
+        if not isinstance(raw, dict):
+            raise ValueError(f"attachment must be a dict, got {type(raw).__name__}")
+        kind = raw.get("kind")
+        if kind not in url_class:
+            raise ValueError(f"unknown attachment kind: {kind!r}")
+        url = (raw.get("url") or "").strip()
+        data_b64 = (raw.get("data_base64") or "").strip()
+        if url and data_b64:
+            raise ValueError(f"attachment {kind!r} has both url and data_base64")
+        if url:
+            parts.append(url_class[kind](url=url))
+            continue
+        if not data_b64:
+            raise ValueError(f"attachment {kind!r} missing url or data_base64")
+        media_type = (raw.get("media_type") or "").strip()
+        if not media_type:
+            raise ValueError(f"attachment {kind!r} with inline data missing media_type")
+        try:
+            data = _b64.b64decode(data_b64, validate=True)
+        except (ValueError, TypeError) as exc:
+            raise ValueError(f"attachment {kind!r} has malformed base64: {exc}") from exc
+        parts.append(BinaryContent(data=data, media_type=media_type))
+    return parts
+
+
 # ── LiveAgentRuntime — production runtime (pydantic-ai everywhere) ───────────
 
 class LiveAgentRuntime:
@@ -404,6 +480,7 @@ class LiveAgentRuntime:
         model: str,
         tools: list[dict],
         deps: Any | None = None,
+        attachments: list[dict] | None = None,
     ) -> AsyncIterator[AgentEvent]:
         # Apply the deps-driven visibility filter ONCE before agent build.
         # Keeps `allow_tools` + per-tool `visible_when` semantics uniform.
@@ -414,6 +491,17 @@ class LiveAgentRuntime:
             from pydantic_ai import Agent, Tool
         except ImportError as exc:
             yield ErrorEvent(error=f"pydantic-ai not installed: {exc}")
+            yield DoneEvent()
+            return
+
+        # Convert wire-shape attachments to pydantic-ai content parts. The
+        # route already validated kinds against the provider's support set,
+        # so failure here is a malformed payload (bad base64, missing url)
+        # not a policy error — surface it as an ErrorEvent and stop.
+        try:
+            attachment_parts = _build_attachment_parts(attachments or [])
+        except ValueError as exc:
+            yield ErrorEvent(error=f"invalid attachment: {exc}")
             yield DoneEvent()
             return
 
@@ -465,6 +553,7 @@ class LiveAgentRuntime:
             user_text=user_text,
             history=history,
             cost_label_model=cost_label,
+            attachment_parts=attachment_parts,
         ):
             yield event
 
@@ -475,6 +564,7 @@ class LiveAgentRuntime:
         user_text: str,
         history: list[dict],
         cost_label_model: str,
+        attachment_parts: list | None = None,
     ) -> AsyncIterator[AgentEvent]:
         """Drive a pre-built pydantic-ai Agent and forward stream events.
 
@@ -500,11 +590,21 @@ class LiveAgentRuntime:
 
         message_history = _history_to_pydantic_ai_messages(history)
 
+        # If the turn carries attachments, hand pydantic-ai a list-shape
+        # user_prompt: [text, ImageUrl(...), BinaryContent(...), ...].
+        # When there's only text we keep the bare-string form so older
+        # pydantic-ai versions on the test path don't have to special-case
+        # an empty parts list.
+        if attachment_parts:
+            user_prompt: Any = [user_text, *attachment_parts] if user_text else list(attachment_parts)
+        else:
+            user_prompt = user_text
+
         usage_in = 0
         usage_out = 0
 
         try:
-            async with agent.iter(user_text, message_history=message_history) as run:
+            async with agent.iter(user_prompt, message_history=message_history) as run:
                 async for node in run:
                     # Model-request node streams text + tool-call deltas
                     if Agent.is_model_request_node(node):
@@ -679,7 +779,18 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
 
         if role == "user":
             text = (content.get("text") or "").strip()
-            if text:
+            attachments = content.get("attachments") or []
+            try:
+                parts = _build_attachment_parts(attachments) if attachments else []
+            except ValueError:
+                # Bad attachment in history — drop it from replay rather than
+                # bailing the whole conversion. Old turns that violated their
+                # provider's policy shouldn't poison subsequent turns.
+                parts = []
+            if parts:
+                user_content: Any = [text, *parts] if text else list(parts)
+                out.append(ModelRequest(parts=[UserPromptPart(content=user_content)]))
+            elif text:
                 out.append(ModelRequest(parts=[UserPromptPart(content=text)]))
             continue
 
