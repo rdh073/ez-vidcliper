@@ -118,7 +118,7 @@ export function SettingsModal({ open, onClose }: Props) {
       <div className="flex gap-4 sm:gap-5">
         <nav
           aria-label="Settings sections"
-          className="sticky top-0 w-32 shrink-0 self-start border-r border-vc-divider pr-2 sm:w-36"
+          className="sticky top-0 w-40 shrink-0 self-start border-r border-vc-divider pr-2 sm:w-44"
         >
           <ul className="flex flex-col gap-0.5">
             {SECTION_ORDER.map((id) => {
@@ -160,9 +160,14 @@ export function SettingsModal({ open, onClose }: Props) {
             const isAdvanced = sectionId === "advanced";
             return (
               <div key={sectionId} className="space-y-3">
-                <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
-                  {meta.hint}
-                </p>
+                <header className="space-y-0.5">
+                  <h3 className="font-display text-subhead font-semibold text-vc-text">
+                    {meta.label}
+                  </h3>
+                  <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
+                    {meta.hint}
+                  </p>
+                </header>
 
                 {entries.map((entry) => (
                   <SettingRow
