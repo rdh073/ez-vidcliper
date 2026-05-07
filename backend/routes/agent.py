@@ -148,6 +148,8 @@ def send_message(session_id: str, payload: AgentMessageRequest) -> dict[str, obj
         "text": payload.text,
         "allow_tools": payload.allow_tools,
     }
+    if payload.display_text:
+        content["display_text"] = payload.display_text
     if attachments:
         content["attachments"] = [a.model_dump(exclude_none=True) for a in attachments]
 
@@ -693,10 +695,12 @@ def _serialize_message(m: dict) -> dict:
     role = m["role"]
     content = m.get("content") or {}
     if role == "user":
+        text = content.get("text", "") if isinstance(content, dict) else str(content)
+        display_text = content.get("display_text") if isinstance(content, dict) else None
         return {
             "id": f"u_{m['id']}",
             "role": "user",
-            "text": content.get("text", "") if isinstance(content, dict) else str(content),
+            "text": display_text or text,
             "createdAt": m.get("created_at", ""),
         }
     text = content.get("text", "") if isinstance(content, dict) else ""

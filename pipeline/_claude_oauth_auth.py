@@ -140,6 +140,68 @@ def system_blocks_with_prefix(*extra_lines: str) -> list[dict[str, str]]:
     return blocks
 
 
+def _json_dumps_bytes(payload: dict[str, Any]) -> bytes:
+    return json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+
+
+def _system_texts(system: Any) -> list[str]:
+    if isinstance(system, str):
+        return [system] if system.strip() else []
+    if not isinstance(system, list):
+        return []
+    texts: list[str] = []
+    for block in system:
+        if isinstance(block, dict) and block.get("type") == "text":
+            text = str(block.get("text") or "")
+            if text.strip():
+                texts.append(text)
+    return texts
+
+
+def _strip_oauth_preamble(texts: list[str]) -> list[str]:
+    kept: list[str] = []
+    known_prefixes = {
+        "You are Claude Code, Anthropic's official CLI for Claude.",
+        AGENT_SDK_SYSTEM_PREFIX,
+    }
+    for text in texts:
+        for part in text.split("\n\n"):
+            part = part.strip()
+            if not part:
+                continue
+            if part.startswith("x-anthropic-billing-header:"):
+                continue
+            if part in known_prefixes:
+                continue
+            kept.append(part)
+    return kept
+
+
+def prepare_claude_oauth_messages_body(body: bytes) -> bytes:
+    """Normalize an Anthropic Messages body for Claude Code OAuth."""
+    try:
+        payload = json.loads(body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return body
+    if not isinstance(payload, dict) or "messages" not in payload:
+        return body
+
+    system_texts = _strip_oauth_preamble(_system_texts(payload.get("system")))
+    payload["system"] = [
+        {"type": "text", "text": billing_header()},
+        {"type": "text", "text": AGENT_SDK_SYSTEM_PREFIX},
+    ]
+    for text in system_texts:
+        payload["system"].append({"type": "text", "text": text})
+    return _json_dumps_bytes(payload)
+
+
+def billing_header(entrypoint: str = "vidcliper") -> str:
+    """Return the known-working Claude Code attribution system block."""
+    _ = entrypoint
+    return CLAUDE_CODE_BILLING_HEADER
+
+
 # Refresh when the access token has < this many seconds of life left
 _REFRESH_LEEWAY_SECONDS = 60
 
@@ -257,12 +319,6 @@ def get_valid_access_token() -> str:
     data["claudeAiOauth"] = block
     _save_credentials(data)
     return new_access
-
-
-def billing_header(entrypoint: str = "vidcliper") -> str:
-    """Return the hardcoded Claude Code attribution system block."""
-    _ = entrypoint
-    return CLAUDE_CODE_BILLING_HEADER
 
 
 def auth_headers(entrypoint: str = "vidcliper", *, stream: bool = False) -> dict[str, str]:

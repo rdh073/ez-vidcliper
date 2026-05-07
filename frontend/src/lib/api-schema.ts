@@ -425,6 +425,11 @@ export interface components {
             /** Text */
             text: string;
             /**
+             * Display Text
+             * @description Optional user-visible text for command shortcuts. The runtime uses `text`; the transcript shows `display_text` when present.
+             */
+            display_text?: string | null;
+            /**
              * Allow Tools
              * @description Whether this turn may execute dashboard tools. Plain chat should leave this false.
              * @default false

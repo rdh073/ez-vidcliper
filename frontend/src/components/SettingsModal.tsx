@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import {
   api,
@@ -7,7 +7,6 @@ import {
   type SettingsOption,
   type SettingsResponse,
 } from "../lib/api";
-import { JobFormSheet } from "./JobFormSheet";
 import { SearchableCombobox } from "./SearchableCombobox";
 
 interface Props {
@@ -56,11 +55,9 @@ const PROVIDERS_SUBGROUPS: Array<{ label: string; keys: string[] }> = [
 /**
  * Settings modal — read the resolved env state, patch hot-reloadable keys.
  *
- * Reuses JobFormSheet's accessibility shell (role=dialog, aria-modal,
- * focus trap, esc-to-close, body-scroll-lock). Tabbed body: each tab
- * lists the section's keys with a typed input + redacted preview for
- * secrets. Per-tab "Save" PATCHes only the dirty fields; the route
- * busts in-process caches so the change takes effect immediately.
+ * Responsive preferences dialog with a left navigation rail and one
+ * active content panel. Each Save PATCHes only the dirty fields; the
+ * route busts in-process caches so the change takes effect immediately.
  *
  * Dirty-field tracking: edits compare against the value most recently
  * fetched from the backend (or unset if it was unset). A field is dirty
@@ -74,6 +71,38 @@ export function SettingsModal({ open, onClose }: Props) {
   const [saving, setSaving] = useState(false);
   const [savedFlash, setSavedFlash] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const modalRef = useRef<HTMLDivElement | null>(null);
+  const triggerRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    triggerRef.current = (document.activeElement as HTMLElement | null) ?? null;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+
+    function handleKey(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        onClose();
+      }
+    }
+
+    window.addEventListener("keydown", handleKey);
+    const frame = window.requestAnimationFrame(() => {
+      modalRef.current
+        ?.querySelector<HTMLElement>(
+          "[data-autofocus], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), button:not([disabled])",
+        )
+        ?.focus();
+    });
+
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      document.body.style.overflow = prevOverflow;
+      window.cancelAnimationFrame(frame);
+      triggerRef.current?.focus?.();
+    };
+  }, [open, onClose]);
 
   // Fetch on open. Reset stale state every fresh open so a previous
   // session's drafts / errors don't persist.
@@ -211,159 +240,204 @@ export function SettingsModal({ open, onClose }: Props) {
     }
   }
 
+  const activeMeta = SECTION_LABELS[activeTab];
+  const activeEntries = data?.sections[activeTab] ?? [];
+  const activeIsAdvanced = activeTab === "advanced";
+  const activeHealthSlice = data
+    ? activeTab === "providers"
+      ? data.health.llm_provider
+      : activeTab === "transcription"
+        ? data.health.transcriber
+        : null
+    : null;
+  const activeDirtyCount = Object.keys(buildPatchForSection(activeTab)).length;
+  const canSave = activeDirtyCount > 0 && !saving && !activeIsAdvanced;
+
+  if (!open) return null;
+
   return (
-    <JobFormSheet open={open} onClose={onClose} title="Settings">
-      {/* Two-column layout: vertical tab list on the left, section content
-          on the right. Sidebar is sticky-top inside the scrolling body so
-          long sections still let the user jump tabs without scrolling
-          back up. */}
-      <div className="flex gap-4 sm:gap-5">
-        <nav
-          aria-label="Settings sections"
-          className="sticky top-0 w-40 shrink-0 self-start border-r border-vc-divider pr-2 sm:w-44"
-        >
-          <ul className="flex flex-col gap-0.5">
-            {SECTION_ORDER.map((id) => {
-              const meta = SECTION_LABELS[id];
-              const isActive = activeTab === id;
-              return (
-                <li key={id}>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab(id)}
-                    aria-current={isActive ? "page" : undefined}
-                    className={`flex w-full items-center gap-2 rounded-sm border-l-2 px-2 py-1.5 text-left text-[12.5px] transition ${
-                      isActive
-                        ? "border-vc-accent bg-vc-accent/10 text-vc-accent"
-                        : "border-transparent text-vc-muted hover:bg-vc-soft hover:text-vc-text"
-                    }`}
-                  >
-                    {meta.label}
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        </nav>
+    <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
+      className="fixed inset-0 z-50 flex items-stretch justify-center bg-vc-bg/82 backdrop-blur-xs motion-safe:animate-[fadeIn_120ms_ease-out] sm:items-center sm:p-4"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div
+        ref={modalRef}
+        onMouseDown={(e) => e.stopPropagation()}
+        className="flex h-full w-full flex-col overflow-hidden border border-vc-borderStrong bg-vc-raised shadow-vc sm:h-[min(820px,calc(100vh-2rem))] sm:w-[min(1040px,calc(100vw-2rem))] sm:rounded-lg"
+      >
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-vc-divider bg-vc-soft/70 px-4 py-3">
+          <div className="min-w-0">
+            <h2
+              id="settings-modal-title"
+              className="font-display text-subhead font-semibold text-vc-text"
+            >
+              Settings
+            </h2>
+            <p className="truncate font-mono text-[11px] uppercase tracking-[0.08em] text-vc-muted">
+              {activeMeta.hint}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close settings"
+            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm border border-vc-border bg-vc-panel text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+          >
+            <span aria-hidden="true">×</span>
+          </button>
+        </header>
 
-        <div className="min-w-0 flex-1">
-          {error && (
-            <div role="alert" className="mb-3 rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error">
-              {error}
-            </div>
-          )}
-
-          {!data && <div className="text-[13px] text-vc-muted">Loading…</div>}
-
-          {data && SECTION_ORDER.map((sectionId) => {
-            if (sectionId !== activeTab) return null;
-            const meta = SECTION_LABELS[sectionId];
-            const entries = data.sections[sectionId] ?? [];
-            const isAdvanced = sectionId === "advanced";
-            const healthSlice = sectionId === "providers"
-              ? data.health.llm_provider
-              : sectionId === "transcription"
-                ? data.health.transcriber
-                : null;
-            return (
-              <div key={sectionId} className="space-y-3">
-                <header className="space-y-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-display text-subhead font-semibold text-vc-text">
-                      {meta.label}
-                    </h3>
-                    {healthSlice && <HealthPill slice={healthSlice} />}
-                  </div>
-                  <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
-                    {meta.hint}
-                  </p>
-                  {healthSlice && !healthSlice.ready && healthSlice.missing.length > 0 && (
-                    <p
-                      role="status"
-                      className="rounded-md border border-vc-warn/40 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn"
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden md:grid md:grid-cols-[220px_minmax(0,1fr)]">
+          <nav
+            aria-label="Settings sections"
+            className="shrink-0 border-b border-vc-divider bg-vc-panel/70 md:min-h-0 md:border-b-0 md:border-r"
+          >
+            <ul className="flex gap-1 overflow-x-auto p-2 [scrollbar-width:none] md:h-full md:flex-col md:gap-1 md:overflow-y-auto md:p-3 [&::-webkit-scrollbar]:hidden">
+              {SECTION_ORDER.map((id) => {
+                const meta = SECTION_LABELS[id];
+                const isActive = activeTab === id;
+                const dirtyCount = Object.keys(buildPatchForSection(id)).length;
+                return (
+                  <li key={id} className="shrink-0 md:shrink">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab(id)}
+                      aria-current={isActive ? "page" : undefined}
+                      className={`flex h-10 w-full min-w-[8.5rem] items-center justify-between gap-3 rounded-sm border px-3 text-left transition md:h-auto md:min-w-0 md:items-start md:py-2.5 ${
+                        isActive
+                          ? "border-vc-accent/50 bg-vc-accentSoft text-vc-accent"
+                          : "border-transparent text-vc-muted hover:border-vc-border hover:bg-vc-soft hover:text-vc-text"
+                      }`}
                     >
-                      <span className="font-mono">{healthSlice.selected}</span> needs:{" "}
-                      <span className="font-mono">{healthSlice.missing.join(", ")}</span>.
+                      <span className="min-w-0">
+                        <span className="block truncate text-[13px] font-medium">
+                          {meta.label}
+                        </span>
+                        <span className="hidden truncate font-mono text-[10.5px] text-vc-faint md:block">
+                          {meta.hint}
+                        </span>
+                      </span>
+                      {dirtyCount > 0 && (
+                        <span className="shrink-0 rounded-sm bg-vc-warn/15 px-1.5 py-0.5 font-mono text-[10px] text-vc-warn">
+                          {dirtyCount}
+                        </span>
+                      )}
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          </nav>
+
+          <section className="min-h-0 flex-1 overflow-auto">
+            <div className="mx-auto w-full max-w-[760px] space-y-4 p-4 sm:p-5">
+              {error && (
+                <div role="alert" className="rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error">
+                  {error}
+                </div>
+              )}
+
+              {!data && <div className="text-[13px] text-vc-muted">Loading…</div>}
+
+              {data && (
+                <>
+                  <header className="space-y-2 border-b border-vc-divider pb-4">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="font-display text-heading font-semibold text-vc-text">
+                        {activeMeta.label}
+                      </h3>
+                      {activeHealthSlice && <HealthPill slice={activeHealthSlice} />}
+                    </div>
+                    {activeHealthSlice && !activeHealthSlice.ready && activeHealthSlice.missing.length > 0 && (
+                      <p
+                        role="status"
+                        className="rounded-md border border-vc-warn/40 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn"
+                      >
+                        <span className="font-mono">{activeHealthSlice.selected}</span> needs:{" "}
+                        <span className="font-mono">{activeHealthSlice.missing.join(", ")}</span>.
+                      </p>
+                    )}
+                  </header>
+
+                  <div className="space-y-4">
+                    {activeTab === "providers" ? (
+                      <ProviderSubgroups
+                        entries={activeEntries
+                          .filter((e) => isRelevant(e.key))
+                          .map(entryWithModelOptions)}
+                        fieldValue={fieldValue}
+                        onChange={updateField}
+                      />
+                    ) : (
+                      activeEntries
+                        .filter((entry) => isRelevant(entry.key))
+                        .map(entryWithModelOptions)
+                        .map((entry) => (
+                          <SettingRow
+                            key={entry.key}
+                            entry={entry}
+                            value={fieldValue(entry)}
+                            onChange={(v) => updateField(entry.key, v)}
+                          />
+                        ))
+                    )}
+                  </div>
+
+                  {activeIsAdvanced && (
+                    <p className="rounded-md border border-vc-warn/30 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn">
+                      These keys are read-only here — changing them requires a backend restart.
+                      Edit <code className="font-mono">.env</code> and restart <code className="font-mono">uvicorn</code>.
                     </p>
                   )}
-                </header>
+                </>
+              )}
+            </div>
+          </section>
+        </div>
 
-                {sectionId === "providers" ? (
-                  <ProviderSubgroups
-                    entries={entries
-                      .filter((e) => isRelevant(e.key))
-                      .map(entryWithModelOptions)}
-                    fieldValue={fieldValue}
-                    onChange={updateField}
-                  />
+        <footer className="shrink-0 border-t border-vc-divider bg-vc-soft/80 px-4 py-3">
+          <div className="grid w-full gap-3 md:grid-cols-[220px_minmax(0,1fr)]">
+            <div className="hidden md:block" />
+            <div className="flex min-w-0 flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="flex min-w-0 items-center gap-3 font-mono text-[11px]">
+                {activeDirtyCount > 0 ? (
+                  <span className="text-vc-warn" aria-live="polite">
+                    {activeDirtyCount} unsaved {activeDirtyCount === 1 ? "change" : "changes"}
+                  </span>
                 ) : (
-                  entries
-                    .filter((entry) => isRelevant(entry.key))
-                    .map(entryWithModelOptions)
-                    .map((entry) => (
-                      <SettingRow
-                        key={entry.key}
-                        entry={entry}
-                        value={fieldValue(entry)}
-                        onChange={(v) => updateField(entry.key, v)}
-                      />
-                    ))
+                  <span className="text-vc-muted" aria-live="polite">
+                    {savedFlash ?? (activeIsAdvanced ? "read-only" : "saved")}
+                  </span>
                 )}
-
-                {/* Footer: save / status (right column only — bottom: -1rem
-                    pulls into the JobFormSheet body's bottom padding so the
-                    bar hugs the modal floor). Dirty-field count + Discard
-                    surface only when there's something pending so the bar
-                    stays calm on idle state. */}
-                {!isAdvanced && (() => {
-                  const dirtyCount = Object.keys(buildPatchForSection(sectionId)).length;
-                  const canSave = dirtyCount > 0 && !saving;
-                  return (
-                    <div className="sticky -bottom-4 mt-4 flex items-center justify-between gap-3 border-t border-vc-divider bg-vc-raised py-2.5">
-                      <div className="flex min-w-0 items-center gap-3 font-mono text-[11px]">
-                        {dirtyCount > 0 ? (
-                          <span className="text-vc-warn" aria-live="polite">
-                            {dirtyCount} unsaved {dirtyCount === 1 ? "change" : "changes"}
-                          </span>
-                        ) : (
-                          <span className="text-vc-muted" aria-live="polite">
-                            {savedFlash ?? " "}
-                          </span>
-                        )}
-                        {dirtyCount > 0 && (
-                          <button
-                            type="button"
-                            onClick={() => handleDiscard(sectionId)}
-                            disabled={saving}
-                            className="rounded-sm px-1.5 py-0.5 text-vc-muted underline-offset-2 transition hover:text-vc-text hover:underline disabled:cursor-not-allowed disabled:opacity-40"
-                          >
-                            Discard
-                          </button>
-                        )}
-                      </div>
-                      <button
-                        type="button"
-                        onClick={() => handleSave(sectionId)}
-                        disabled={!canSave}
-                        className="inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
-                      >
-                        {saving ? "Saving…" : "Save changes"}
-                      </button>
-                    </div>
-                  );
-                })()}
-                {isAdvanced && (
-                  <p className="rounded-md border border-vc-warn/30 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn">
-                    These keys are read-only here — changing them requires a backend restart.
-                    Edit <code className="font-mono">.env</code> and restart <code className="font-mono">uvicorn</code>.
-                  </p>
+                {activeDirtyCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => handleDiscard(activeTab)}
+                    disabled={saving}
+                    className="rounded-sm px-1.5 py-0.5 text-vc-muted underline-offset-2 transition hover:text-vc-text hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                  >
+                    Discard
+                  </button>
                 )}
               </div>
-            );
-          })}
-        </div>
+              <button
+                type="button"
+                onClick={() => handleSave(activeTab)}
+                disabled={!canSave}
+                className="inline-flex h-9 items-center justify-center rounded-sm bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+              >
+                {saving ? "Saving…" : "Save changes"}
+              </button>
+            </div>
+          </div>
+        </footer>
       </div>
-    </JobFormSheet>
+    </div>
   );
 }
 
@@ -519,77 +593,82 @@ function SettingRow({
   const isSelect = hasOptions && !isCombobox;
 
   return (
-    <label className="flex flex-col gap-1.5">
-      <div className="flex items-baseline justify-between gap-2">
-        <div className="min-w-0">
-          <span className="block truncate text-[13px] font-medium text-vc-text">
-            {entry.label ?? entry.key}
-          </span>
-          {entry.label && (
-            <span className="block truncate font-mono text-[10.5px] text-vc-faint">
-              {entry.key}
+    <label className="grid gap-3 rounded-md border border-vc-border/70 bg-vc-soft/35 p-3 shadow-vc-flat md:grid-cols-[minmax(0,1fr)_minmax(240px,320px)] md:items-start">
+      <div className="min-w-0 space-y-1">
+        <div className="flex items-baseline justify-between gap-2">
+          <div className="min-w-0">
+            <span className="block truncate text-[13px] font-medium text-vc-text">
+              {entry.label ?? entry.key}
+            </span>
+            {entry.label && (
+              <span className="block truncate font-mono text-[10.5px] text-vc-faint">
+                {entry.key}
+              </span>
+            )}
+          </div>
+          {entry.set ? (
+            <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-success">
+              set
+            </span>
+          ) : (
+            <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-muted">
+              unset
             </span>
           )}
         </div>
-        {entry.set ? (
-          <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-success">
-            set
-          </span>
-        ) : (
-          <span className="shrink-0 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-muted">
-            unset
+        {entry.description && (
+          <span className="block text-[11.5px] leading-snug text-vc-muted">
+            {entry.description}
           </span>
         )}
       </div>
-      {isSelect ? (
-        <select
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          disabled={!entry.editable}
-          className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <option value="">{entry.set ? "(unset — clear value)" : "(unset)"}</option>
-          {renderOptions(entry.options!)}
-        </select>
-      ) : isCombobox ? (
-        <SearchableCombobox
-          value={value}
-          onChange={onChange}
-          options={entry.options!}
-          disabled={!entry.editable}
-          placeholder={placeholder || "type to search…"}
-          allowCustom={entry.input === "datalist"}
-        />
-      ) : (
-        <input
-          type={entry.secret ? "password" : "text"}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-          disabled={!entry.editable}
-          placeholder={placeholder}
-          // API keys are pasted tokens, not passwords the user creates.
-          // "new-password" is exactly the value Chrome listens for to
-          // offer "Suggest Strong Password" — switching to "off" plus
-          // the password-manager opt-out attributes (1Password/LastPass)
-          // keeps the field free of credential-form noise. data-form-type
-          // tells Chrome this isn't a sign-in/sign-up form.
-          autoComplete="off"
-          spellCheck={false}
-          {...(entry.secret
-            ? {
-                "data-form-type": "other",
-                "data-1p-ignore": "true",
-                "data-lpignore": "true",
-              }
-            : {})}
-          className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-        />
-      )}
-      {entry.description && (
-        <span className="text-[11.5px] leading-snug text-vc-muted">
-          {entry.description}
-        </span>
-      )}
+
+      <div className="min-w-0">
+        {isSelect ? (
+          <select
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={!entry.editable}
+            className="h-9 w-full rounded-sm border border-vc-border bg-vc-sunken px-2 font-mono text-[12.5px] text-vc-text focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <option value="">{entry.set ? "(unset — clear value)" : "(unset)"}</option>
+            {renderOptions(entry.options!)}
+          </select>
+        ) : isCombobox ? (
+          <SearchableCombobox
+            value={value}
+            onChange={onChange}
+            options={entry.options!}
+            disabled={!entry.editable}
+            placeholder={placeholder || "type to search…"}
+            allowCustom={entry.input === "datalist"}
+          />
+        ) : (
+          <input
+            type={entry.secret ? "password" : "text"}
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            disabled={!entry.editable}
+            placeholder={placeholder}
+            // API keys are pasted tokens, not passwords the user creates.
+            // "new-password" is exactly the value Chrome listens for to
+            // offer "Suggest Strong Password" — switching to "off" plus
+            // the password-manager opt-out attributes (1Password/LastPass)
+            // keeps the field free of credential-form noise. data-form-type
+            // tells Chrome this isn't a sign-in/sign-up form.
+            autoComplete="off"
+            spellCheck={false}
+            {...(entry.secret
+              ? {
+                  "data-form-type": "other",
+                  "data-1p-ignore": "true",
+                  "data-lpignore": "true",
+                }
+              : {})}
+            className="h-9 w-full rounded-sm border border-vc-border bg-vc-sunken px-2 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
+          />
+        )}
+      </div>
     </label>
   );
 }

@@ -289,6 +289,15 @@ class AgentPromptRefineResponse(BaseModel):
 
 class AgentMessageRequest(BaseModel):
     text: str = Field(..., min_length=1, max_length=8000)
+    display_text: str | None = Field(
+        None,
+        min_length=1,
+        max_length=8000,
+        description=(
+            "Optional user-visible text for command shortcuts. The runtime "
+            "uses `text`; the transcript shows `display_text` when present."
+        ),
+    )
     allow_tools: bool = Field(
         False,
         description="Whether this turn may execute dashboard tools. Plain chat should leave this false.",

@@ -46,28 +46,30 @@ export function MessageStream({ messages, isStreaming }: Props) {
   }
 
   return (
-    <div className="relative flex-1 overflow-hidden">
+    <div className="relative min-h-0 flex-1 overflow-hidden bg-vc-bg">
       <div
         ref={containerRef}
         onScroll={handleScroll}
         aria-live="polite"
         aria-relevant="additions text"
-        className="h-full space-y-5 overflow-auto px-4 py-5"
+        className="vc-scroll h-full overflow-auto px-3 py-4 sm:px-4"
       >
-        {messages.map((m) =>
-          m.role === "user"
-            ? <UserMessage key={m.id} turn={m} />
-            : <AssistantMessage key={m.id} turn={m} />
-        )}
+        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
+          {messages.map((m) =>
+            m.role === "user"
+              ? <UserMessage key={m.id} turn={m} />
+              : <AssistantMessage key={m.id} turn={m} />
+          )}
+        </div>
       </div>
 
       {!stickToBottom && (
         <button
           type="button"
           onClick={jumpToBottom}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-vc-border bg-vc-soft/95 px-3 py-1 text-[11px] font-medium text-vc-muted backdrop-blur-sm transition hover:border-vc-borderStrong hover:text-vc-text"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-sm border border-vc-borderStrong bg-vc-panel/95 px-3 py-1.5 font-mono text-[11px] uppercase tracking-[0.06em] text-vc-muted shadow-vc backdrop-blur-sm transition hover:text-vc-text"
         >
-          Scroll to latest
+          latest
         </button>
       )}
     </div>
@@ -85,21 +87,19 @@ export function MessageStream({ messages, isStreaming }: Props) {
  */
 function EmptyState() {
   return (
-    <div className="flex flex-1 flex-col justify-end px-4 pb-3 pt-5">
-      <div className="relative pl-5">
-        <span aria-hidden="true" className="absolute left-0 top-1 bottom-2 w-px bg-vc-gutterRule" />
-        <p className="mb-1 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.04em] text-vc-accent">
-          <span aria-hidden="true">◆</span>
-          <span>assistant</span>
-        </p>
-        <p className="text-[14px] leading-[1.65] text-vc-body">
-          Ask me to read your jobs, explain a low score, or rerender a clip with new settings.
-          Type{" "}
-          <code className="rounded-sm bg-vc-soft px-1 py-0.5 font-mono text-[12.5px] text-vc-text">
-            /
-          </code>{" "}
-          for commands, or pick a chip below.
-        </p>
+    <div className="relative min-h-0 flex-1 overflow-hidden bg-vc-bg">
+      <div className="vc-scroll h-full overflow-auto px-3 pb-3 pt-5 sm:px-4">
+        <div className="mx-auto flex min-h-full w-full max-w-[760px] items-end">
+          <div className="relative border-l border-vc-gutterRule pl-4">
+            <p className="mb-1 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-vc-accent">
+              <span aria-hidden="true" className="h-1.5 w-1.5 rounded-full bg-vc-accent" />
+              <span>standby</span>
+            </p>
+            <p className="max-w-prose text-[14px] leading-[1.6] text-vc-body">
+              Ask for a job review, paste a source URL, or open a slash command.
+            </p>
+          </div>
+        </div>
       </div>
     </div>
   );

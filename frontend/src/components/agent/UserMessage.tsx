@@ -10,17 +10,17 @@ import type { UserTurn } from "./types";
  * chat bubbles in 2024-25.
  */
 export function UserMessage({ turn }: { turn: UserTurn }) {
+  const isCommand = turn.text.trim().startsWith("/");
+
   return (
-    <div className="ml-8 flex justify-end" aria-label="Your message">
-      <div className="max-w-[88%]">
-        {/* Caption stays right-aligned so it tracks the column's right edge;
-            the prose itself is left-aligned so multi-line wraps don't create
-            a ragged-left edge that's hard to scan. The column's right
-            position carries the role distinction, not the text alignment. */}
-        <p className="mb-0.5 text-right font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
+    <div className="flex justify-end pl-8" aria-label="Your message">
+      <div className="max-w-[88%] sm:max-w-[74%]">
+        <p className="mb-1 text-right font-mono text-[10.5px] uppercase tracking-[0.08em] text-vc-faint">
           you
         </p>
-        <p className="whitespace-pre-wrap text-left text-[14px] leading-[1.55] text-vc-text">
+        <p className={`whitespace-pre-wrap rounded-md border border-vc-borderStrong/60 bg-vc-raised px-3 py-2 text-left text-[14px] leading-[1.55] text-vc-text shadow-vc-flat ${
+          isCommand ? "font-mono text-[13px]" : ""
+        }`}>
           {turn.text}
         </p>
       </div>

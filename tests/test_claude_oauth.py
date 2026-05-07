@@ -151,6 +151,27 @@ def test_billing_header_ignores_app_id_override(monkeypatch):
     )
 
 
+def test_prepare_claude_oauth_messages_body_matches_hardcoded_system_shape():
+    message_text = "please keep literal cch=00000 in this message"
+    raw = json.dumps({
+        "model": "claude-sonnet-4-6",
+        "max_tokens": 128,
+        "system": "Base instructions",
+        "messages": [{
+            "role": "user",
+            "content": [{"type": "text", "text": message_text}],
+        }],
+    }).encode("utf-8")
+
+    prepared = oauth.prepare_claude_oauth_messages_body(raw)
+    body = json.loads(prepared.decode("utf-8"))
+
+    assert body["messages"][0]["content"][0]["text"] == message_text
+    assert body["system"][0] == {"type": "text", "text": oauth.CLAUDE_CODE_BILLING_HEADER}
+    assert body["system"][1] == {"type": "text", "text": oauth.AGENT_SDK_SYSTEM_PREFIX}
+    assert body["system"][2] == {"type": "text", "text": "Base instructions"}
+
+
 def test_system_blocks_with_prefix_matches_claude_code_shape():
     blocks = oauth.system_blocks_with_prefix("Be concise.", "", "Use JSON.")
     assert blocks == [

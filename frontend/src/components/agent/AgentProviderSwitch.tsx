@@ -58,7 +58,7 @@ export function AgentProviderSwitch({ provider, model, builtinTools, onChange }:
         title="Switch agent provider / model"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-2 py-1 font-mono text-[0.6rem] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+        className="flex h-7 items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-2 font-mono text-[0.65rem] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
       >
         <span className="normal-case">{current.label}</span>
         {displayedModel && <span className="text-vc-faint">/ {shortModel(displayedModel)}</span>}

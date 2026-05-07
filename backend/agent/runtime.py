@@ -10,10 +10,9 @@ Provider routing:
   * ``claude_oauth`` — :class:`pydantic_ai.providers.anthropic.AnthropicProvider`
     wrapping a custom :class:`anthropic.AsyncAnthropic` whose ``auth_token``
     is the Claude Code OAuth bearer and whose ``default_headers`` carry the
-    Claude Code beta-gate + billing + session headers. The Agent SDK system
-    prefix and our actual instructions are concatenated into a single
-    ``system_prompt`` string (the OAuth gate accepts it — verified by
-    ``scripts/smoke_pydantic_oauth.py``). Token refresh is handled by
+    Claude Code beta-gate + session headers. An httpx request hook reshapes
+    the final Messages API JSON into Claude Code's OAuth system-block shape
+    with the known-working hardcoded billing block. Token refresh is handled by
     :func:`pipeline._claude_oauth_auth.get_valid_access_token`; we re-resolve
     on every session-start so a long-lived runtime never holds an expired
     bearer.
@@ -693,8 +692,8 @@ def _build_claude_oauth_model(model: str) -> tuple[Any, str, str]:
 
       - ``auth_token`` instead of ``api_key`` (sends ``Authorization: Bearer``)
       - ``default_headers`` carrying both required ``anthropic-beta`` values
-        (``claude-code-20250219``, ``oauth-2025-04-20``), the Claude Code
-        billing attribution, the User-Agent string the gate expects, and
+        (``claude-code-20250219``, ``oauth-2025-04-20``), the User-Agent string
+        the gate expects, and
         the Stainless headers Claude Code's runtime sends with every call.
 
     Constructed per-call (not cached) so each turn refreshes the OAuth
@@ -713,9 +712,7 @@ def _build_claude_oauth_model(model: str) -> tuple[Any, str, str]:
         raise RuntimeError(f"pydantic-ai / anthropic SDK missing: {exc}") from exc
 
     from pipeline._claude_oauth_auth import (
-        AGENT_SDK_SYSTEM_PREFIX,
         CLAUDE_API_BASE_URL,
-        CLAUDE_CODE_BILLING_HEADER_VALUE,
         CLAUDE_CODE_SESSION_ID,
         CLAUDE_CODE_USER_AGENT,
         CLAUDE_REQUIRED_BETAS,
@@ -760,15 +757,10 @@ def _build_claude_oauth_model(model: str) -> tuple[Any, str, str]:
         ),
     )
 
-    # Concatenated system prompt: billing attribution + Agent SDK prefix +
-    # base instructions. The OAuth gate accepts the string-concat shape;
-    # multi-block was preferred but not required (verified by smoke test
-    # 2026-05; see scripts/smoke_pydantic_oauth.py).
-    system_prompt = (
-        f"x-anthropic-billing-header: {CLAUDE_CODE_BILLING_HEADER_VALUE}\n\n"
-        f"{AGENT_SDK_SYSTEM_PREFIX}\n\n"
-        f"{_BASE_AGENT_INSTRUCTIONS}"
-    )
+    # Keep only our real instructions here. `_scrub_python_sdk_fingerprint`
+    # rewrites the final JSON body to the Claude Code OAuth shape:
+    # system[0]=billing header, system[1]=Agent SDK prefix, system[2]=this text.
+    system_prompt = _BASE_AGENT_INSTRUCTIONS
 
     pa_model = AnthropicModel(model, provider=AnthropicProvider(anthropic_client=client))
     return pa_model, system_prompt, model
@@ -913,6 +905,22 @@ async def _scrub_python_sdk_fingerprint(request: Any) -> None:
     headers["accept-encoding"] = "gzip, deflate, br, zstd"
     from uuid import uuid4
     headers["x-client-request-id"] = str(uuid4())
+    if request.url.path.endswith("/v1/messages") and "beta" not in request.url.params:
+        request.url = request.url.copy_merge_params({"beta": "true"})
+    try:
+        body = request.content
+    except Exception:
+        return
+    if not body:
+        return
+    from httpx import ByteStream
+    from pipeline._claude_oauth_auth import prepare_claude_oauth_messages_body
+    prepared_body = prepare_claude_oauth_messages_body(body)
+    if prepared_body == body:
+        return
+    request.stream = ByteStream(prepared_body)
+    request._content = prepared_body
+    headers["content-length"] = str(len(prepared_body))
 
 
 def _is_anthropic_pa_model(pa_model: Any) -> bool:

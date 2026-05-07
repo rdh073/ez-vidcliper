@@ -53,10 +53,18 @@ export const agentApi = {
     request<{ session: AgentSession; messages: Message[] }>(`/agent/sessions/${sessionId}`),
 
   /** Submit a user turn. Returns immediately; tokens arrive via subscribeStream. */
-  sendMessage: (sessionId: string, text: string, opts: { allowTools?: boolean } = {}) =>
+  sendMessage: (
+    sessionId: string,
+    text: string,
+    opts: { allowTools?: boolean; displayText?: string } = {},
+  ) =>
     request<{ message_id: number | string }>(`/agent/sessions/${sessionId}/messages`, {
       method: "POST",
-      body: JSON.stringify({ text, allow_tools: Boolean(opts.allowTools) }),
+      body: JSON.stringify({
+        text,
+        display_text: opts.displayText?.trim() || undefined,
+        allow_tools: Boolean(opts.allowTools),
+      }),
     }),
 
   /**

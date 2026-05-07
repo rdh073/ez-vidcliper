@@ -69,6 +69,8 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
     ];
   }, [jobId]);
 
+  const agentState = isStreaming ? "running" : session ? "ready" : "connecting";
+
   function handleChip(suggestion: Suggestion) {
     if (suggestion.label === "/create-clip") {
       setPendingCreateClip(true);
@@ -76,13 +78,19 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
     if (suggestion.label === "/ytvid_ingest_video") {
       setPendingYtvidIngest(true);
     }
-    send(suggestion.prompt, { allowTools: suggestion.allowTools });
+    send(suggestion.prompt, {
+      allowTools: suggestion.allowTools,
+      displayText: suggestion.label,
+    });
   }
 
   function handleCommand(cmd: SlashCommand, args = "") {
     setPendingCreateClip(cmd.command === "/create-clip" && !args.trim());
     setPendingYtvidIngest(cmd.command === "/ytvid_ingest_video" && !args.trim());
-    send(commandPrompt(cmd, args), { allowTools: cmd.allowTools ?? true });
+    send(commandPrompt(cmd, args), {
+      allowTools: cmd.allowTools ?? true,
+      displayText: commandDisplayText(cmd, args),
+    });
   }
 
   function handleSubmit(text: string) {
@@ -91,68 +99,85 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
       const { command, args } = typedCommand;
       setPendingCreateClip(command.command === "/create-clip" && !args.trim());
       setPendingYtvidIngest(command.command === "/ytvid_ingest_video" && !args.trim());
-      send(commandPrompt(command, args), { allowTools: command.allowTools ?? true });
+      send(commandPrompt(command, args), {
+        allowTools: command.allowTools ?? true,
+        displayText: text.trim(),
+      });
       return;
     }
 
     if (pendingCreateClip) {
       setPendingCreateClip(false);
-      send(createClipPrompt(text), { allowTools: true });
+      send(createClipPrompt(text), { allowTools: true, displayText: text });
       return;
     }
 
     if (pendingYtvidIngest) {
-      const url = extractYoutubeUrl(text);
       setPendingYtvidIngest(false);
-      send(ytvidIngestPrompt(url ?? text), { allowTools: true });
+      send(ytvidIngestPrompt(text), { allowTools: true, displayText: text });
       return;
     }
 
     send(text);
   }
 
-  // Quiet Rail: SuggestionChips render only on empty state. Once the
-  // first turn lands they become permanent visual debt. PaneHeader
-  // (in App.tsx) already carries provider+model+job context, so this
-  // body has no internal status row — the wire frame's one decoration
-  // budget is spent on the assistant gutter rule, not on chyron pills.
+  // SuggestionChips render only on empty state. Once the first turn lands
+  // they become permanent visual debt.
   const showSuggestions = messages.length === 0;
 
   return (
     <div
-      className="relative flex h-full min-h-0 flex-col overflow-hidden bg-vc-raised"
+      className="relative flex h-full min-h-0 flex-col overflow-hidden bg-vc-bg"
       aria-label="Agent assistant"
     >
-      {/* Toolbar — provider/model switcher always visible (so compact
-          viewports without a PaneHeader still have it), plus a "New chat"
-          affordance that surfaces when there's an existing conversation
-          to clear. Lives above the stream (no absolute overlay) so it
-          never collides with the rightmost user-message edge. The chat
-          button is disabled mid-stream so the user can't accidentally
-          cut off an in-flight reply. */}
-      <div className="flex shrink-0 items-center justify-between gap-2 border-b border-vc-divider/50 px-3 py-1.5">
-        <AgentProviderSwitch
-          provider={switchProvider}
-          model={switchModel}
-          builtinTools={switchBuiltinTools}
-          onChange={(p, m, b) => {
-            setSelectionTouched(true);
-            setConfig({ provider: p, model: m, builtinTools: b });
-          }}
-        />
-        {messages.length > 0 && (
-          <button
-            type="button"
-            onClick={handleNewChat}
-            disabled={isStreaming}
-            aria-label="Start a new chat"
-            title="Start a new chat (clears the current conversation)"
-            className="inline-flex shrink-0 items-center gap-1 rounded-sm px-2 py-0.5 font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted transition hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-40"
+      <div className="shrink-0 border-b border-vc-divider bg-vc-panel/95 px-3 py-2 shadow-vc-flat">
+        <div className="mx-auto flex w-full max-w-[760px] items-center gap-2">
+          <AgentProviderSwitch
+            provider={switchProvider}
+            model={switchModel}
+            builtinTools={switchBuiltinTools}
+            onChange={(p, m, b) => {
+              setSelectionTouched(true);
+              setConfig({ provider: p, model: m, builtinTools: b });
+            }}
+          />
+          <span
+            role="status"
+            className={`inline-flex h-7 shrink-0 items-center gap-1.5 rounded-sm border px-2 font-mono text-[10.5px] uppercase tracking-[0.08em] ${
+              isStreaming
+                ? "border-vc-progress/45 bg-vc-progress/10 text-vc-progress"
+                : session
+                  ? "border-vc-success/35 bg-vc-success/10 text-vc-success"
+                  : "border-vc-border bg-vc-soft text-vc-muted"
+            }`}
           >
-            <span aria-hidden="true">+</span>
-            <span>new chat</span>
-          </button>
-        )}
+            <span
+              aria-hidden="true"
+              className={`h-1.5 w-1.5 rounded-full ${
+                isStreaming
+                  ? "bg-vc-progress motion-safe:animate-pulse"
+                  : session
+                    ? "bg-vc-success"
+                    : "bg-vc-muted"
+              }`}
+            />
+            {agentState}
+          </span>
+          <div className="min-w-0 flex-1" />
+          {messages.length > 0 && (
+            <button
+              type="button"
+              onClick={handleNewChat}
+              disabled={isStreaming}
+              aria-label="Start a new chat"
+              title="Start a new chat (clears the current conversation)"
+              className="inline-flex h-7 shrink-0 items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-2 font-mono text-[10.5px] uppercase tracking-[0.08em] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-40"
+            >
+              <span aria-hidden="true">+</span>
+              <span>new</span>
+            </button>
+          )}
+        </div>
       </div>
 
       <MessageStream messages={messages} isStreaming={isStreaming} />
@@ -160,7 +185,7 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
       {error && (
         <div
           role="alert"
-          className="mx-4 mb-2 rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error"
+          className="mx-4 mb-2 shrink-0 rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error"
         >
           {error}
         </div>
@@ -189,11 +214,6 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
   );
 }
 
-function extractYoutubeUrl(text: string): string | null {
-  const match = /(https?:\/\/(?:www\.)?(?:youtube\.com|youtu\.be)\/\S+)/i.exec(text);
-  return match?.[1] ?? null;
-}
-
 function commandPrompt(command: SlashCommand, args: string): string {
   if (command.command === "/create-clip") {
     return createClipPrompt(args);
@@ -206,6 +226,11 @@ function commandPrompt(command: SlashCommand, args: string): string {
   const value = args.trim();
   if (!value) return command.prompt;
   return `${command.prompt}\n\nAdditional input:\n${value}`;
+}
+
+function commandDisplayText(command: SlashCommand, args: string): string {
+  const value = args.trim();
+  return value ? `${command.command} ${value}` : command.command;
 }
 
 function createClipPrompt(input: string): string {

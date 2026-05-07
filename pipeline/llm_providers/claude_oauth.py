@@ -18,6 +18,7 @@ from .._claude_oauth_auth import (
     CLAUDE_API_BASE_URL,
     auth_headers,
     is_available,
+    prepare_claude_oauth_messages_body,
     system_blocks_with_prefix,
 )
 
@@ -34,15 +35,17 @@ def call(prompt: str, model: str | None = None) -> str:
             "CLIPER_LLM_PROVIDER."
         )
 
-    body = json.dumps({
-        "model": model or os.environ.get("CLIPER_LLM_MODEL", DEFAULT_MODEL),
-        "max_tokens": 4096,
-        "system": system_blocks_with_prefix(
-            "You are a JSON-output assistant. When asked for an array, return "
-            "ONLY valid JSON with no markdown fences and no prose."
-        ),
-        "messages": [{"role": "user", "content": prompt}],
-    }).encode("utf-8")
+    body = prepare_claude_oauth_messages_body(
+        json.dumps({
+            "model": model or os.environ.get("CLIPER_LLM_MODEL", DEFAULT_MODEL),
+            "max_tokens": 4096,
+            "system": system_blocks_with_prefix(
+                "You are a JSON-output assistant. When asked for an array, return "
+                "ONLY valid JSON with no markdown fences and no prose."
+            ),
+            "messages": [{"role": "user", "content": prompt}],
+        }).encode("utf-8"),
+    )
 
     req = urllib.request.Request(
         # ?beta=true unlocks the beta-feature surface advertised via the

@@ -27,7 +27,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
   const wasDisabledRef = useRef(Boolean(disabled));
   const [text, setText] = useState("");
 
-  const MIN_PX = 64;
+  const MIN_PX = 52;
   const MAX_PX = 240;
 
   function autoSize() {
@@ -79,11 +79,9 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
   return (
     <form
       onSubmit={(e) => { e.preventDefault(); submit(); }}
-      // Gradient join replaces a hard top border so the composer reads as
-      // an extension of the stream rather than a separate panel.
-      className="bg-linear-to-b from-vc-raised/0 to-vc-bg px-3 pb-3 pt-2"
+      className="shrink-0 border-t border-vc-divider bg-vc-panel/95 px-3 py-2.5 shadow-vc-flat"
     >
-      <div className="rounded-md border border-vc-border bg-vc-sunken transition-colors focus-within:border-vc-accent">
+      <div className="mx-auto w-full max-w-[760px] rounded-md border border-vc-border bg-vc-sunken transition-colors focus-within:border-vc-accent">
         <textarea
           ref={ref}
           rows={3}
@@ -95,31 +93,30 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
           disabled={disabled}
           aria-label="Message agent"
           data-agent-composer="true"
-          className="block w-full resize-none bg-transparent px-3 py-2 text-[14px] leading-[1.55] text-vc-text placeholder:text-vc-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
+          className="block w-full resize-none bg-transparent px-3 py-2.5 text-[14px] leading-[1.55] text-vc-text placeholder:text-vc-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
           style={{ minHeight: `${MIN_PX}px`, maxHeight: `${MAX_PX}px` }}
         />
 
-        <div className="flex items-center gap-2 border-t border-vc-divider/60 px-2 py-1.5">
+        <div className="flex items-center gap-2 border-t border-vc-divider/70 px-2 py-1.5">
           <button
             type="button"
             title="Slash commands"
             aria-label="Open slash commands"
             onClick={onSlashOpen}
             disabled={disabled}
-            className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-vc-border font-mono text-[12px] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-50"
+            className="inline-flex h-8 w-8 items-center justify-center rounded-sm border border-vc-border bg-vc-soft font-mono text-[12px] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text disabled:cursor-not-allowed disabled:opacity-50"
           >
             /
           </button>
-          <span className="hidden font-mono text-[11px] text-vc-muted sm:inline">
-            Enter sends · Shift+Enter newline
+          <span className="font-mono text-[11px] text-vc-faint" aria-live="polite">
+            {disabled ? "waiting" : `${text.trim().length}`}
           </span>
           <button
             type="submit"
             disabled={!canSend}
-            className="ml-auto inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+            className="ml-auto inline-flex h-8 items-center rounded-sm bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
           >
             Send
-            <span aria-hidden="true">→</span>
           </button>
         </div>
       </div>

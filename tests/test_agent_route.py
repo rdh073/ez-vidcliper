@@ -946,6 +946,22 @@ def test_serialize_message_user(client):
     assert out["id"].startswith("u_")
 
 
+def test_serialize_message_user_prefers_display_text(client):
+    _, store = client
+    store.create_agent_session("s1", provider="g", model="m")
+    raw = store.append_agent_message(
+        "s1",
+        role="user",
+        content={
+            "text": "Use ytvid_ingest_video to ingest this YouTube video.\n\nhttps://youtube.com/watch?v=x",
+            "display_text": "/ytvid_ingest_video https://youtube.com/watch?v=x",
+        },
+    )
+    out = _serialize_message(raw)
+    assert out["role"] == "user"
+    assert out["text"] == "/ytvid_ingest_video https://youtube.com/watch?v=x"
+
+
 def test_serialize_message_assistant(client):
     _, store = client
     store.create_agent_session("s1", provider="g", model="m")

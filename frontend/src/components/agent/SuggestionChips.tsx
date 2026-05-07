@@ -17,18 +17,20 @@ interface Props {
 export function SuggestionChips({ suggestions, onPick, disabled }: Props) {
   if (suggestions.length === 0) return null;
   return (
-    <div className="flex gap-2 overflow-x-auto border-t border-vc-border px-4 py-2.5 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-      {suggestions.map((s, i) => (
-        <button
-          key={i}
-          type="button"
-          disabled={disabled}
-          onClick={() => onPick(s)}
-          className="inline-flex h-8 shrink-0 items-center rounded-full border border-vc-border bg-vc-soft px-3 font-mono text-[0.72rem] text-vc-muted transition hover:border-vc-accent/50 hover:text-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
-        >
-          {s.label}
-        </button>
-      ))}
+    <div className="shrink-0 border-t border-vc-divider bg-vc-bg px-3 py-2.5">
+      <div className="mx-auto flex w-full max-w-[760px] gap-2 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        {suggestions.map((s, i) => (
+          <button
+            key={i}
+            type="button"
+            disabled={disabled}
+            onClick={() => onPick(s)}
+            className="inline-flex h-8 shrink-0 items-center rounded-sm border border-vc-border bg-vc-panel px-3 font-mono text-[0.72rem] text-vc-muted transition hover:border-vc-accent/50 hover:bg-vc-accentSoft hover:text-vc-accent disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {s.label}
+          </button>
+        ))}
+      </div>
     </div>
   );
 }

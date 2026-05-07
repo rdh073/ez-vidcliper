@@ -35,7 +35,7 @@ interface UseAgentReturn {
   messages: Message[];
   isStreaming: boolean;
   error: string | null;
-  send: (text: string, opts?: { allowTools?: boolean }) => Promise<void>;
+  send: (text: string, opts?: { allowTools?: boolean; displayText?: string }) => Promise<void>;
   newSession: () => Promise<AgentSession>;
 }
 
@@ -145,16 +145,21 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     patchLastAssistant, patchSession,
   ]);
 
-  const send = useCallback(async (text: string, sendOpts: { allowTools?: boolean } = {}) => {
+  const send = useCallback(async (
+    text: string,
+    sendOpts: { allowTools?: boolean; displayText?: string } = {},
+  ) => {
     const current = useAgentStore.getState().sessions[key]?.session ?? null;
     if (!current) return;
     if (!text.trim()) return;
 
+    const modelText = text.trim();
+    const displayText = sendOpts.displayText?.trim() || modelText;
     const sendId = ++activeSendIdRef.current;
     const userTurn: UserTurn = {
       id: `u_${Date.now()}`,
       role: "user",
-      text: text.trim(),
+      text: displayText,
       createdAt: nowIso(),
     };
     setSliceMessages(key, (prev) => [...prev, userTurn, _emptyAssistant()]);
@@ -162,7 +167,10 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     setSliceError(key, null);
 
     try {
-      const response = await agentApi.sendMessage(current.id, text.trim(), sendOpts);
+      const response = await agentApi.sendMessage(current.id, modelText, {
+        allowTools: sendOpts.allowTools,
+        displayText: displayText === modelText ? undefined : displayText,
+      });
       const persistedUserId = Number(response.message_id);
       if (Number.isFinite(persistedUserId)) {
         void reconcilePersistedReply(current.id, persistedUserId, sendId);
