@@ -49,6 +49,8 @@ _SECTIONS: dict[str, list[str]] = {
         "CLIPER_TRANSCRIBER",
         "CLIPER_FW_MODEL", "CLIPER_FW_DEVICE",
         "CLIPER_FW_COMPUTE", "CLIPER_FW_LANGUAGE",
+        "CLIPER_VEXA_BASE_URL", "CLIPER_VEXA_MODEL",
+        "CLIPER_VEXA_LANGUAGE", "CLIPER_VEXA_TIMEOUT",
     ],
     "external": [
         "PEXELS_API_KEY",
@@ -91,14 +93,14 @@ OPTIONS_BY_KEY: dict[str, list[str]] = {
     "CLIPER_FW_COMPUTE":    ["auto", "float16", "int8_float16", "int8", "float32"],
 }
 
-# Required env keys per transcriber. faster_whisper runs locally and needs
-# no managed credentials. vexa needs the base URL (not strictly an API
-# key, but the call fails without it). This mirrors what each transcriber
-# actually reads at call time in pipeline/transcribers/*.py.
+# Required env keys per transcriber. faster_whisper + vexa carry baked-in
+# defaults so they're always "ready"; the others need their managed-API
+# credentials. This mirrors what each transcriber actually reads at call
+# time in pipeline/transcribers/*.py.
 _TRANSCRIBER_REQUIREMENTS: dict[str, list[str]] = {
     "groq":              ["GROQ_API_KEY"],
     "faster_whisper":    [],
-    "vexa":              ["CLIPER_VEXA_BASE_URL"],
+    "vexa":              [],
     "openai_whisper":    ["OPENAI_API_KEY"],
     "openai_gpt4o":      ["OPENAI_API_KEY"],
     "openai_gpt4o_mini": ["OPENAI_API_KEY"],

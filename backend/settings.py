@@ -87,6 +87,13 @@ class Settings(BaseSettings):
     CLIPER_FW_LANGUAGE: str | None = None
     CLIPER_FW_MODEL:    str | None = None
 
+    # ── Vexa (remote transcription service) ───────────────────────────────────
+    # All optional — pipeline.transcribers.vexa carries baked-in defaults.
+    CLIPER_VEXA_BASE_URL: str | None = None
+    CLIPER_VEXA_MODEL:    str | None = None
+    CLIPER_VEXA_LANGUAGE: str | None = None
+    CLIPER_VEXA_TIMEOUT:  str | None = None
+
     # ── External base URLs / hosts ────────────────────────────────────────────
     CLIPER_DASHSCOPE_BASE_URL: str | None = None
     CLIPER_MINIMAX_BASE_URL:   str | None = None
@@ -130,6 +137,9 @@ ALLOWED_PATCH_KEYS: frozenset[str] = frozenset({
     # Faster Whisper tuning.
     "CLIPER_FW_COMPUTE", "CLIPER_FW_DEVICE", "CLIPER_FW_LANGUAGE",
     "CLIPER_FW_MODEL",
+    # Vexa remote transcription tuning.
+    "CLIPER_VEXA_BASE_URL", "CLIPER_VEXA_MODEL",
+    "CLIPER_VEXA_LANGUAGE", "CLIPER_VEXA_TIMEOUT",
     # External base URLs.
     "CLIPER_DASHSCOPE_BASE_URL", "CLIPER_MINIMAX_BASE_URL",
     "CLIPER_MOONSHOT_BASE_URL", "CLIPER_OLLAMA_HOST",
