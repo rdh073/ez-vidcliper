@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 
 # ── Jobs ───────────────────────────────────────────────────────────────────────
@@ -169,6 +169,71 @@ def builtin_tools_supported(provider: str) -> set[BuiltinToolName]:
     return BUILTIN_TOOL_PROVIDER_SUPPORT.get(provider, set())
 
 
+# Multimodal attachment kinds the user can send alongside a chat turn. These
+# map to pydantic-ai's ImageUrl / AudioUrl / VideoUrl / DocumentUrl (and
+# BinaryContent for inline bytes). The map below is the single source of
+# truth for which provider can render which kind; route + frontend both
+# read it. Provider docs:
+#   https://ai.pydantic.dev/input/
+#   https://ai.pydantic.dev/models/google/  (YouTube URL passthrough)
+AttachmentKind = Literal["image", "audio", "video", "document"]
+
+MULTIMODAL_PROVIDER_SUPPORT: dict[str, set[AttachmentKind]] = {
+    # Anthropic (both API key + Claude Code OAuth) — image + PDF.
+    "anthropic_api": {"image", "document"},
+    "claude_oauth":  {"image", "document"},
+    # OpenAI — image + audio (gpt-4o*) + document (PDF via Responses API).
+    "openai":        {"image", "audio", "document"},
+    # Gemini — full multimodal incl. YouTube URL passthrough on VideoUrl.
+    "gemini":        {"image", "audio", "video", "document"},
+    # xAI — image only on grok-vision.
+    "xai":           {"image"},
+}
+
+
+def multimodal_supported(provider: str) -> set[AttachmentKind]:
+    """Return the set of attachment kinds supported by ``provider``."""
+    return MULTIMODAL_PROVIDER_SUPPORT.get(provider, set())
+
+
+class Attachment(BaseModel):
+    """One file attached to a chat turn.
+
+    Either ``url`` (remote, model fetches itself) or ``data_base64`` + a
+    declared ``media_type`` (inline bytes, we forward as BinaryContent).
+    Exactly one source field must be set; ``model_validator`` enforces it.
+
+    ``filename`` is cosmetic — surfaced in tool histories and UI but not
+    consulted by the model. ``kind`` is the user's declaration of how the
+    model should interpret the bytes; we don't try to sniff media types
+    from URLs because providers do that themselves.
+    """
+    kind: AttachmentKind = Field(..., description="image / audio / video / document")
+    url: str | None = Field(
+        None, max_length=4000,
+        description="Remote URL the provider fetches itself (preferred for large files / YouTube).",
+    )
+    data_base64: str | None = Field(
+        None, max_length=20_000_000,  # ~14 MB raw after decode
+        description="Base64-encoded inline bytes. Forwarded as BinaryContent.",
+    )
+    media_type: str | None = Field(
+        None, max_length=120,
+        description="MIME type (e.g. image/png, application/pdf). Required when data_base64 is set.",
+    )
+    filename: str | None = Field(None, max_length=240)
+
+    @model_validator(mode="after")
+    def _exactly_one_source(self) -> "Attachment":
+        has_url = bool((self.url or "").strip())
+        has_data = bool((self.data_base64 or "").strip())
+        if has_url == has_data:  # both or neither
+            raise ValueError("attachment requires exactly one of url / data_base64")
+        if has_data and not (self.media_type or "").strip():
+            raise ValueError("attachment with data_base64 must declare media_type")
+        return self
+
+
 class CreateAgentSessionRequest(BaseModel):
     job_id: str | None = Field(None, description="Optional job to bind for context")
     provider: str | None = Field(None, max_length=40, description="LLM provider. None = env default or auto-pick.")
@@ -196,6 +261,11 @@ class AgentProviderSpec(BaseModel):
     # this to enable/disable per-provider toggles instead of duplicating the
     # support matrix client-side.
     builtin_tools_supported: list[BuiltinToolName] = Field(default_factory=list)
+    # Multimodal attachment kinds (image / audio / video / document) this
+    # provider can ingest. Same client-side use case: gate the composer's
+    # attachment picker per provider so users don't try to send a video to
+    # a text-only model.
+    multimodal_support: list[AttachmentKind] = Field(default_factory=list)
 
 
 class AgentProviderCatalogResponse(BaseModel):
@@ -222,4 +292,13 @@ class AgentMessageRequest(BaseModel):
     allow_tools: bool = Field(
         False,
         description="Whether this turn may execute dashboard tools. Plain chat should leave this false.",
+    )
+    attachments: list[Attachment] | None = Field(
+        None,
+        max_length=8,
+        description=(
+            "Optional multimodal attachments for this turn (image / audio / "
+            "video / document). Validated against the session's provider; "
+            "mismatch returns 422."
+        ),
     )
