@@ -35,6 +35,10 @@ export default {
           accentFg:    "#0E0E12",
           accentSoft:  "rgba(157,123,255,0.12)",
 
+          // decorative-only — assistant-message vertical guide. ~3:1 vs bg,
+          // never carries meaning; agent pane "Quiet Rail" redesign.
+          gutterRule:  "rgba(157,123,255,0.22)",
+
           // status — color-blind safe (luminance + hue both differ)
           success: "#3FB984",
           warn:    "#E0A663",
