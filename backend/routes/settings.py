@@ -753,19 +753,28 @@ def _resolve_health() -> dict[str, Any]:
 def _auto_pick_llm(settings) -> str:
     """Pick the LLM provider when CLIPER_LLM_PROVIDER is unset.
 
-    Mirrors pipeline.llm_providers.default_provider_name's fallback chain,
+    Mirrors pipeline.llm_providers.default_provider_name's priority chain
     but reads through the Settings instance so .env values are honored
     without depending on os.environ being primed at PATCH time.
+
+    Order: claude_oauth (subscription beats per-token billing) → first
+    configured API-key provider → gemini fallback.
     """
+    # Claude Code OAuth wins first when the user is logged in — their
+    # Pro/Max subscription is cheaper than burning API-key tokens on the
+    # same model, and they explicitly authenticated on this machine.
+    from pipeline._claude_oauth_auth import is_available as _claude_logged_in
+    if _claude_logged_in():
+        return "claude_oauth"
+
     from pipeline.llm_providers import _API_KEY_PROVIDER_ENVS, _AUTO_PICK_EXCLUDE  # type: ignore[attr-defined]
     for provider, env_names in _API_KEY_PROVIDER_ENVS:
         if provider in _AUTO_PICK_EXCLUDE:
             continue
         if any(_has_resolved_value(settings, name) for name in env_names):
             return provider
-    # Claude Code OAuth fallback when no API key is configured.
-    from pipeline._claude_oauth_auth import is_available as _claude_logged_in
-    return "claude_oauth" if _claude_logged_in() else "gemini"
+
+    return "gemini"
 
 
 def _missing_keys_for_llm(provider: str, settings) -> list[str]:

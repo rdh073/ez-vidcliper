@@ -69,21 +69,30 @@ def available() -> list[str]:
 def default_provider_name() -> str:
     """Return the backend default LLM provider.
 
-    Explicit configuration wins first. Without it, prefer providers backed by
-    API keys already present in the environment. Claude OAuth remains available
-    but is no longer selected ahead of API-key providers just because the CLI is
-    logged in on this machine.
+    Priority chain (highest first):
+
+      1. Explicit ``CLIPER_LLM_PROVIDER`` — user said exactly what they want.
+      2. ``claude_oauth`` when ``~/.claude/.credentials.json`` exists —
+         Pro/Max subscription quota beats per-token API-key billing for the
+         same model. The user already paid for the seat; auto-pick should
+         honor that instead of silently routing to API-key billing.
+      3. Any configured API-key provider (gemini, openai, anthropic_api,
+         openrouter, etc.) in the order they appear in ``_API_KEY_PROVIDER_ENVS``.
+      4. Final fallback: ``gemini`` (lowest-friction free-tier provider).
     """
     name = os.environ.get("CLIPER_LLM_PROVIDER")
     if name:
         return name
 
+    from .._claude_oauth_auth import is_available as _claude_logged_in
+    if _claude_logged_in():
+        return "claude_oauth"
+
     api_key_provider = configured_api_key_provider()
     if api_key_provider:
         return api_key_provider
 
-    from .._claude_oauth_auth import is_available as _claude_logged_in
-    return "claude_oauth" if _claude_logged_in() else "gemini"
+    return "gemini"
 
 
 def configured_api_key_provider() -> str | None:

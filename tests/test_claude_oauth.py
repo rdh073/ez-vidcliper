@@ -349,9 +349,26 @@ def test_claude_oauth_provider_raises_without_credentials(tmp_path, monkeypatch)
         call("hello")
 
 
-# ── Auto-selection: API-key providers before claude_oauth ─────────────────────
+# ── Auto-selection: claude_oauth wins when the user is logged in ──────────────
 
-def test_provider_auto_select_prefers_api_key_provider(fake_creds_file, monkeypatch):
+def test_provider_auto_select_prefers_claude_oauth_over_api_key(fake_creds_file, monkeypatch):
+    """When ~/.claude/.credentials.json exists, auto-pick should route to
+    claude_oauth even with an API key set — Pro/Max subscription quota
+    beats per-token API-key billing for the same model."""
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+
+    from pipeline import llm_providers
+
+    fn = llm_providers.get_provider()
+    assert fn.__module__ == "pipeline.llm_providers.claude_oauth"
+
+
+def test_provider_auto_select_falls_back_to_api_key_without_oauth(tmp_path, monkeypatch):
+    """No Claude credentials → auto chain falls through to the first
+    configured API-key provider (openai here)."""
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
     _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")

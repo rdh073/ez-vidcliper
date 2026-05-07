@@ -154,9 +154,12 @@ def test_create_session_201_with_defaults(client, monkeypatch):
     assert body["tokensIn"] == 0 and body["costUsd"] == 0.0
 
 
-def test_create_session_auto_prefers_api_key_provider_over_claude_oauth(
+def test_create_session_auto_prefers_claude_oauth_over_api_key(
     client, tmp_path, monkeypatch,
 ):
+    """When ~/.claude/.credentials.json exists, auto-mode session creation
+    routes to claude_oauth even with an API key set — subscription quota
+    beats per-token API-key billing for Pro/Max users."""
     c, _ = client
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
     _clear_api_key_env(monkeypatch)
@@ -168,7 +171,23 @@ def test_create_session_auto_prefers_api_key_provider_over_claude_oauth(
     r = c.post("/agent/sessions", json={})
     assert r.status_code == 201
     body = r.json()
-    assert body["provider"] == "openai"
+    assert body["provider"] == "claude_oauth"
+
+
+def test_create_session_auto_falls_back_to_api_key_without_oauth(
+    client, tmp_path, monkeypatch,
+):
+    """No Claude credentials → auto chain falls through to the first
+    configured API-key provider."""
+    c, _ = client
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(tmp_path / "missing.json"))
+
+    r = c.post("/agent/sessions", json={})
+    assert r.status_code == 201
+    assert r.json()["provider"] == "openai"
 
 
 def test_create_session_auto_skips_deepseek_even_with_key_set(
