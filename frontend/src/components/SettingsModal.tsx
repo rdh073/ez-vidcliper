@@ -96,6 +96,28 @@ export function SettingsModal({ open, onClose }: Props) {
     setDrafts((d) => ({ ...d, [key]: val }));
   }
 
+  // Resolved value of a dependency key — drafts win, else the persisted
+  // entry's value. Used by isRelevant() so the relevance filter reacts
+  // to the user changing CLIPER_TRANSCRIBER in the dropdown BEFORE save.
+  function effectiveValue(key: string): string {
+    if (key in drafts) return drafts[key];
+    if (!data) return "";
+    for (const sectionKeys of Object.values(data.sections)) {
+      const entry = sectionKeys.find((e) => e.key === key);
+      if (entry) return entry.value ?? "";
+    }
+    return "";
+  }
+
+  function isRelevant(key: string): boolean {
+    if (!data) return true;
+    const rules = data.relevance[key];
+    if (!rules) return true;
+    return Object.entries(rules).every(([depKey, allowed]) =>
+      allowed.includes(effectiveValue(depKey)),
+    );
+  }
+
   // Single source of truth for "what would Save send if we clicked it now?".
   // Reused by the Save button (PATCH payload), the dirty-count badge, and
   // the Discard link's enable state.
@@ -106,6 +128,7 @@ export function SettingsModal({ open, onClose }: Props) {
 
     for (const entry of sectionEntries) {
       if (!entry.editable) continue;
+      if (!isRelevant(entry.key)) continue;  // hidden rows must not save
       if (!(entry.key in drafts)) continue;
       const draftVal = drafts[entry.key].trim();
       if (entry.secret) {
@@ -238,19 +261,21 @@ export function SettingsModal({ open, onClose }: Props) {
 
                 {sectionId === "providers" ? (
                   <ProviderSubgroups
-                    entries={entries}
+                    entries={entries.filter((e) => isRelevant(e.key))}
                     fieldValue={fieldValue}
                     onChange={updateField}
                   />
                 ) : (
-                  entries.map((entry) => (
-                    <SettingRow
-                      key={entry.key}
-                      entry={entry}
-                      value={fieldValue(entry)}
-                      onChange={(v) => updateField(entry.key, v)}
-                    />
-                  ))
+                  entries
+                    .filter((entry) => isRelevant(entry.key))
+                    .map((entry) => (
+                      <SettingRow
+                        key={entry.key}
+                        entry={entry}
+                        value={fieldValue(entry)}
+                        onChange={(v) => updateField(entry.key, v)}
+                      />
+                    ))
                 )}
 
                 {/* Footer: save / status (right column only — bottom: -1rem

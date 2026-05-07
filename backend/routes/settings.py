@@ -106,6 +106,32 @@ _TRANSCRIBER_REQUIREMENTS: dict[str, list[str]] = {
     "openai_gpt4o_mini": ["OPENAI_API_KEY"],
 }
 
+# Per-key relevance: a row is rendered only when the dependency key's
+# resolved (or drafted) value is in the listed set. Lets us hide
+# transcriber-specific tuning when the user isn't using that transcriber
+# — keeps the UI focused instead of asking users to mentally filter
+# 8 unrelated knobs.
+#
+# Shape: { setting_key: { dependency_key: [allowed_values] } }
+# Frontend uses dirty drafts when present, falls back to the resolved
+# value otherwise — so changing the transcriber dropdown immediately
+# reveals/hides the relevant rows before Save lands.
+RELEVANCE_BY_KEY: dict[str, dict[str, list[str]]] = {
+    "CLIPER_FW_MODEL":    {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
+    "CLIPER_FW_DEVICE":   {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
+    "CLIPER_FW_COMPUTE":  {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
+    "CLIPER_FW_LANGUAGE": {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
+    "CLIPER_VEXA_BASE_URL": {"CLIPER_TRANSCRIBER": ["vexa"]},
+    "CLIPER_VEXA_MODEL":    {"CLIPER_TRANSCRIBER": ["vexa"]},
+    "CLIPER_VEXA_LANGUAGE": {"CLIPER_TRANSCRIBER": ["vexa"]},
+    "CLIPER_VEXA_TIMEOUT":  {"CLIPER_TRANSCRIBER": ["vexa"]},
+    # GROQ_API_KEY stays universal in the transcription section because
+    # the Providers section ALSO surfaces it — and groq is the default
+    # transcriber. Other transcriber keys live in Providers anyway
+    # (OPENAI_API_KEY for openai_whisper / gpt4o variants), so no
+    # per-transcriber filtering needed there.
+}
+
 
 class SettingsPatchRequest(BaseModel):
     """Partial settings update. Each value is the new string (or null to
@@ -263,6 +289,7 @@ def get_settings_route() -> dict[str, Any]:
         "sections": sections,
         "health":   _resolve_health(),
         "allowed_patch_keys": sorted(ALLOWED_PATCH_KEYS),
+        "relevance": RELEVANCE_BY_KEY,
     }
 
 

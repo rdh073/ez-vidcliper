@@ -223,10 +223,15 @@ export interface SettingsHealth {
   transcriber: SettingsHealthSlice;
 }
 
+/** Conditional visibility rules: a row is shown only when each
+ *  dependency-key's value is in the allowed-values list. */
+export type SettingsRelevance = Record<string, Record<string, string[]>>;
+
 export interface SettingsResponse {
   sections: Record<string, SettingsEntry[]>;
   health: SettingsHealth;
   allowed_patch_keys: string[];
+  relevance: SettingsRelevance;
 }
 
 export interface SettingsPatchResponse extends SettingsResponse {
