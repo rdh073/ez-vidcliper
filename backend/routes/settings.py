@@ -597,6 +597,7 @@ def _filter_provider_options(
 ) -> list[dict[str, str]]:
     """Return the subset of provider options the user can actually pick."""
     current_val = (current or "").strip()
+    ollama_kind = _resolve_ollama_kind(settings)
     out: list[dict[str, str]] = []
     for opt in base:
         provider = opt["value"]
@@ -604,10 +605,39 @@ def _filter_provider_options(
         if not configured and provider != current_val:
             continue
         entry = dict(opt)
+        # Ollama's local-vs-external classification depends on where the
+        # user pointed CLIPER_OLLAMA_HOST. A localhost (default) target
+        # keeps audio/prompts on this machine; a remote host (the user's
+        # 38.65.170.189 box, etc.) sends them across the network. Mislabeling
+        # this as always-local would lie about the trust boundary.
+        if provider == "ollama":
+            entry["kind"] = ollama_kind
         if not configured:
             entry["unconfigured"] = "1"
         out.append(entry)
     return out
+
+
+def _resolve_ollama_kind(settings) -> str:
+    """Decide whether the configured Ollama host counts as local or external.
+
+    Local = loopback (localhost / 127.x / ::1) or unset (defaults to
+    http://localhost:11434). Anything else is a remote host so the option
+    should render under "External" — audio + prompts leave the box.
+    """
+    raw = (getattr(settings, "CLIPER_OLLAMA_HOST", None) or "").strip()
+    if not raw:
+        return "local"
+    try:
+        from urllib.parse import urlparse
+        host = (urlparse(raw).hostname or raw).lower()
+    except Exception:
+        host = raw.lower()
+    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
+        return "local"
+    if host.startswith("127."):
+        return "local"
+    return "external"
 
 
 def _filter_transcriber_options(
