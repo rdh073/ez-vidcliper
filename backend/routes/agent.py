@@ -19,7 +19,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
 from ..agent import build_tool_specs, get_runtime
-from ..agent.runtime import AgentEvent
+from ..agent.runtime import AgentEvent, AgentRunDeps
 from ..schemas import (
     AgentMessageRequest,
     AgentPromptRefineRequest,
@@ -197,12 +197,18 @@ async def _stream_session_loop(
 
         runtime = get_runtime()
 
-        # Tool execution is an explicit per-turn capability. The full registry
-        # still goes into deps so the model can answer disclosure questions
-        # accurately without receiving executable tools on casual chat.
+        # Per-turn deps drive tool visibility inside the runtime — the route
+        # always hands over the full registry; the runtime's _filter_visible
+        # applies allow_tools + per-tool visible_when uniformly across both
+        # provider paths. Disclosure-only questions ("what tools do you have")
+        # answered by the model still see the full registry described in the
+        # system prompt; only EXECUTION is gated by allow_tools.
         allow_tools = bool((pending.get("content") or {}).get("allow_tools"))
         tool_registry = build_tool_specs(store)
-        tools_for_runtime = tool_registry if allow_tools else []
+        run_deps = AgentRunDeps(
+            allow_tools=allow_tools,
+            job_id=session.get("job_id"),
+        )
 
         # Buffer the assistant turn so we can persist it once the stream completes
         buffered_text = ""
@@ -216,12 +222,8 @@ async def _stream_session_loop(
                 history=history,
                 provider=str(session.get("provider") or "gemini"),
                 model=str(session.get("model") or ""),
-                tools=tools_for_runtime,
-                deps={
-                    "store": store,
-                    "session_id": session_id,
-                    "tool_registry": tool_registry,
-                },
+                tools=tool_registry,
+                deps=run_deps,
             ):
                 payload = _event_payload(event)
                 if payload.get("type") == "token":

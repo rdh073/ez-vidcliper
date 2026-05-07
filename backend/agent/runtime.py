@@ -13,6 +13,13 @@ by provider:
     streaming. We hook into ``agent.iter()`` and forward
     :class:`FunctionToolCallEvent` / :class:`FunctionToolResultEvent`.
 
+Tool visibility is owned by the runtime (not the route): the route always
+hands over the full registry, and :class:`AgentRunDeps` carries the
+per-turn flags (``allow_tools``, ``job_id``, …). :func:`_filter_visible`
+applies the gate uniformly across both runtime paths so ``allow_tools=False``
+and per-tool ``visible_when`` predicates produce the same observable shape
+on every provider.
+
 Selection precedence:
 
   1. :func:`set_runtime` — programmatic injection for tests / DI.
@@ -85,6 +92,76 @@ AgentEvent = (
     TokenEvent | ToolCallEvent | ToolResultEvent | ToolErrorEvent
     | TokensUsedEvent | DoneEvent | ErrorEvent
 )
+
+
+# ── Per-turn deps + tool visibility filter ───────────────────────────────────
+
+@dataclass(frozen=True)
+class AgentRunDeps:
+    """Per-turn context handed from the route to the runtime.
+
+    Drives tool-visibility decisions (which tools the agent should see this
+    turn) without re-baking that logic into the route. Both runtime paths
+    (pydantic-ai + claude_oauth) read from the same struct so behavior stays
+    uniform across providers.
+    """
+
+    # Client-controlled gate: each user message carries an `allow_tools`
+    # boolean. Casual chat ships False so no model can call tools at all,
+    # regardless of system-prompt restraint or per-tool predicates.
+    allow_tools: bool = True
+
+    # Active job binding. Some tools (set_job_template, rerender_clip) only
+    # make sense when a job is in scope; their visible_when predicates check
+    # this. None when the user is on the form view or just chatting.
+    job_id: str | None = None
+
+
+def _filter_visible(specs: list[dict], deps: AgentRunDeps) -> list[dict]:
+    """Apply the deps-driven visibility gate to a tool registry.
+
+    Two-stage filter:
+      1. ``allow_tools=False`` → empty list (the model literally can't call
+         anything; equivalent to handing pydantic-ai an empty toolset).
+      2. Per-tool ``visible_when(deps) -> bool`` callable on the spec, if
+         present. Defaults to always-visible when the field is absent so
+         existing tools don't need updating.
+
+    Used by both runtime paths before they construct provider-shaped tool
+    lists. Callers that build their own paths should call this first.
+    """
+    if not deps.allow_tools:
+        return []
+    return [spec for spec in (specs or []) if _is_visible(spec, deps)]
+
+
+def _is_visible(spec: dict, deps: AgentRunDeps) -> bool:
+    visible_when = spec.get("visible_when")
+    if visible_when is None:
+        return True
+    try:
+        return bool(visible_when(deps))
+    except Exception:  # noqa: BLE001 — never break the loop on a bad predicate
+        return True
+
+
+def _coerce_run_deps(deps: Any) -> AgentRunDeps:
+    """Normalize whatever the route passed into a typed AgentRunDeps.
+
+    Accepts:
+      - AgentRunDeps directly (passthrough).
+      - Mapping with optional ``allow_tools`` / ``job_id`` keys (route style).
+      - Anything else → defaults (allow_tools=True, job_id=None) so legacy
+        callers still get sensible behavior.
+    """
+    if isinstance(deps, AgentRunDeps):
+        return deps
+    if isinstance(deps, dict):
+        return AgentRunDeps(
+            allow_tools=bool(deps.get("allow_tools", True)),
+            job_id=(str(deps["job_id"]) if deps.get("job_id") else None),
+        )
+    return AgentRunDeps()
 
 
 # ── Protocol ──────────────────────────────────────────────────────────────────
@@ -274,16 +351,22 @@ class LiveAgentRuntime:
         tools: list[dict],
         deps: Any | None = None,
     ) -> AsyncIterator[AgentEvent]:
+        # Apply the deps-driven visibility filter ONCE before either runtime
+        # path inspects the tool list. Keeps `allow_tools` + per-tool
+        # `visible_when` semantics uniform across pydantic-ai and Claude OAuth.
+        run_deps = _coerce_run_deps(deps)
+        visible_tools = _filter_visible(tools or [], run_deps)
+
         if _is_claude_code_provider(provider):
             async for event in self._stream_claude_oauth(
-                user_text=user_text, history=history, model=model, tools=tools,
+                user_text=user_text, history=history, model=model, tools=visible_tools,
             ):
                 yield event
             return
 
         async for event in self._stream_pydantic_ai(
             user_text=user_text, history=history, provider=provider, model=model,
-            tools=tools,
+            tools=visible_tools,
         ):
             yield event
 

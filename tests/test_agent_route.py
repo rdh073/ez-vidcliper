@@ -487,8 +487,87 @@ def test_send_message_rejects_oversize(client):
     assert c.post(f"/agent/sessions/{sid}/messages", json={"text": huge}).status_code == 422
 
 
+# ── Visibility filter — AgentRunDeps + _filter_visible ──────────────────────
+
+def test_filter_visible_disables_all_when_allow_tools_false():
+    """allow_tools=False short-circuits to empty regardless of per-tool predicates."""
+    from backend.agent.runtime import AgentRunDeps, _filter_visible
+
+    specs = [
+        {"name": "list_jobs"},
+        {"name": "create_job", "visible_when": lambda _: True},
+    ]
+    assert _filter_visible(specs, AgentRunDeps(allow_tools=False)) == []
+
+
+def test_filter_visible_keeps_tools_with_no_predicate():
+    """Tools without visible_when stay visible — additive opt-in pattern."""
+    from backend.agent.runtime import AgentRunDeps, _filter_visible
+
+    specs = [{"name": "list_jobs"}, {"name": "get_clip"}]
+    out = _filter_visible(specs, AgentRunDeps())
+    assert {s["name"] for s in out} == {"list_jobs", "get_clip"}
+
+
+def test_filter_visible_honors_per_tool_predicate():
+    from backend.agent.runtime import AgentRunDeps, _filter_visible
+
+    specs = [
+        {"name": "always_on"},
+        {"name": "needs_job", "visible_when": lambda d: d.job_id is not None},
+    ]
+    no_job = _filter_visible(specs, AgentRunDeps(job_id=None))
+    with_job = _filter_visible(specs, AgentRunDeps(job_id="job-123"))
+    assert {s["name"] for s in no_job} == {"always_on"}
+    assert {s["name"] for s in with_job} == {"always_on", "needs_job"}
+
+
+def test_filter_visible_swallows_predicate_errors():
+    """A buggy predicate must not break the agent loop — fail open (visible)."""
+    from backend.agent.runtime import AgentRunDeps, _filter_visible
+
+    def bomb(_):
+        raise RuntimeError("predicate explodes")
+
+    specs = [{"name": "explosive", "visible_when": bomb}]
+    out = _filter_visible(specs, AgentRunDeps())
+    assert {s["name"] for s in out} == {"explosive"}
+
+
+def test_coerce_run_deps_accepts_legacy_dict():
+    """Older callers passing a dict get the typed AgentRunDeps for free."""
+    from backend.agent.runtime import AgentRunDeps, _coerce_run_deps
+
+    out = _coerce_run_deps({"allow_tools": False, "job_id": "abc"})
+    assert isinstance(out, AgentRunDeps)
+    assert out.allow_tools is False
+    assert out.job_id == "abc"
+
+
+def test_coerce_run_deps_passes_through_typed_input():
+    from backend.agent.runtime import AgentRunDeps, _coerce_run_deps
+
+    deps = AgentRunDeps(allow_tools=True, job_id="x")
+    assert _coerce_run_deps(deps) is deps
+
+
+def test_coerce_run_deps_defaults_for_unknown_input():
+    from backend.agent.runtime import AgentRunDeps, _coerce_run_deps
+
+    out = _coerce_run_deps(None)
+    assert isinstance(out, AgentRunDeps)
+    assert out.allow_tools is True
+    assert out.job_id is None
+
+
 @pytest.mark.asyncio
-async def test_plain_stream_passes_registry_without_executable_tools(client):
+async def test_plain_stream_passes_registry_with_allow_tools_false_in_deps(client):
+    """Tool execution is gated by deps.allow_tools inside the runtime, not by
+    the route handing over an empty list. The route always passes the full
+    registry so disclosure questions ("what tools do you have?") work; the
+    runtime's _filter_visible drops them to [] before invoking the model."""
+    from backend.agent.runtime import AgentRunDeps
+
     _, store = client
     sid = "s_plain"
     store.create_agent_session(sid, provider="openai", model="gpt-4o-mini")
@@ -524,10 +603,14 @@ async def test_plain_stream_passes_registry_without_executable_tools(client):
     ]
 
     assert len(events) == 2
-    assert calls[0]["tools"] == []
-    registry = calls[0]["deps"]["tool_registry"]
+    # Route hands over the FULL registry — runtime owns the visibility gate.
+    registry = calls[0]["tools"]
     assert {spec["name"] for spec in registry} == {spec["name"] for spec in build_tool_specs(store)}
     assert "render_clip" not in {spec["name"] for spec in registry}
+    # Deps carries the per-turn flags so the runtime's _filter_visible can act.
+    deps = calls[0]["deps"]
+    assert isinstance(deps, AgentRunDeps)
+    assert deps.allow_tools is False
 
 
 # ── tool specs ─────────────────────────────────────────────────────────────────
