@@ -111,81 +111,97 @@ export function SettingsModal({ open, onClose }: Props) {
 
   return (
     <JobFormSheet open={open} onClose={onClose} title="Settings">
-      {error && (
-        <div role="alert" className="mb-3 rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error">
-          {error}
-        </div>
-      )}
+      {/* Two-column layout: vertical tab list on the left, section content
+          on the right. Sidebar is sticky-top inside the scrolling body so
+          long sections still let the user jump tabs without scrolling
+          back up. */}
+      <div className="flex gap-4 sm:gap-5">
+        <nav
+          aria-label="Settings sections"
+          className="sticky top-0 w-32 shrink-0 self-start border-r border-vc-divider pr-2 sm:w-36"
+        >
+          <ul className="flex flex-col gap-0.5">
+            {SECTION_ORDER.map((id) => {
+              const meta = SECTION_LABELS[id];
+              const isActive = activeTab === id;
+              return (
+                <li key={id}>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab(id)}
+                    aria-current={isActive ? "page" : undefined}
+                    className={`flex w-full items-center gap-2 rounded-sm border-l-2 px-2 py-1.5 text-left text-[12.5px] transition ${
+                      isActive
+                        ? "border-vc-accent bg-vc-accent/10 text-vc-accent"
+                        : "border-transparent text-vc-muted hover:bg-vc-soft hover:text-vc-text"
+                    }`}
+                  >
+                    {meta.label}
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
 
-      {/* Tab strip */}
-      <div className="mb-4 flex shrink-0 gap-1 overflow-x-auto border-b border-vc-divider [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-        {SECTION_ORDER.map((id) => {
-          const meta = SECTION_LABELS[id];
-          const isActive = activeTab === id;
-          return (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setActiveTab(id)}
-              className={`shrink-0 rounded-t-md px-3 py-1.5 text-[12px] transition ${
-                isActive
-                  ? "border-b-2 border-vc-accent text-vc-text"
-                  : "border-b-2 border-transparent text-vc-muted hover:text-vc-text"
-              }`}
-            >
-              {meta.label}
-            </button>
-          );
-        })}
-      </div>
+        <div className="min-w-0 flex-1">
+          {error && (
+            <div role="alert" className="mb-3 rounded-md border border-vc-error/40 bg-vc-error/10 px-3 py-2 text-[13px] text-vc-error">
+              {error}
+            </div>
+          )}
 
-      {!data && <div className="text-[13px] text-vc-muted">Loading…</div>}
+          {!data && <div className="text-[13px] text-vc-muted">Loading…</div>}
 
-      {data && SECTION_ORDER.map((sectionId) => {
-        if (sectionId !== activeTab) return null;
-        const meta = SECTION_LABELS[sectionId];
-        const entries = data.sections[sectionId] ?? [];
-        const isAdvanced = sectionId === "advanced";
-        return (
-          <div key={sectionId} className="space-y-3">
-            <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
-              {meta.hint}
-            </p>
+          {data && SECTION_ORDER.map((sectionId) => {
+            if (sectionId !== activeTab) return null;
+            const meta = SECTION_LABELS[sectionId];
+            const entries = data.sections[sectionId] ?? [];
+            const isAdvanced = sectionId === "advanced";
+            return (
+              <div key={sectionId} className="space-y-3">
+                <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
+                  {meta.hint}
+                </p>
 
-            {entries.map((entry) => (
-              <SettingRow
-                key={entry.key}
-                entry={entry}
-                value={fieldValue(entry)}
-                onChange={(v) => updateField(entry.key, v)}
-              />
-            ))}
+                {entries.map((entry) => (
+                  <SettingRow
+                    key={entry.key}
+                    entry={entry}
+                    value={fieldValue(entry)}
+                    onChange={(v) => updateField(entry.key, v)}
+                  />
+                ))}
 
-            {/* Footer: save / status */}
-            {!isAdvanced && (
-              <div className="sticky bottom-0 -mx-4 mt-4 flex items-center justify-between border-t border-vc-divider bg-vc-raised px-4 py-2.5">
-                <span className="font-mono text-[11px] text-vc-muted" aria-live="polite">
-                  {savedFlash ?? " "}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => handleSave(sectionId)}
-                  disabled={saving}
-                  className="inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
-                >
-                  {saving ? "Saving…" : "Save changes"}
-                </button>
+                {/* Footer: save / status (right column only — bottom: -1rem
+                    pulls into the JobFormSheet body's bottom padding so the
+                    bar hugs the modal floor). */}
+                {!isAdvanced && (
+                  <div className="sticky -bottom-4 mt-4 flex items-center justify-between border-t border-vc-divider bg-vc-raised py-2.5">
+                    <span className="font-mono text-[11px] text-vc-muted" aria-live="polite">
+                      {savedFlash ?? " "}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => handleSave(sectionId)}
+                      disabled={saving}
+                      className="inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+                    >
+                      {saving ? "Saving…" : "Save changes"}
+                    </button>
+                  </div>
+                )}
+                {isAdvanced && (
+                  <p className="rounded-md border border-vc-warn/30 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn">
+                    These keys are read-only here — changing them requires a backend restart.
+                    Edit <code className="font-mono">.env</code> and restart <code className="font-mono">uvicorn</code>.
+                  </p>
+                )}
               </div>
-            )}
-            {isAdvanced && (
-              <p className="rounded-md border border-vc-warn/30 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn">
-                These keys are read-only here — changing them requires a backend restart.
-                Edit <code className="font-mono">.env</code> and restart <code className="font-mono">uvicorn</code>.
-              </p>
-            )}
-          </div>
-        );
-      })}
+            );
+          })}
+        </div>
+      </div>
     </JobFormSheet>
   );
 }
