@@ -433,6 +433,7 @@ def _provider_catalog() -> list[AgentProviderSpec]:
                 default_model=_default_model(default_provider_id),
                 models=[],
                 builtin_tools_supported=sorted(builtin_tools_supported(default_provider_id)),
+                multimodal_support=sorted(multimodal_supported(default_provider_id)),
             )
         )
 
@@ -444,6 +445,7 @@ def _provider_catalog() -> list[AgentProviderSpec]:
                 default_model=_default_model(spec.id),
                 models=_models_for_provider(spec),
                 builtin_tools_supported=sorted(builtin_tools_supported(spec.id)),
+                multimodal_support=sorted(multimodal_supported(spec.id)),
             )
         )
 
