@@ -1,12 +1,15 @@
 /**
- * Agent state machine hook.
+ * Agent state machine hook — thin orchestrator over useAgentStore.
  *
- * Owns: messages, in-flight assistant turn, accumulated tokens/cost, error.
- * Exposes: send(text), abort(), session metadata, message list.
+ * Owns: SSE subscription lifecycle + reconcile-via-poll recovery.
+ * Reads/writes: messages, session, isStreaming, error all live in
+ *   useAgentStore so hide/reveal of AgentPanel doesn't lose chat state.
  *
- * Wraps the SSE subscription so the component tree just consumes message state.
+ * Exposes the same shape AgentPanel consumed before the store lift, so the
+ * panel and its children didn't have to change.
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
+import { useShallow } from "zustand/react/shallow";
 
 import { agentApi, type BuiltinToolName } from "../lib/agent-api";
 import type {
@@ -17,6 +20,7 @@ import type {
   ToolCall,
   UserTurn,
 } from "../components/agent/types";
+import { agentSessionKey, useAgentStore } from "../store/useAgentStore";
 
 interface UseAgentOptions {
   jobId?: string | null;
@@ -38,23 +42,38 @@ interface UseAgentReturn {
 function nowIso() { return new Date().toISOString(); }
 
 export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
-  const [session, setSession] = useState<AgentSession | null>(null);
-  const [messages, setMessages] = useState<Message[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const key = agentSessionKey(opts);
+
+  // Pull just this slice from the store. useShallow keeps the returned object
+  // referentially stable when unrelated keys mutate.
+  const slice = useAgentStore(
+    useShallow((s) => ({
+      session: s.sessions[key]?.session ?? null,
+      messages: s.sessions[key]?.messages ?? [],
+      isStreaming: s.sessions[key]?.isStreaming ?? false,
+      error: s.sessions[key]?.error ?? null,
+    })),
+  );
+
+  // Bound store actions. Selecting them by reference once keeps the
+  // dependency arrays of useCallback below stable.
+  const setSliceSession = useAgentStore((s) => s.setSliceSession);
+  const setSliceMessages = useAgentStore((s) => s.setSliceMessages);
+  const setSliceIsStreaming = useAgentStore((s) => s.setSliceIsStreaming);
+  const setSliceError = useAgentStore((s) => s.setSliceError);
+  const patchLastAssistant = useAgentStore((s) => s.patchLastAssistant);
+  const patchSession = useAgentStore((s) => s.patchSession);
+
   const unsubRef = useRef<(() => void) | null>(null);
   const sessionRequestRef = useRef<Promise<AgentSession> | null>(null);
   const sessionRequestIdRef = useRef(0);
   const activeSendIdRef = useRef(0);
   const isStreamingRef = useRef(false);
 
-  // Stable JSON of the requested built-in tools so the dep array doesn't
-  // re-fire when a new array reference with the same contents lands.
-  const builtinToolsKey = (opts.builtinTools ?? []).slice().sort().join(",");
   const createSession = useCallback(async () => {
     const requestId = ++sessionRequestIdRef.current;
-    setMessages([]);
-    setError(null);
+    setSliceMessages(key, []);
+    setSliceError(key, null);
     try {
       const s = await agentApi.createSession({
         jobId: opts.jobId ?? null,
@@ -63,56 +82,72 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
         builtinTools: opts.builtinTools,
       });
       if (requestId === sessionRequestIdRef.current) {
-        setSession(s);
+        setSliceSession(key, s);
       }
       return s;
     } catch (e) {
       if (requestId === sessionRequestIdRef.current) {
-        setError(String(e));
+        setSliceError(key, String(e));
       }
       throw e;
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [opts.jobId, opts.provider, opts.model, builtinToolsKey]);
+  }, [
+    key, opts.jobId, opts.provider, opts.model, opts.builtinTools,
+    setSliceMessages, setSliceError, setSliceSession,
+  ]);
 
   const ensureSession = useCallback(() => {
-    if (session) return Promise.resolve(session);
+    const existing = useAgentStore.getState().sessions[key]?.session ?? null;
+    if (existing) return Promise.resolve(existing);
     if (!sessionRequestRef.current) {
       sessionRequestRef.current = createSession().finally(() => {
         sessionRequestRef.current = null;
       });
     }
     return sessionRequestRef.current;
-  }, [createSession, session]);
+  }, [createSession, key]);
 
-  // Auto-create on mount
+  // Auto-create on mount when this key has no session yet (previous hide/reveal
+  // at the same key has one cached → reuse it).
   useEffect(() => {
     ensureSession().catch(() => undefined);
   }, [ensureSession]);
 
   useEffect(() => {
-    isStreamingRef.current = isStreaming;
-  }, [isStreaming]);
+    isStreamingRef.current = slice.isStreaming;
+  }, [slice.isStreaming]);
 
-  // Keep the SSE subscription keyed by ID. Token usage updates mutate the
-  // session object; using the full object here would reconnect after turns.
-  const sessionId = session?.id ?? null;
+  // SSE subscription, keyed by session ID. Reconnects when the panel
+  // remounts at the same config (hide/reveal) — the backend de-dupes
+  // streaming for already-replied user messages so this is idempotent.
+  const sessionId = slice.session?.id ?? null;
   useEffect(() => {
     if (!sessionId) return;
     unsubRef.current?.();
     unsubRef.current = agentApi.subscribeStream(
       sessionId,
-      (event) => applyEvent(event, setMessages, setIsStreaming, setError, setSession),
-      () => setError("connection lost"),
+      (event) => applyEvent(event, key, {
+        setSliceMessages,
+        setSliceIsStreaming,
+        setSliceError,
+        patchLastAssistant,
+        patchSession,
+      }),
+      () => setSliceError(key, "connection lost"),
     );
     return () => {
       unsubRef.current?.();
       unsubRef.current = null;
     };
-  }, [sessionId]);
+  }, [
+    sessionId, key,
+    setSliceMessages, setSliceIsStreaming, setSliceError,
+    patchLastAssistant, patchSession,
+  ]);
 
-  const send = useCallback(async (text: string, opts: { allowTools?: boolean } = {}) => {
-    if (!session) return;
+  const send = useCallback(async (text: string, sendOpts: { allowTools?: boolean } = {}) => {
+    const current = useAgentStore.getState().sessions[key]?.session ?? null;
+    if (!current) return;
     if (!text.trim()) return;
 
     const sendId = ++activeSendIdRef.current;
@@ -122,49 +157,58 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
       text: text.trim(),
       createdAt: nowIso(),
     };
-    setMessages((prev) => [...prev, userTurn, _emptyAssistant()]);
-    setIsStreaming(true);
-    setError(null);
+    setSliceMessages(key, (prev) => [...prev, userTurn, _emptyAssistant()]);
+    setSliceIsStreaming(key, true);
+    setSliceError(key, null);
 
     try {
-      const response = await agentApi.sendMessage(session.id, text.trim(), opts);
+      const response = await agentApi.sendMessage(current.id, text.trim(), sendOpts);
       const persistedUserId = Number(response.message_id);
       if (Number.isFinite(persistedUserId)) {
-        void reconcilePersistedReply(session.id, persistedUserId, sendId);
+        void reconcilePersistedReply(current.id, persistedUserId, sendId);
       }
     } catch (e) {
-      setError(String(e));
-      setIsStreaming(false);
+      setSliceError(key, String(e));
+      setSliceIsStreaming(key, false);
     }
-  }, [session]);
+  }, [key, setSliceMessages, setSliceIsStreaming, setSliceError]);
 
-  async function reconcilePersistedReply(
-    sessionId: string,
-    userMessageId: number,
-    sendId: number,
-  ) {
-    const deadline = Date.now() + 30_000;
+  // Recovery path: if SSE drops a tokens-out event, this loop catches up by
+  // polling getSession and reconciling the local slice with the persisted
+  // history. Keyed in the store via setSliceSession + setSliceMessages.
+  const reconcilePersistedReply = useCallback(
+    async (sessionIdArg: string, userMessageId: number, sendId: number) => {
+      const deadline = Date.now() + 30_000;
 
-    while (Date.now() < deadline) {
-      await sleep(700);
-      if (sendId !== activeSendIdRef.current || !isStreamingRef.current) return;
+      while (Date.now() < deadline) {
+        await sleep(700);
+        if (sendId !== activeSendIdRef.current || !isStreamingRef.current) return;
 
-      try {
-        const snapshot = await agentApi.getSession(sessionId);
-        if (!hasAssistantAfter(snapshot.messages, userMessageId)) continue;
+        try {
+          const snapshot = await agentApi.getSession(sessionIdArg);
+          if (!hasAssistantAfter(snapshot.messages, userMessageId)) continue;
 
-        setSession(snapshot.session);
-        setMessages(snapshot.messages);
-        setError(null);
-        setIsStreaming(false);
-        return;
-      } catch {
-        // SSE is still the primary path. Polling is only a recovery path.
+          setSliceSession(key, snapshot.session);
+          setSliceMessages(key, snapshot.messages);
+          setSliceError(key, null);
+          setSliceIsStreaming(key, false);
+          return;
+        } catch {
+          // SSE is still the primary path; polling is recovery only.
+        }
       }
-    }
-  }
+    },
+    [key, setSliceSession, setSliceMessages, setSliceError, setSliceIsStreaming],
+  );
 
-  return { session, messages, isStreaming, error, send, newSession: createSession };
+  return {
+    session: slice.session,
+    messages: slice.messages,
+    isStreaming: slice.isStreaming,
+    error: slice.error,
+    send,
+    newSession: createSession,
+  };
 }
 
 // ── helpers ──────────────────────────────────────────────────────────────────
@@ -180,30 +224,32 @@ function _emptyAssistant(): AssistantTurn {
   };
 }
 
-function applyEvent(
-  event: AgentEvent,
-  setMessages: React.Dispatch<React.SetStateAction<Message[]>>,
-  setIsStreaming: React.Dispatch<React.SetStateAction<boolean>>,
-  setError: React.Dispatch<React.SetStateAction<string | null>>,
-  setSession: React.Dispatch<React.SetStateAction<AgentSession | null>>,
-) {
+interface ApplyEventCtx {
+  setSliceMessages: ReturnType<typeof useAgentStore.getState>["setSliceMessages"];
+  setSliceIsStreaming: ReturnType<typeof useAgentStore.getState>["setSliceIsStreaming"];
+  setSliceError: ReturnType<typeof useAgentStore.getState>["setSliceError"];
+  patchLastAssistant: ReturnType<typeof useAgentStore.getState>["patchLastAssistant"];
+  patchSession: ReturnType<typeof useAgentStore.getState>["patchSession"];
+}
+
+function applyEvent(event: AgentEvent, key: string, ctx: ApplyEventCtx) {
   switch (event.type) {
     case "token":
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({ ...a, text: a.text + asString(event.text) })));
+      ctx.patchLastAssistant(key, (a) => ({ ...a, text: a.text + asString(event.text) }));
       return;
 
     case "tool_call": {
       const toolCall = normalizeToolCall(event.toolCall);
       if (!toolCall) return;
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({
+      ctx.patchLastAssistant(key, (a) => ({
         ...a,
         toolCalls: [...a.toolCalls, toolCall],
-      })));
+      }));
       return;
     }
 
     case "tool_result":
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({
+      ctx.patchLastAssistant(key, (a) => ({
         ...a,
         toolCalls: a.toolCalls.map((t) =>
           t.id === event.toolCallId
@@ -216,61 +262,44 @@ function applyEvent(
               }
             : t,
         ),
-      })));
+      }));
       return;
 
     case "tool_error":
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({
+      ctx.patchLastAssistant(key, (a) => ({
         ...a,
         toolCalls: a.toolCalls.map((t) =>
           t.id === event.toolCallId
             ? { ...t, status: "error" as const, error: asString(event.error) || "Tool failed" }
             : t,
         ),
-      })));
+      }));
       return;
 
     case "tokens_used":
-      setSession((s) =>
-        s ? {
-          ...s,
-          tokensIn: s.tokensIn + (asOptionalNumber(event.in) ?? 0),
-          tokensOut: s.tokensOut + (asOptionalNumber(event.out) ?? 0),
-          costUsd: s.costUsd + (asOptionalNumber(event.costUsd) ?? 0),
-        } : s,
-      );
+      ctx.patchSession(key, (s) => ({
+        ...s,
+        tokensIn: s.tokensIn + (asOptionalNumber(event.in) ?? 0),
+        tokensOut: s.tokensOut + (asOptionalNumber(event.out) ?? 0),
+        costUsd: s.costUsd + (asOptionalNumber(event.costUsd) ?? 0),
+      }));
       return;
 
     case "done":
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({ ...a, status: "done" as const })));
-      setIsStreaming(false);
+      ctx.patchLastAssistant(key, (a) => ({ ...a, status: "done" as const }));
+      ctx.setSliceIsStreaming(key, false);
       return;
 
     case "error":
-      setError(asString(event.error) || "Agent stream error");
-      setMessages((prev) => _patchLastAssistant(prev, (a) => ({
+      ctx.setSliceError(key, asString(event.error) || "Agent stream error");
+      ctx.patchLastAssistant(key, (a) => ({
         ...a,
         status: "error" as const,
         error: asString(event.error) || "Agent stream error",
-      })));
-      setIsStreaming(false);
+      }));
+      ctx.setSliceIsStreaming(key, false);
       return;
   }
-}
-
-function _patchLastAssistant(
-  messages: Message[],
-  fn: (a: AssistantTurn) => AssistantTurn,
-): Message[] {
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i];
-    if (m.role === "assistant") {
-      const copy = messages.slice();
-      copy[i] = fn(m);
-      return copy;
-    }
-  }
-  return messages;
 }
 
 function normalizeToolCall(value: unknown): ToolCall | null {
