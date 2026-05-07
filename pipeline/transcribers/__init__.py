@@ -82,9 +82,15 @@ def _vexa_factory():
     return fn
 
 
+def _fwhisper_remote_factory():
+    from .fwhisper_remote import transcribe as fn
+    return fn
+
+
 register("groq", _groq_factory)
 register("faster_whisper", _faster_whisper_factory)
 register("openai_whisper", _openai_whisper_factory)
 register("openai_gpt4o", _openai_gpt4o_factory)
 register("openai_gpt4o_mini", _openai_gpt4o_factory)  # alias, model resolved internally
 register("vexa", _vexa_factory)
+register("fwhisper_remote", _fwhisper_remote_factory)
