@@ -5,6 +5,7 @@
  *   - widths in px for the 3 outer panes (Workspace is always 1fr)
  *   - collapsed flag per outer pane → render a 36px strip instead
  *   - agentVisible (whether the agent gets a column at all)
+ *   - agentFullscreen (whether the agent overlays the whole app)
  *
  * Each width is clamped to a per-pane min/max on every set so resize never
  * pushes a pane below readability or above usefulness.
@@ -28,11 +29,13 @@ interface PaneState {
   inspectorCollapsed: boolean;
   agentCollapsed: boolean;
   agentVisible: boolean;
+  agentFullscreen: boolean;
 
   setWidth: (pane: PaneId, px: number) => void;
   toggleCollapsed: (pane: PaneId) => void;
   setCollapsed: (pane: PaneId, collapsed: boolean) => void;
   setAgentVisible: (visible: boolean) => void;
+  toggleAgentFullscreen: () => void;
   resetLayout: () => void;
 }
 
@@ -54,6 +57,7 @@ export const usePaneLayout = create<PaneState>()(
       // it via the pane header's collapse button (collapses to strip) or by
       // dragging it closed.
       agentVisible: true,
+      agentFullscreen: false,
 
       setWidth: (pane, px) =>
         set((s) => {
@@ -67,17 +71,42 @@ export const usePaneLayout = create<PaneState>()(
         set((s) => {
           if (pane === "pipeline") return { ...s, pipelineCollapsed: !s.pipelineCollapsed };
           if (pane === "inspector") return { ...s, inspectorCollapsed: !s.inspectorCollapsed };
-          return { ...s, agentCollapsed: !s.agentCollapsed };
+          const collapsed = !s.agentCollapsed;
+          return {
+            ...s,
+            agentCollapsed: collapsed,
+            agentFullscreen: collapsed ? false : s.agentFullscreen,
+          };
         }),
 
       setCollapsed: (pane, collapsed) =>
         set((s) => {
           if (pane === "pipeline") return { ...s, pipelineCollapsed: collapsed };
           if (pane === "inspector") return { ...s, inspectorCollapsed: collapsed };
-          return { ...s, agentCollapsed: collapsed };
+          return {
+            ...s,
+            agentCollapsed: collapsed,
+            agentFullscreen: collapsed ? false : s.agentFullscreen,
+          };
         }),
 
-      setAgentVisible: (visible) => set({ agentVisible: visible }),
+      setAgentVisible: (visible) =>
+        set((s) => ({
+          ...s,
+          agentVisible: visible,
+          agentFullscreen: visible ? s.agentFullscreen : false,
+        })),
+
+      toggleAgentFullscreen: () =>
+        set((s) => {
+          const fullscreen = !s.agentFullscreen;
+          return {
+            ...s,
+            agentVisible: true,
+            agentCollapsed: fullscreen ? false : s.agentCollapsed,
+            agentFullscreen: fullscreen,
+          };
+        }),
 
       resetLayout: () =>
         set({
@@ -88,12 +117,13 @@ export const usePaneLayout = create<PaneState>()(
           inspectorCollapsed: false,
           agentCollapsed: false,
           agentVisible: true,
+          agentFullscreen: false,
         }),
     }),
     {
       name: "vc.layout",
       // Bump on any PANE_BOUNDS change so older snapshots get re-clamped.
-      version: 4,
+      version: 5,
       // Re-clamp persisted widths on load. Catches the case where we
       // tighten min/max bounds in code and a returning user has stale
       // out-of-range values in localStorage.
@@ -105,6 +135,7 @@ export const usePaneLayout = create<PaneState>()(
           pipelineW: clamp("pipeline", p.pipelineW ?? PANE_BOUNDS.pipeline.default),
           inspectorW: clamp("inspector", p.inspectorW ?? PANE_BOUNDS.inspector.default),
           agentW: clamp("agent", p.agentW ?? PANE_BOUNDS.agent.default),
+          agentFullscreen: false,
         };
       },
     },

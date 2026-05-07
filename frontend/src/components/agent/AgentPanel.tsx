@@ -19,6 +19,10 @@ interface Props {
   model?: string;
   /** Provider-side built-in tools to enable on this session. */
   builtinTools?: BuiltinToolName[];
+  /** Whether the pane is currently filling the viewport. */
+  fullscreen?: boolean;
+  /** Toggle the pane between docked and fullscreen layouts. */
+  onToggleFullscreen?: () => void;
 }
 
 /**
@@ -28,7 +32,14 @@ interface Props {
  * button + context chip. This component renders only the body:
  *   [ message stream (flex-1, scrollable) | suggestion chips | composer ]
  */
-export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
+export function AgentPanel({
+  jobId,
+  provider,
+  model,
+  builtinTools,
+  fullscreen = false,
+  onToggleFullscreen,
+}: Props) {
   const { session, messages, isStreaming, error, send, newSession } = useAgent({
     jobId, provider, model, builtinTools,
   });
@@ -164,6 +175,18 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
             {agentState}
           </span>
           <div className="min-w-0 flex-1" />
+          {onToggleFullscreen && (
+            <button
+              type="button"
+              onClick={onToggleFullscreen}
+              aria-label={fullscreen ? "Exit fullscreen agent" : "Fullscreen agent"}
+              aria-pressed={fullscreen}
+              title={fullscreen ? "Exit fullscreen agent" : "Fullscreen agent"}
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-sm border border-vc-border bg-vc-soft text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+            >
+              {fullscreen ? <DockIcon /> : <FullscreenIcon />}
+            </button>
+          )}
           {messages.length > 0 && (
             <button
               type="button"
@@ -211,6 +234,46 @@ export function AgentPanel({ jobId, provider, model, builtinTools }: Props) {
         onPick={handleCommand}
       />
     </div>
+  );
+}
+
+function FullscreenIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-3.5 w-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </svg>
+  );
+}
+
+function DockIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="h-3.5 w-3.5"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M9 4v5H4" />
+      <path d="M15 4v5h5" />
+      <path d="M9 20v-5H4" />
+      <path d="M15 20v-5h5" />
+    </svg>
   );
 }
 

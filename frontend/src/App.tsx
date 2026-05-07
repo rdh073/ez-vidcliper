@@ -53,9 +53,11 @@ export default function App() {
       inspectorCollapsed: s.inspectorCollapsed,
       agentCollapsed: s.agentCollapsed,
       agentVisible: s.agentVisible,
+      agentFullscreen: s.agentFullscreen,
       setWidth: s.setWidth,
       setCollapsed: s.setCollapsed,
       setAgentVisible: s.setAgentVisible,
+      toggleAgentFullscreen: s.toggleAgentFullscreen,
     })),
   );
 
@@ -350,8 +352,12 @@ export default function App() {
                 <aside
                   ref={agentRef}
                   tabIndex={-1}
-                  aria-label="Agent"
-                  className="flex min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-hidden"
+                  aria-label={layout.agentFullscreen ? "Agent fullscreen" : "Agent"}
+                  className={
+                    layout.agentFullscreen
+                      ? "fixed inset-0 z-50 flex h-screen w-screen min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-hidden"
+                      : "flex min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-hidden"
+                  }
                 >
                   <PaneHeader
                     label="Agent"
@@ -368,6 +374,8 @@ export default function App() {
                       provider={agentProvider === "auto" ? undefined : agentProvider}
                       model={agentModel || undefined}
                       builtinTools={agentBuiltinTools}
+                      fullscreen={layout.agentFullscreen}
+                      onToggleFullscreen={layout.toggleAgentFullscreen}
                     />
                   </div>
                 </aside>
@@ -392,7 +400,11 @@ export default function App() {
           {showForm ? (
             <section
               aria-label="Agent main"
-              className="flex min-h-[60vh] flex-col overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
+              className={
+                layout.agentFullscreen
+                  ? "fixed inset-0 z-50 flex h-screen w-screen flex-col overflow-hidden bg-vc-raised"
+                  : "flex min-h-[60vh] flex-col overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
+              }
             >
               <AgentPanel
                 key={`compact-main::${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
@@ -400,6 +412,8 @@ export default function App() {
                 provider={agentProvider === "auto" ? undefined : agentProvider}
                 model={agentModel || undefined}
                 builtinTools={agentBuiltinTools}
+                fullscreen={layout.agentFullscreen}
+                onToggleFullscreen={layout.toggleAgentFullscreen}
               />
             </section>
           ) : (
@@ -419,13 +433,21 @@ export default function App() {
               accessible during/after a run. When showForm is true the agent
               is already the main slot, so no second instance. */}
           {!showForm && layout.agentVisible && (
-            <section className="min-h-[560px] overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised">
+            <section
+              className={
+                layout.agentFullscreen
+                  ? "fixed inset-0 z-50 flex h-screen w-screen flex-col overflow-hidden bg-vc-raised"
+                  : "min-h-[560px] overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
+              }
+            >
               <AgentPanel
                 key={`compact-aux::${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
                 jobId={activeJobId}
                 provider={agentProvider === "auto" ? undefined : agentProvider}
                 model={agentModel || undefined}
                 builtinTools={agentBuiltinTools}
+                fullscreen={layout.agentFullscreen}
+                onToggleFullscreen={layout.toggleAgentFullscreen}
               />
             </section>
           )}
