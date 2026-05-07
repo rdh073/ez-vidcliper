@@ -173,10 +173,25 @@ export function SearchableCombobox({
         aria-expanded={open}
         aria-haspopup="listbox"
         aria-controls={listboxId}
-        className={`flex items-center gap-1 rounded-sm border border-vc-border bg-vc-sunken pr-1 transition focus-within:border-vc-accent ${
+        className={`flex items-center gap-1 rounded-sm border border-vc-border bg-vc-sunken pl-2 pr-1 transition focus-within:border-vc-accent ${
           disabled ? "cursor-not-allowed opacity-50" : ""
         }`}
       >
+        <svg
+          aria-hidden="true"
+          width="13"
+          height="13"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          className="shrink-0 text-vc-muted"
+        >
+          <circle cx="11" cy="11" r="7" />
+          <path d="m21 21-4.3-4.3" />
+        </svg>
         <input
           ref={inputRef}
           type="text"
@@ -193,8 +208,14 @@ export function SearchableCombobox({
           spellCheck={false}
           aria-autocomplete="list"
           aria-activedescendant={activeId}
-          className="min-w-0 flex-1 bg-transparent px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:outline-hidden disabled:cursor-not-allowed"
+          title="Type to search"
+          className="min-w-0 flex-1 bg-transparent px-1.5 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:outline-hidden disabled:cursor-not-allowed"
         />
+        {!open && !value && (
+          <span className="hidden shrink-0 font-mono text-[10px] text-vc-faint sm:inline">
+            type to search
+          </span>
+        )}
         {value && !disabled && (
           <button
             type="button"
@@ -221,11 +242,12 @@ export function SearchableCombobox({
       </div>
 
       {open && (
+        <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-md border border-vc-border bg-vc-raised shadow-lg">
         <ul
           ref={listRef}
           id={listboxId}
           role="listbox"
-          className="absolute left-0 right-0 top-full z-30 mt-1 max-h-64 overflow-y-auto rounded-md border border-vc-border bg-vc-raised py-1 shadow-lg"
+          className="max-h-64 overflow-y-auto py-1"
         >
           {filtered.length === 0 ? (
             <li className="px-2 py-1.5 font-mono text-[11.5px] text-vc-muted">
@@ -283,6 +305,14 @@ export function SearchableCombobox({
             })
           )}
         </ul>
+        <div
+          aria-hidden="true"
+          className="flex items-center justify-between gap-2 border-t border-vc-divider bg-vc-sunken/50 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-vc-faint"
+        >
+          <span>Type to search</span>
+          <span className="hidden sm:inline">↑↓ navigate · Enter select · Esc close</span>
+        </div>
+        </div>
       )}
     </div>
   );
