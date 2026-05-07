@@ -1498,3 +1498,269 @@ def test_stub_runtime_skips_tool_demo_when_no_tools():
 
     events = asyncio.run(collect())
     assert all(getattr(e, "type", "") not in ("tool_call", "tool_result") for e in events)
+
+
+# ── Multimodal attachments ────────────────────────────────────────────────────
+
+def _b64(data: bytes) -> str:
+    import base64
+    return base64.b64encode(data).decode("ascii")
+
+
+def test_attachment_schema_requires_exactly_one_source():
+    from pydantic import ValidationError
+    from backend.schemas import Attachment
+
+    # Both set → reject.
+    with pytest.raises(ValidationError):
+        Attachment(kind="image", url="https://x/y.png", data_base64=_b64(b"x"), media_type="image/png")
+    # Neither set → reject.
+    with pytest.raises(ValidationError):
+        Attachment(kind="image")
+    # data_base64 without media_type → reject.
+    with pytest.raises(ValidationError):
+        Attachment(kind="image", data_base64=_b64(b"x"))
+
+
+def test_send_message_rejects_attachment_kind_not_supported_by_provider(client):
+    """Anthropic doesn't ingest video; sending a VideoUrl turn should 422
+    BEFORE we persist anything."""
+    c, store = client
+    sid = c.post("/agent/sessions", json={
+        "provider": "claude_oauth",
+        "model": "claude-sonnet-4-6",
+    }).json()["id"]
+
+    r = c.post(f"/agent/sessions/{sid}/messages", json={
+        "text": "what's in this video?",
+        "attachments": [{"kind": "video", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"}],
+    })
+    assert r.status_code == 422
+    assert "video" in r.json()["detail"].lower()
+    # Nothing persisted.
+    assert store.get_agent_messages(sid) == []
+
+
+def test_send_message_persists_attachments_into_content_json(client):
+    c, store = client
+    sid = c.post("/agent/sessions", json={
+        "provider": "gemini",
+        "model": "gemini-2.5-flash",
+    }).json()["id"]
+
+    payload = {
+        "text": "describe this",
+        "attachments": [
+            {"kind": "image", "url": "https://x/y.png"},
+            {"kind": "document", "data_base64": _b64(b"%PDF-fake"),
+             "media_type": "application/pdf", "filename": "spec.pdf"},
+        ],
+    }
+    r = c.post(f"/agent/sessions/{sid}/messages", json=payload)
+    assert r.status_code == 202
+
+    rows = store.get_agent_messages(sid)
+    assert len(rows) == 1
+    saved = rows[0]["content"]["attachments"]
+    assert [a["kind"] for a in saved] == ["image", "document"]
+    assert saved[0]["url"] == "https://x/y.png"
+    assert saved[1]["media_type"] == "application/pdf"
+    assert saved[1]["filename"] == "spec.pdf"
+
+
+def test_provider_catalog_exposes_multimodal_support(client, tmp_path, monkeypatch):
+    """Frontend reads `multimodal_support` to gate the composer's attachment
+    picker. Anthropic providers get image+document; Gemini gets the full set."""
+    c, _ = client
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+    monkeypatch.setenv("XAI_API_KEY", "fake-xai")
+    monkeypatch.setenv("GEMINI_API_KEY", "fake-gemini")
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
+    creds = tmp_path / "creds.json"
+    creds.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
+    _model_catalog_cache.clear()
+
+    r = c.get("/agent/providers")
+    assert r.status_code == 200
+    by_id = {p["id"]: p for p in r.json()["providers"]}
+
+    assert by_id["claude_oauth"]["multimodal_support"] == ["document", "image"]
+    assert by_id["openai"]["multimodal_support"] == ["audio", "document", "image"]
+    assert by_id["gemini"]["multimodal_support"] == ["audio", "document", "image", "video"]
+    assert by_id["xai"]["multimodal_support"] == ["image"]
+    assert by_id["deepseek"]["multimodal_support"] == []
+
+
+def test_build_attachment_parts_url_form_resolves_to_pydantic_ai_classes():
+    from backend.agent.runtime import _build_attachment_parts
+
+    parts = _build_attachment_parts([
+        {"kind": "image", "url": "https://x/y.png"},
+        {"kind": "audio", "url": "https://x/y.mp3"},
+        {"kind": "video", "url": "https://www.youtube.com/watch?v=dQw4w9WgXcQ"},
+        {"kind": "document", "url": "https://x/y.pdf"},
+    ])
+    assert [type(p).__name__ for p in parts] == [
+        "ImageUrl", "AudioUrl", "VideoUrl", "DocumentUrl",
+    ]
+    assert parts[2].url.endswith("dQw4w9WgXcQ")  # YouTube URL passthrough
+
+
+def test_build_attachment_parts_inline_form_decodes_base64_into_binary_content():
+    from backend.agent.runtime import _build_attachment_parts
+
+    raw = b"%PDF-fake-bytes"
+    parts = _build_attachment_parts([
+        {"kind": "document", "data_base64": _b64(raw), "media_type": "application/pdf"},
+    ])
+    assert len(parts) == 1
+    assert type(parts[0]).__name__ == "BinaryContent"
+    assert parts[0].data == raw
+    assert parts[0].media_type == "application/pdf"
+
+
+def test_build_attachment_parts_rejects_shape_errors():
+    from backend.agent.runtime import _build_attachment_parts
+
+    # Unknown kind.
+    with pytest.raises(ValueError, match="unknown attachment kind"):
+        _build_attachment_parts([{"kind": "hologram", "url": "https://x/y"}])
+    # Neither url nor data_base64.
+    with pytest.raises(ValueError, match="missing url or data_base64"):
+        _build_attachment_parts([{"kind": "image"}])
+    # Both set (route validates at schema layer, but the helper double-checks).
+    with pytest.raises(ValueError, match="both url and data_base64"):
+        _build_attachment_parts([{
+            "kind": "image", "url": "https://x/y.png",
+            "data_base64": _b64(b"x"), "media_type": "image/png",
+        }])
+    # data_base64 without media_type.
+    with pytest.raises(ValueError, match="missing media_type"):
+        _build_attachment_parts([{"kind": "image", "data_base64": _b64(b"x")}])
+    # Malformed base64.
+    with pytest.raises(ValueError, match="malformed base64"):
+        _build_attachment_parts([{
+            "kind": "image", "data_base64": "!!!nope!!!", "media_type": "image/png",
+        }])
+
+
+def test_history_replay_rebuilds_list_shape_user_prompt_for_attachments():
+    """A past user turn that carried an image must come back as a
+    UserPromptPart with list-shape content [text, ImageUrl(...)] so the
+    model sees the attachment in the conversation history, not just the
+    new turn."""
+    from backend.agent.runtime import _history_to_pydantic_ai_messages
+
+    history = [
+        {"role": "user", "content": {
+            "text": "what's in this?",
+            "attachments": [{"kind": "image", "url": "https://x/y.png"}],
+        }},
+        {"role": "assistant", "content": {"text": "a logo"}},
+    ]
+    msgs = _history_to_pydantic_ai_messages(history)
+    assert len(msgs) == 2
+    user_msg = msgs[0]
+    user_part = user_msg.parts[0]
+    assert isinstance(user_part.content, list)
+    assert user_part.content[0] == "what's in this?"
+    assert type(user_part.content[1]).__name__ == "ImageUrl"
+
+
+def test_history_replay_drops_malformed_attachments_keeps_text():
+    """A historic turn with a broken attachment shouldn't bail the whole
+    replay — its text should still come through so the model has context."""
+    from backend.agent.runtime import _history_to_pydantic_ai_messages
+
+    history = [
+        {"role": "user", "content": {
+            "text": "hi",
+            "attachments": [{"kind": "bogus", "url": "x"}],
+        }},
+    ]
+    msgs = _history_to_pydantic_ai_messages(history)
+    assert len(msgs) == 1
+    assert msgs[0].parts[0].content == "hi"
+
+
+def test_runtime_passes_attachments_through_to_pydantic_ai_iter(monkeypatch):
+    """End-to-end: stream() with attachments calls agent.iter() with a
+    list-shape user_prompt that includes the converted parts.
+
+    We stub pydantic-ai's Agent so the test is hermetic — no network, no
+    provider key required."""
+    import asyncio
+    from backend.agent.runtime import LiveAgentRuntime, AgentRunDeps
+
+    captured: dict = {}
+
+    class FakeRun:
+        def __init__(self, prompt):
+            captured["user_prompt"] = prompt
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        def __aiter__(self): return self
+        async def __anext__(self): raise StopAsyncIteration
+        def usage(self):
+            class U: request_tokens = 0; response_tokens = 0
+            return U()
+
+    class FakeAgent:
+        def __init__(self, model, **kw): pass
+        def iter(self, prompt, **kw):
+            return FakeRun(prompt)
+
+    class FakeTool:
+        @classmethod
+        def from_schema(cls, **kw): return None
+
+    def fake_import_pydantic_ai():
+        import sys, types
+        mod = types.ModuleType("pydantic_ai")
+        mod.Agent = FakeAgent
+        mod.Tool = FakeTool
+        from pydantic_ai import (  # noqa: F401  re-export real classes
+            ImageUrl, AudioUrl, VideoUrl, DocumentUrl, BinaryContent,
+        )
+        return mod
+
+    # Patch the in-function import so stream() sees the fake Agent. The
+    # runtime imports pydantic_ai inside stream(), so patching sys.modules
+    # before the call reaches both the import-and-build path AND the
+    # _run_agent_streaming path.
+    real_pa = __import__("pydantic_ai")
+    fake_pa = type(real_pa)("pydantic_ai")
+    fake_pa.Agent = FakeAgent
+    fake_pa.Tool = FakeTool
+    fake_pa.ImageUrl = real_pa.ImageUrl
+    fake_pa.AudioUrl = real_pa.AudioUrl
+    fake_pa.VideoUrl = real_pa.VideoUrl
+    fake_pa.DocumentUrl = real_pa.DocumentUrl
+    fake_pa.BinaryContent = real_pa.BinaryContent
+    fake_pa.WebSearchTool = real_pa.WebSearchTool
+    fake_pa.WebFetchTool = real_pa.WebFetchTool
+    monkeypatch.setitem(__import__("sys").modules, "pydantic_ai", fake_pa)
+
+    rt = LiveAgentRuntime()
+
+    async def run():
+        events = []
+        async for ev in rt.stream(
+            user_text="describe",
+            history=[],
+            provider="gemini",
+            model="gemini-2.5-flash",
+            tools=[],
+            deps=AgentRunDeps(allow_tools=False),
+            attachments=[{"kind": "image", "url": "https://x/y.png"}],
+        ):
+            events.append(ev)
+        return events
+
+    asyncio.run(run())
+    prompt = captured["user_prompt"]
+    assert isinstance(prompt, list)
+    assert prompt[0] == "describe"
+    assert type(prompt[1]).__name__ == "ImageUrl"
