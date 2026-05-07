@@ -327,6 +327,18 @@ SETTINGS_META: dict[str, dict[str, str]] = {
 }
 
 
+# Model-key → provider-key dependencies. The frontend uses this to render
+# CLIPER_LLM_MODEL / CLIPER_PROMPT_REFINER_MODEL as a <select> driven by
+# whichever provider is currently drafted-or-resolved in the linked
+# provider key. The static option list lives in `models_by_provider` on
+# the response root (computed per-request so live fetches for
+# openai/gemini/openrouter are honored).
+MODEL_KEY_LINKS: dict[str, str] = {
+    "CLIPER_LLM_MODEL":            "CLIPER_LLM_PROVIDER",
+    "CLIPER_PROMPT_REFINER_MODEL": "CLIPER_PROMPT_REFINER_PROVIDER",
+}
+
+
 RELEVANCE_BY_KEY: dict[str, dict[str, list[str]]] = {
     "CLIPER_FW_MODEL":    {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
     "CLIPER_FW_DEVICE":   {"CLIPER_TRANSCRIBER": ["faster_whisper"]},
@@ -435,6 +447,20 @@ def _filter_transcriber_options(
             entry["unconfigured"] = "1"
         out.append(entry)
     return out
+
+
+def _models_by_provider() -> dict[str, list[str]]:
+    """Curated `{provider: [model_id, ...]}` map for the model dropdowns.
+
+    Lazily-imports the agent route so this module stays loadable even if
+    the agent runtime fails to initialise; on failure, returns an empty
+    map and the frontend falls back to plain free-text input.
+    """
+    try:
+        from .agent import provider_models_map
+        return provider_models_map()
+    except Exception:
+        return {}
 
 
 def _provider_configured(provider: str, settings) -> bool:
@@ -591,6 +617,8 @@ def get_settings_route() -> dict[str, Any]:
         "health":   _resolve_health(),
         "allowed_patch_keys": sorted(ALLOWED_PATCH_KEYS),
         "relevance": RELEVANCE_BY_KEY,
+        "model_key_links":    MODEL_KEY_LINKS,
+        "models_by_provider": _models_by_provider(),
     }
 
 

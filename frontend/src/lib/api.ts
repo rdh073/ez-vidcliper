@@ -253,6 +253,14 @@ export interface SettingsResponse {
   health: SettingsHealth;
   allowed_patch_keys: string[];
   relevance: SettingsRelevance;
+  /** Map model-key → provider-key. Tells the UI that CLIPER_LLM_MODEL's
+   *  option list is driven by CLIPER_LLM_PROVIDER's value (drafted or
+   *  resolved). Empty/missing entry = free-text input. */
+  model_key_links: Record<string, string>;
+  /** `{provider_id: [model_id, ...]}` curated model lists. Used to
+   *  populate the model dropdown for whichever provider is selected.
+   *  Live-fetched for openai / gemini / openrouter; static for others. */
+  models_by_provider: Record<string, string[]>;
 }
 
 export interface SettingsPatchResponse extends SettingsResponse {

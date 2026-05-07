@@ -465,6 +465,20 @@ def _provider_catalog() -> list[AgentProviderSpec]:
     return specs
 
 
+def provider_models_map() -> dict[str, list[str]]:
+    """Public surface: ``{provider_id: [model_id, ...]}`` for every known provider.
+
+    Used by the settings route to power the CLIPER_LLM_MODEL dropdown so the
+    user sees a curated list (with live fetches for openai / gemini /
+    openrouter) instead of typing model ids by hand. Unlike :func:`_provider_catalog`
+    this returns ALL providers in the static catalog regardless of whether
+    their key is set — the settings UI uses it as a lookup table keyed off
+    whatever provider the user has drafted in the dropdown, and an
+    unconfigured provider can still have its model list previewed.
+    """
+    return {spec.id: list(_models_for_provider(spec)) for spec in _PROVIDER_CATALOG}
+
+
 def _models_for_provider(spec: AgentProviderSpec) -> list[str]:
     fallback = list(spec.models)
     fetcher = {

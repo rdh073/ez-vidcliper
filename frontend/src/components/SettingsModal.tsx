@@ -110,6 +110,33 @@ export function SettingsModal({ open, onClose }: Props) {
     return "";
   }
 
+  // For model-keys (CLIPER_LLM_MODEL etc.), build the dropdown options
+  // from the catalog of the currently-selected provider. The catalog is
+  // keyed off whatever the user has drafted in the linked provider key
+  // (or the resolved value if untouched), so toggling the provider
+  // immediately re-populates the model list before save.
+  //
+  // Falls through to the entry's static `options` (none for model keys
+  // by default, so the field renders as free-text input) when:
+  //   - the link map is missing or empty
+  //   - the linked provider has no curated model list
+  // Custom values: if the current effective value isn't in the catalog,
+  // it's injected at the top so the user keeps their choice visible.
+  function entryWithModelOptions(entry: SettingsEntry): SettingsEntry {
+    if (!data) return entry;
+    const providerKey = data.model_key_links?.[entry.key];
+    if (!providerKey) return entry;
+    const provider = effectiveValue(providerKey);
+    if (!provider) return entry;
+    const catalog = data.models_by_provider?.[provider] ?? [];
+    if (catalog.length === 0) return entry;
+    const current = fieldValue(entry).trim();
+    const ids = current && !catalog.includes(current)
+      ? [current, ...catalog]
+      : catalog;
+    return { ...entry, options: ids };
+  }
+
   function isRelevant(key: string): boolean {
     if (!data) return true;
     const rules = data.relevance[key];
@@ -262,13 +289,16 @@ export function SettingsModal({ open, onClose }: Props) {
 
                 {sectionId === "providers" ? (
                   <ProviderSubgroups
-                    entries={entries.filter((e) => isRelevant(e.key))}
+                    entries={entries
+                      .filter((e) => isRelevant(e.key))
+                      .map(entryWithModelOptions)}
                     fieldValue={fieldValue}
                     onChange={updateField}
                   />
                 ) : (
                   entries
                     .filter((entry) => isRelevant(entry.key))
+                    .map(entryWithModelOptions)
                     .map((entry) => (
                       <SettingRow
                         key={entry.key}
