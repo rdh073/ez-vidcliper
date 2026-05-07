@@ -2,11 +2,231 @@
  * Long-session creator-tool theme: off-black bg, one lavender accent,
  * AA contrast on every text token, prefers-reduced-motion honored globally.
  */
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap')
+layer(base);
 
-@tailwind base;
-@tailwind components;
-@tailwind utilities;
+@import 'tailwindcss';
+
+@theme {
+  --color-vc-bg: #0e0e12;
+  --color-vc-soft: #13131a;
+  --color-vc-panel: #15151b;
+  --color-vc-raised: #1c1c24;
+  --color-vc-sunken: #0a0a0e;
+  --color-vc-paneHeader: #13131a;
+  --color-vc-border: #262630;
+  --color-vc-borderStrong: #3a3a48;
+  --color-vc-divider: #1f1f28;
+  --color-vc-dividerActive: #9d7bff;
+  --color-vc-text: #f2f2f5;
+  --color-vc-body: #d4d4da;
+  --color-vc-muted: #9f9fab;
+  --color-vc-faint: #6b6b78;
+  --color-vc-accent: #9d7bff;
+  --color-vc-accentHover: #b59cff;
+  --color-vc-accentFg: #0e0e12;
+  --color-vc-accentSoft: rgba(157, 123, 255, 0.12);
+  --color-vc-gutterRule: rgba(157, 123, 255, 0.22);
+  --color-vc-success: #3fb984;
+  --color-vc-warn: #e0a663;
+  --color-vc-error: #e26471;
+  --color-vc-vital: #e26471;
+  --color-vc-score: #e0a663;
+  --color-vc-progress: #9d7bff;
+
+  --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
+  --font-display: 'Inter Tight', Inter, ui-sans-serif, system-ui;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+  --font-serif: 'Instrument Serif', ui-serif, Georgia, serif;
+
+  --text-caption: 12px;
+  --text-caption--line-height: 1.5;
+  --text-caption--letter-spacing: 0.01em;
+  --text-body-sm: 13px;
+  --text-body-sm--line-height: 1.5;
+  --text-body: 14px;
+  --text-body--line-height: 1.55;
+  --text-body-lg: 16px;
+  --text-body-lg--line-height: 1.55;
+  --text-subhead: 18px;
+  --text-subhead--line-height: 1.4;
+  --text-subhead--letter-spacing: -0.005em;
+  --text-heading: 24px;
+  --text-heading--line-height: 1.25;
+  --text-heading--letter-spacing: -0.01em;
+  --text-heading-lg: 32px;
+  --text-heading-lg--line-height: 1.2;
+  --text-heading-lg--letter-spacing: -0.015em;
+  --text-display: 48px;
+  --text-display--line-height: 1.05;
+  --text-display--letter-spacing: -0.025em;
+
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --radius-lg: 14px;
+  --radius-xl: 24px;
+  --radius-vc: 8px;
+
+  --shadow-vc-flat: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --shadow-vc-pop: 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.3);
+  --shadow-vc: 0 8px 24px rgba(0, 0, 0, 0.4), 0 2px 6px rgba(0, 0, 0, 0.3);
+
+  --default-transition-duration: 150ms;
+  --transition-duration-slow: 200ms;
+
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
+
+  --container-prose: 70ch;
+
+  @keyframes fadeIn {
+    0% {
+      opacity: 0;
+    }
+    100% {
+      opacity: 1;
+    }
+  }
+}
+
+/*
+  The default border color has changed to `currentcolor` in Tailwind CSS v4,
+  so we've added these compatibility styles to make sure everything still
+  looks the same as it did with Tailwind CSS v3.
+
+  If we ever want to remove these styles, we need to add an explicit border
+  color utility to any element that depends on these defaults.
+*/
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-gray-200, currentcolor);
+  }
+}
+
+@utility vc-stage-gradient {
+  /* Workspace background — a whisper of accent at top-right, not a demo. */
+  background:
+    radial-gradient(
+      circle at 92% -10%,
+      rgba(157, 123, 255, 0.06),
+      transparent 38rem
+    ),
+    #0e0e12;
+}
+
+@utility vc-tabular {
+  font-feature-settings:
+    'tnum' 1,
+    'lnum' 1;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+@utility vc-splitter {
+  /* Pane splitter — 6px visual + invisible padding that extends the hit
+   * area to ~22px so it's reachable on mouse, touch, and keyboard. */
+  position: relative;
+  width: 6px;
+  cursor: col-resize;
+  user-select: none;
+  flex-shrink: 0;
+  touch-action: none;
+  &::before {
+    /* invisible 8px hit-area extension on each side */
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -8px;
+    right: -8px;
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 2px;
+    right: 2px;
+    background: #1f1f28;
+    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  &:hover::after {
+    background: #3a3a48;
+  }
+  &[data-active='true']::after {
+    background: #9d7bff;
+  }
+  &:focus-visible::after {
+    background: #9d7bff;
+  }
+  &:focus-visible {
+    outline: none; /* outline replaced by the ::after fill */
+  }
+}
+
+@utility vc-pane-header {
+  /* Pane header chyron — 36px, monospace caps, faint label */
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  background: #13131a;
+  border-bottom: 1px solid #1f1f28;
+  font-family: 'JetBrains Mono', ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: #6b6b78;
+  flex-shrink: 0;
+}
+
+@utility vc-pane-strip {
+  /* Collapsed-pane strip — 36px wide, vertical rotated label */
+  width: 36px;
+  height: 100%;
+  background: #15151b;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
+  &:hover {
+    background: #1c1c24;
+  }
+  & > span {
+    writing-mode: vertical-rl;
+    transform: rotate(180deg);
+    font-family: 'JetBrains Mono', ui-monospace, monospace;
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    text-transform: uppercase;
+    color: #6b6b78;
+    transition: color 150ms cubic-bezier(0.2, 0, 0, 1);
+  }
+  &:hover > span {
+    color: #f2f2f5;
+  }
+}
+
+@utility vc-pill {
+  /* Status pill base — every consumer must compose icon + label */
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 8px;
+  border-radius: 9999px;
+  font-size: 12px;
+  line-height: 1.5;
+  font-weight: 500;
+  border: 1px solid currentColor;
+  background: transparent;
+}
 
 @layer base {
   :root { color-scheme: dark; }
@@ -55,118 +275,15 @@
   .vc-scroll { scrollbar-gutter: stable; }
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
 @layer utilities {
-  /* Workspace background — a whisper of accent at top-right, not a demo. */
-  .vc-stage-gradient {
-    background:
-      radial-gradient(circle at 92% -10%, rgba(157, 123, 255, 0.06), transparent 38rem),
-      #0E0E12;
-  }
-  .vc-tabular {
-    font-feature-settings: 'tnum' 1, 'lnum' 1;
-    font-variant-numeric: tabular-nums lining-nums;
-  }
-
-  /* Pane splitter — 6px visual + invisible padding that extends the hit
-   * area to ~22px so it's reachable on mouse, touch, and keyboard. */
-  .vc-splitter {
-    position: relative;
-    width: 6px;
-    cursor: col-resize;
-    user-select: none;
-    flex-shrink: 0;
-    touch-action: none;
-  }
-  .vc-splitter::before {
-    /* invisible 8px hit-area extension on each side */
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: -8px;
-    right: -8px;
-  }
-  .vc-splitter::after {
-    content: "";
-    position: absolute;
-    top: 0;
-    bottom: 0;
-    left: 2px;
-    right: 2px;
-    background: #1F1F28;
-    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
-  }
-  .vc-splitter:hover::after        { background: #3A3A48; }
-  .vc-splitter[data-active="true"]::after,
-  .vc-splitter:focus-visible::after { background: #9D7BFF; }
-  .vc-splitter:focus-visible {
-    outline: none; /* outline replaced by the ::after fill */
-  }
-
-  /* Pane header chyron — 36px, monospace caps, faint label */
-  .vc-pane-header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    height: 36px;
-    padding: 0 10px 0 12px;
-    background: #13131A;
-    border-bottom: 1px solid #1F1F28;
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
-    font-size: 11px;
-    font-weight: 500;
-    line-height: 1;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: #6B6B78;
-    flex-shrink: 0;
-  }
-
-  /* Collapsed-pane strip — 36px wide, vertical rotated label */
-  .vc-pane-strip {
-    width: 36px;
-    height: 100%;
-    background: #15151B;
-    cursor: pointer;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
-  }
-  .vc-pane-strip:hover { background: #1C1C24; }
-  .vc-pane-strip > span {
-    writing-mode: vertical-rl;
-    transform: rotate(180deg);
-    font-family: 'JetBrains Mono', ui-monospace, monospace;
-    font-size: 10px;
-    font-weight: 500;
-    letter-spacing: 0.18em;
-    text-transform: uppercase;
-    color: #6B6B78;
-    transition: color 150ms cubic-bezier(0.2, 0, 0, 1);
-  }
-  .vc-pane-strip:hover > span { color: #F2F2F5; }
-
-  /* Status pill base — every consumer must compose icon + label */
-  .vc-pill {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 2px 8px;
-    border-radius: 9999px;
-    font-size: 12px;
-    line-height: 1.5;
-    font-weight: 500;
-    border: 1px solid currentColor;
-    background: transparent;
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
   }
 }

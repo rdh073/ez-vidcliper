@@ -81,7 +81,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
       onSubmit={(e) => { e.preventDefault(); submit(); }}
       // Gradient join replaces a hard top border so the composer reads as
       // an extension of the stream rather than a separate panel.
-      className="bg-gradient-to-b from-vc-raised/0 to-vc-bg px-3 pb-3 pt-2"
+      className="bg-linear-to-b from-vc-raised/0 to-vc-bg px-3 pb-3 pt-2"
     >
       <div className="rounded-md border border-vc-border bg-vc-sunken transition-colors focus-within:border-vc-accent">
         <textarea
@@ -95,7 +95,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
           disabled={disabled}
           aria-label="Message agent"
           data-agent-composer="true"
-          className="block w-full resize-none bg-transparent px-3 py-2 text-[14px] leading-[1.55] text-vc-text placeholder:text-vc-muted focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className="block w-full resize-none bg-transparent px-3 py-2 text-[14px] leading-[1.55] text-vc-text placeholder:text-vc-muted focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-60"
           style={{ minHeight: `${MIN_PX}px`, maxHeight: `${MAX_PX}px` }}
         />
 

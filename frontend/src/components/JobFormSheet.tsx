@@ -64,7 +64,7 @@ export function JobFormSheet({ open, onClose, title = "New job", children }: Pro
       role="dialog"
       aria-modal="true"
       aria-labelledby="job-form-sheet-title"
-      className="fixed inset-0 z-50 flex items-stretch justify-center bg-vc-bg/80 backdrop-blur-sm motion-safe:animate-[fadeIn_120ms_ease-out] sm:items-start sm:py-8"
+      className="fixed inset-0 z-50 flex items-stretch justify-center bg-vc-bg/80 backdrop-blur-xs motion-safe:animate-[fadeIn_120ms_ease-out] sm:items-start sm:py-8"
       onMouseDown={(e) => {
         // Backdrop clicks close. Inner clicks bubble through stopPropagation
         // on the sheet itself, so this handler only fires on the backdrop.

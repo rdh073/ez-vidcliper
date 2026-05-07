@@ -66,7 +66,7 @@ export function ClipCard({ clip, onUpdated }: ClipCardProps) {
         isSelected ? "border-vc-accent shadow-vc" : "border-vc-border"
       }`}
     >
-      <div className="aspect-[9/16] overflow-hidden rounded-md bg-vc-soft">
+      <div className="aspect-9/16 overflow-hidden rounded-md bg-vc-soft">
         <video
           src={api.clipFileUrl(clip.id, "mp4")}
           poster={

@@ -27,7 +27,7 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
 
   return (
     <details className="group mt-3 rounded-sm bg-vc-soft/60 hover:bg-vc-soft [&>summary::-webkit-details-marker]:hidden">
-      <summary className="flex cursor-pointer select-none items-center gap-2 px-2 py-1 font-mono text-[12.5px] leading-[1.5]">
+      <summary className="flex cursor-pointer select-none items-center gap-2 px-2 py-1 font-mono text-[12.5px] leading-normal">
         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotTone}`} />
         <span className="shrink-0 text-vc-text">{name}</span>
         {argsSummary && (
@@ -64,7 +64,7 @@ function Block({ label, body }: { label: string; body: string }) {
       <p className="mb-1 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-muted">
         {label}
       </p>
-      <pre className="overflow-x-auto rounded-sm bg-vc-bg px-2 py-1.5 font-mono text-[12px] leading-[1.5] text-vc-muted">
+      <pre className="overflow-x-auto rounded-sm bg-vc-bg px-2 py-1.5 font-mono text-[12px] leading-normal text-vc-muted">
         {body}
       </pre>
     </div>

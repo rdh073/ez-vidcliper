@@ -65,7 +65,7 @@ export function MessageStream({ messages, isStreaming }: Props) {
         <button
           type="button"
           onClick={jumpToBottom}
-          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-vc-border bg-vc-soft/95 px-3 py-1 text-[11px] font-medium text-vc-muted backdrop-blur transition hover:border-vc-borderStrong hover:text-vc-text"
+          className="absolute bottom-3 left-1/2 -translate-x-1/2 rounded-full border border-vc-border bg-vc-soft/95 px-3 py-1 text-[11px] font-medium text-vc-muted backdrop-blur-sm transition hover:border-vc-borderStrong hover:text-vc-text"
         >
           Scroll to latest
         </button>

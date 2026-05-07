@@ -228,7 +228,7 @@ export default function App() {
               ref={pipelineRef}
               tabIndex={-1}
               aria-label="Pipeline"
-              className="flex min-h-0 min-w-0 flex-col bg-vc-panel focus:outline-none"
+              className="flex min-h-0 min-w-0 flex-col bg-vc-panel focus:outline-hidden"
             >
               <PaneHeader
                 label="Pipeline"
@@ -255,7 +255,7 @@ export default function App() {
             ref={workspaceRef}
             tabIndex={-1}
             aria-label="Workspace"
-            className="vc-stage-gradient flex min-h-0 min-w-0 flex-col focus:outline-none"
+            className="vc-stage-gradient flex min-h-0 min-w-0 flex-col focus:outline-hidden"
           >
             <PaneHeader label="Workspace" />
             <div className="flex-1 space-y-4 overflow-auto p-6">
@@ -303,7 +303,7 @@ export default function App() {
               ref={inspectorRef}
               tabIndex={-1}
               aria-label="Inspector"
-              className="flex min-h-0 min-w-0 flex-col bg-vc-panel focus:outline-none"
+              className="flex min-h-0 min-w-0 flex-col bg-vc-panel focus:outline-hidden"
             >
               <PaneHeader
                 label="Inspector"
@@ -337,7 +337,7 @@ export default function App() {
                   ref={agentRef}
                   tabIndex={-1}
                   aria-label="Agent"
-                  className="flex min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-none"
+                  className="flex min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-hidden"
                 >
                   <PaneHeader
                     label="Agent"
