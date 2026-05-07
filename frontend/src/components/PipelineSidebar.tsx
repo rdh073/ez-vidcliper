@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { deriveStages, type StageItem } from "../lib/pipeline-stages";
 import type { Job } from "../types";
+import { JobStatusPill } from "./JobStatusPill";
 
 interface Props {
   onSelectJob: (id: string) => void;
@@ -128,20 +129,14 @@ function MiniStat({ label, value }: { label: string; value: string }) {
   );
 }
 
-// Job history
-
-const JOB_STATUS_COLOR: Record<Job["status"], string> = {
-  queued: "text-vc-faint",
-  processing: "text-vc-progress",
-  completed: "text-vc-success",
-  failed: "text-vc-error",
-};
+// Job history — left rail color hint reinforces the status pill (still a
+// secondary signal; the pill carries icon + text + color as the primary).
 
 const JOB_STATUS_BORDER: Record<Job["status"], string> = {
-  queued: "border-l-vc-faint/50",
-  processing: "border-l-vc-progress",
-  completed: "border-l-vc-success",
-  failed: "border-l-vc-error",
+  queued:     "border-l-vc-muted/50",
+  processing: "border-l-vc-accent",
+  completed:  "border-l-vc-success",
+  failed:     "border-l-vc-error",
 };
 
 function JobHistorySection({
@@ -213,9 +208,7 @@ function JobHistorySection({
                       <span className="truncate font-mono text-[0.7rem] text-vc-muted">
                         {j.id.slice(0, 10)}
                       </span>
-                      <span className={`text-[0.62rem] uppercase ${JOB_STATUS_COLOR[j.status]}`}>
-                        {j.status}
-                      </span>
+                      <JobStatusPill status={j.status} size="xs" />
                     </div>
                     <p className="mt-1 truncate text-xs text-vc-text">{j.source}</p>
                     <p className="mt-0.5 font-mono text-[0.62rem] text-vc-faint">

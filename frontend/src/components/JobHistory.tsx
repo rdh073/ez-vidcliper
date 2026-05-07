@@ -1,17 +1,11 @@
 import type { Job } from "../types";
+import { JobStatusPill } from "./JobStatusPill";
 
 interface JobHistoryProps {
   jobs: Job[];
   activeId: string | null;
   onSelect: (id: string) => void;
 }
-
-const STATUS_COLOR: Record<Job["status"], string> = {
-  queued: "text-vc-faint",
-  processing: "text-vc-progress",
-  completed: "text-vc-success",
-  failed: "text-vc-error",
-};
 
 export function JobHistory({ jobs, activeId, onSelect }: JobHistoryProps) {
   return (
@@ -42,9 +36,7 @@ export function JobHistory({ jobs, activeId, onSelect }: JobHistoryProps) {
                   <span className="truncate font-mono text-[0.7rem] text-vc-muted">
                     {j.id.slice(0, 10)}
                   </span>
-                  <span className={`text-[0.65rem] uppercase ${STATUS_COLOR[j.status]}`}>
-                    {j.status}
-                  </span>
+                  <JobStatusPill status={j.status} size="xs" />
                 </div>
                 <p className="mt-1 truncate text-xs text-vc-text">{j.source}</p>
                 <p className="mt-0.5 text-[0.65rem] text-vc-faint">

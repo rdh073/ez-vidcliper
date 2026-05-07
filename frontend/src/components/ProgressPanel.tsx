@@ -1,4 +1,5 @@
 import type { ProgressEvent } from "../types";
+import { JobStatusPill } from "./JobStatusPill";
 
 interface ProgressPanelProps {
   jobId: string;
@@ -104,17 +105,10 @@ const STATUS_LABEL: Record<ProgressEvent["status"], string> = {
 };
 
 function StatusChip({ status, progress }: { status: ProgressEvent["status"]; progress: number }) {
-  const color = status === "failed"
-    ? "border-vc-error/40 bg-vc-error/10 text-vc-error"
-    : status === "completed"
-      ? "border-vc-success/40 bg-vc-success/10 text-vc-success"
-      : "border-vc-progress/40 bg-vc-progress/10 text-vc-progress";
-
-  return (
-    <span className={`shrink-0 rounded-md border px-3 py-1 font-mono text-xs ${color}`}>
-      {progress}%
-    </span>
-  );
+  // Reuse the shared pill so progress chips also carry icon+text+color.
+  // Trailing slot shows the percent; the pill text is the status word so
+  // color-blind / screen-reader users still get the meaning.
+  return <JobStatusPill status={status} trailing={`${progress}%`} size="md" />;
 }
 
 function RuntimeRow({ label, value }: { label: string; value: string }) {

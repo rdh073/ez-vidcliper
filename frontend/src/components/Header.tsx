@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 
 import { useAppStore, useLastEvent } from "../store/useAppStore";
+import { JobStatusPill, type StatusKind } from "./JobStatusPill";
 
 interface HeaderProps {
   onNewJob: () => void;
@@ -19,7 +20,7 @@ export function Header({ onNewJob }: HeaderProps) {
     }),
     [jobs],
   );
-  const status = lastEvent?.status ?? activeJob?.status ?? "ready";
+  const status = lastEvent?.status ?? activeJob?.status;  // undefined when idle
   const progress = lastEvent?.progress ?? activeJob?.progress ?? 0;
 
   return (
@@ -36,9 +37,20 @@ export function Header({ onNewJob }: HeaderProps) {
                 Control
               </span>
             </h1>
-            <span className="rounded-full border border-vc-border bg-vc-soft px-2 py-0.5 font-mono text-[0.6rem] uppercase text-vc-faint">
-              {status}
-            </span>
+            {status ? (
+              <JobStatusPill status={status as StatusKind} size="xs" />
+            ) : (
+              <span
+                role="status"
+                aria-label="Status: idle"
+                className="inline-flex items-center gap-1.5 rounded-full border border-vc-border bg-transparent px-2 py-0.5 text-caption font-medium text-vc-muted"
+              >
+                <svg aria-hidden width="10" height="10" viewBox="0 0 10 10" fill="none">
+                  <circle cx="5" cy="5" r="1.5" fill="currentColor" />
+                </svg>
+                idle
+              </span>
+            )}
           </div>
           <p className="mt-0.5 truncate text-xs text-vc-muted">
             Pipeline launch, review queue, inspector, and agent controls.
