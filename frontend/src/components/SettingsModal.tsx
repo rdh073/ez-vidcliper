@@ -1,6 +1,11 @@
 import { useEffect, useState } from "react";
 
-import { api, type SettingsEntry, type SettingsResponse } from "../lib/api";
+import {
+  api,
+  type SettingsEntry,
+  type SettingsHealthSlice,
+  type SettingsResponse,
+} from "../lib/api";
 import { JobFormSheet } from "./JobFormSheet";
 
 interface Props {
@@ -203,15 +208,32 @@ export function SettingsModal({ open, onClose }: Props) {
             const meta = SECTION_LABELS[sectionId];
             const entries = data.sections[sectionId] ?? [];
             const isAdvanced = sectionId === "advanced";
+            const healthSlice = sectionId === "providers"
+              ? data.health.llm_provider
+              : sectionId === "transcription"
+                ? data.health.transcriber
+                : null;
             return (
               <div key={sectionId} className="space-y-3">
-                <header className="space-y-0.5">
-                  <h3 className="font-display text-subhead font-semibold text-vc-text">
-                    {meta.label}
-                  </h3>
+                <header className="space-y-1">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h3 className="font-display text-subhead font-semibold text-vc-text">
+                      {meta.label}
+                    </h3>
+                    {healthSlice && <HealthPill slice={healthSlice} />}
+                  </div>
                   <p className="font-mono text-[11px] uppercase tracking-[0.04em] text-vc-muted">
                     {meta.hint}
                   </p>
+                  {healthSlice && !healthSlice.ready && healthSlice.missing.length > 0 && (
+                    <p
+                      role="status"
+                      className="rounded-md border border-vc-warn/40 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn"
+                    >
+                      <span className="font-mono">{healthSlice.selected}</span> needs:{" "}
+                      <span className="font-mono">{healthSlice.missing.join(", ")}</span>.
+                    </p>
+                  )}
                 </header>
 
                 {sectionId === "providers" ? (
@@ -294,6 +316,35 @@ export function SettingsModal({ open, onClose }: Props) {
  * the taxonomy fall through to a final "Other" group so we never silently
  * drop a key the route added.
  */
+/**
+ * Readiness pill rendered next to a section title — shows the resolved
+ * provider/transcriber and whether it can run with the current config.
+ *
+ *   ✓ groq                  ← ready, default
+ *   ✓ openai (explicit)     ← ready, user set CLIPER_TRANSCRIBER
+ *   ⚠ openai_whisper        ← not ready, full reason in the warn callout below
+ */
+function HealthPill({ slice }: { slice: SettingsHealthSlice }) {
+  const tone = slice.ready
+    ? "border-vc-success/40 bg-vc-success/10 text-vc-success"
+    : "border-vc-warn/40 bg-vc-warn/10 text-vc-warn";
+  return (
+    <span
+      role="status"
+      aria-label={
+        slice.ready
+          ? `Ready: ${slice.selected}`
+          : `Not ready: ${slice.selected} — needs ${slice.missing.join(", ")}`
+      }
+      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 font-mono text-[10.5px] uppercase tracking-[0.04em] ${tone}`}
+    >
+      <span aria-hidden="true">{slice.ready ? "✓" : "⚠"}</span>
+      <span>{slice.selected}</span>
+      {slice.explicit && <span className="opacity-60">(set)</span>}
+    </span>
+  );
+}
+
 function ProviderSubgroups({
   entries, fieldValue, onChange,
 }: {

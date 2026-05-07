@@ -211,8 +211,21 @@ export interface SettingsEntry {
   options?: string[];
 }
 
+export interface SettingsHealthSlice {
+  selected: string;       // resolved name (e.g. "gemini" / "groq")
+  ready: boolean;         // true when every required key is set
+  missing: string[];      // env keys still needed when not ready
+  explicit: boolean;      // true when the user has set CLIPER_LLM_PROVIDER / CLIPER_TRANSCRIBER
+}
+
+export interface SettingsHealth {
+  llm_provider: SettingsHealthSlice;
+  transcriber: SettingsHealthSlice;
+}
+
 export interface SettingsResponse {
   sections: Record<string, SettingsEntry[]>;
+  health: SettingsHealth;
   allowed_patch_keys: string[];
 }
 

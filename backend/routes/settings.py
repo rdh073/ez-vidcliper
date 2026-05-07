@@ -13,6 +13,7 @@ restart.
 """
 from __future__ import annotations
 
+import os
 from typing import Any
 
 from fastapi import APIRouter, HTTPException
@@ -90,6 +91,19 @@ OPTIONS_BY_KEY: dict[str, list[str]] = {
     "CLIPER_FW_COMPUTE":    ["auto", "float16", "int8_float16", "int8", "float32"],
 }
 
+# Required env keys per transcriber. faster_whisper runs locally and needs
+# no managed credentials. vexa needs the base URL (not strictly an API
+# key, but the call fails without it). This mirrors what each transcriber
+# actually reads at call time in pipeline/transcribers/*.py.
+_TRANSCRIBER_REQUIREMENTS: dict[str, list[str]] = {
+    "groq":              ["GROQ_API_KEY"],
+    "faster_whisper":    [],
+    "vexa":              ["CLIPER_VEXA_BASE_URL"],
+    "openai_whisper":    ["OPENAI_API_KEY"],
+    "openai_gpt4o":      ["OPENAI_API_KEY"],
+    "openai_gpt4o_mini": ["OPENAI_API_KEY"],
+}
+
 
 class SettingsPatchRequest(BaseModel):
     """Partial settings update. Each value is the new string (or null to
@@ -115,6 +129,106 @@ def _serialize_setting(key: str) -> dict[str, Any]:
     return payload
 
 
+def _has_resolved_value(settings, key: str) -> bool:
+    """True iff Settings() resolves this key to a non-empty value.
+
+    Uses the Settings instance (env > .env.local > .env) instead of raw
+    os.environ so readiness stays consistent with the GET set:true field.
+    A user who cleared an override in .env.local but still has the key
+    in .env sees set:true AND ready:true — the actual runtime client
+    code path is also re-resolved through Settings.
+    """
+    raw = getattr(settings, key, None)
+    return bool(raw and str(raw).strip())
+
+
+def _resolve_health() -> dict[str, Any]:
+    """Compute readiness for the LLM provider and the transcriber.
+
+    Both fields resolve to ``{selected, ready, missing}``:
+      - selected: the provider/transcriber name that WOULD run today
+        (auto-pick fallback applied for LLM, env-or-default for transcriber)
+      - ready:   true when every required env key is set
+      - missing: list of env keys the user still needs to populate
+
+    "Ready" doesn't guarantee the provider responds — only that we have
+    the credentials to try. A network failure or rate-limit is a
+    separate runtime concern surfaced at call time.
+    """
+    settings = get_settings()
+
+    # ── LLM provider ─────────────────────────────────────────────────────────
+    explicit_llm = (settings.CLIPER_LLM_PROVIDER or "").strip()
+    selected_llm = explicit_llm or _auto_pick_llm(settings)
+    llm_missing = _missing_keys_for_llm(selected_llm, settings)
+    llm_ready = not llm_missing
+
+    # ── Transcriber ──────────────────────────────────────────────────────────
+    selected_tx = (settings.CLIPER_TRANSCRIBER or "").strip() or "groq"
+    tx_required = _TRANSCRIBER_REQUIREMENTS.get(selected_tx, [])
+    tx_missing = [k for k in tx_required if not _has_resolved_value(settings, k)]
+    tx_ready = not tx_missing
+
+    return {
+        "llm_provider": {
+            "selected": selected_llm,
+            "ready":    llm_ready,
+            "missing":  llm_missing,
+            "explicit": bool(explicit_llm),
+        },
+        "transcriber": {
+            "selected": selected_tx,
+            "ready":    tx_ready,
+            "missing":  tx_missing,
+            "explicit": bool(settings.CLIPER_TRANSCRIBER),
+        },
+    }
+
+
+def _auto_pick_llm(settings) -> str:
+    """Pick the LLM provider when CLIPER_LLM_PROVIDER is unset.
+
+    Mirrors pipeline.llm_providers.default_provider_name's fallback chain,
+    but reads through the Settings instance so .env values are honored
+    without depending on os.environ being primed at PATCH time.
+    """
+    from pipeline.llm_providers import _API_KEY_PROVIDER_ENVS, _AUTO_PICK_EXCLUDE  # type: ignore[attr-defined]
+    for provider, env_names in _API_KEY_PROVIDER_ENVS:
+        if provider in _AUTO_PICK_EXCLUDE:
+            continue
+        if any(_has_resolved_value(settings, name) for name in env_names):
+            return provider
+    # Claude Code OAuth fallback when no API key is configured.
+    from pipeline._claude_oauth_auth import is_available as _claude_logged_in
+    return "claude_oauth" if _claude_logged_in() else "gemini"
+
+
+def _missing_keys_for_llm(provider: str, settings) -> list[str]:
+    """Map a provider name to the env key(s) it needs but doesn't have set.
+
+    Mirrors pipeline.llm_providers._API_KEY_PROVIDER_ENVS so callers can
+    show the exact key names to fix. claude_oauth + ollama are special-cased
+    because they don't use ANTHROPIC/OPENAI-style env vars.
+    """
+    from pipeline.llm_providers import _API_KEY_PROVIDER_ENVS  # type: ignore[attr-defined]
+    if provider == "claude_oauth":
+        from pipeline._claude_oauth_auth import is_available as _claude_logged_in
+        if _claude_logged_in():
+            return []
+        return ["CLIPER_CLAUDE_CREDS (run `claude` to log in)"]
+    if provider == "ollama":
+        return []  # local server; readiness checked by hitting the host
+    for known, env_names in _API_KEY_PROVIDER_ENVS:
+        if known == provider:
+            missing = [n for n in env_names if not _has_resolved_value(settings, n)]
+            # When ANY of the alias names is set, treat as configured
+            # (qwen accepts DASHSCOPE_API_KEY OR QWEN_API_KEY, etc.).
+            if len(missing) < len(env_names):
+                return []
+            return missing
+    return []
+
+
 @router.get("")
 def get_settings_route() -> dict[str, Any]:
     """Return the resolved settings grouped by section.
@@ -127,6 +241,7 @@ def get_settings_route() -> dict[str, Any]:
           "external":      [...],
           "advanced":      [...],
         },
+        "health": {llm_provider: {...}, transcriber: {...}},
         "allowed_patch_keys": [...],
       }
     """
@@ -144,6 +259,7 @@ def get_settings_route() -> dict[str, Any]:
 
     return {
         "sections": sections,
+        "health":   _resolve_health(),
         "allowed_patch_keys": sorted(ALLOWED_PATCH_KEYS),
     }
 
