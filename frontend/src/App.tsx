@@ -15,6 +15,7 @@ import { PaneHeader } from "./components/layout/PaneHeader";
 import { PaneStrip } from "./components/layout/PaneStrip";
 import { useAgentProviderCatalog } from "./hooks/useAgentProviderCatalog";
 import { useCmdK } from "./hooks/useCmdK";
+import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
 import { api } from "./lib/api";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
 import { PANE_BOUNDS, buildGridTemplate, usePaneLayout } from "./store/usePaneLayout";
@@ -80,6 +81,26 @@ export default function App() {
   useCmdK(
     useCallback(() => setAgentVisible(!agentVisible), [agentVisible, setAgentVisible]),
   );
+
+  // Pane refs so ⌘1/2/3/4 can imperatively focus each pane root.
+  const pipelineRef = useRef<HTMLElement>(null);
+  const workspaceRef = useRef<HTMLElement>(null);
+  const inspectorRef = useRef<HTMLElement>(null);
+  const agentRef = useRef<HTMLElement>(null);
+
+  useKeyboardShortcuts({
+    refs: { pipeline: pipelineRef, workspace: workspaceRef, inspector: inspectorRef, agent: agentRef },
+    setCollapsed: layout.setCollapsed,
+    isCollapsed: useCallback((pane) => {
+      if (pane === "pipeline") return layout.pipelineCollapsed;
+      if (pane === "inspector") return layout.inspectorCollapsed;
+      return layout.agentCollapsed;
+    }, [layout.pipelineCollapsed, layout.inspectorCollapsed, layout.agentCollapsed]),
+    toggleInspectorCollapsed: useCallback(
+      () => layout.setCollapsed("inspector", !layout.inspectorCollapsed),
+      [layout],
+    ),
+  });
 
   useEffect(() => {
     if (agentSelectionTouched || agentDefaultProvider === "auto") return;
@@ -190,7 +211,12 @@ export default function App() {
               onExpand={() => layout.setCollapsed("pipeline", false)}
             />
           ) : (
-            <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
+            <aside
+              ref={pipelineRef}
+              tabIndex={-1}
+              aria-label="Pipeline"
+              className="flex min-h-0 min-w-0 flex-col bg-vc-panel focus:outline-none"
+            >
               <PaneHeader
                 label="Pipeline"
                 onCollapse={() => layout.setCollapsed("pipeline", true)}
@@ -212,7 +238,12 @@ export default function App() {
           />
 
           {/* Workspace pane: center pane, always visible, gets `1fr`. */}
-          <section className="vc-stage-gradient flex min-h-0 min-w-0 flex-col">
+          <section
+            ref={workspaceRef}
+            tabIndex={-1}
+            aria-label="Workspace"
+            className="vc-stage-gradient flex min-h-0 min-w-0 flex-col focus:outline-none"
+          >
             <PaneHeader label="Workspace" />
             <div className="flex-1 space-y-4 overflow-auto p-6">
               {error && (
@@ -255,7 +286,12 @@ export default function App() {
               onExpand={() => layout.setCollapsed("inspector", false)}
             />
           ) : (
-            <aside className="flex min-h-0 min-w-0 flex-col bg-vc-panel">
+            <aside
+              ref={inspectorRef}
+              tabIndex={-1}
+              aria-label="Inspector"
+              className="flex min-h-0 min-w-0 flex-col bg-vc-panel focus:outline-none"
+            >
               <PaneHeader
                 label="Inspector"
                 onCollapse={() => layout.setCollapsed("inspector", true)}
@@ -284,7 +320,12 @@ export default function App() {
                   onExpand={() => layout.setCollapsed("agent", false)}
                 />
               ) : (
-                <aside className="flex min-h-0 min-w-0 flex-col bg-vc-raised">
+                <aside
+                  ref={agentRef}
+                  tabIndex={-1}
+                  aria-label="Agent"
+                  className="flex min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-none"
+                >
                   <PaneHeader
                     label="Agent"
                     chip={activeJobId ? `Job ${activeJobId.slice(0, 6)}` : undefined}
