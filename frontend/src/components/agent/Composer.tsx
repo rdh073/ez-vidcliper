@@ -95,7 +95,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
           disabled={disabled}
           aria-label="Message agent"
           data-agent-composer="true"
-          className="block w-full resize-none bg-transparent px-3 py-2 text-[14px] leading-[1.55] text-vc-text placeholder:text-vc-faint focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
+          className="block w-full resize-none bg-transparent px-3 py-2 text-[14px] leading-[1.55] text-vc-text placeholder:text-vc-muted focus:outline-none disabled:cursor-not-allowed disabled:opacity-60"
           style={{ minHeight: `${MIN_PX}px`, maxHeight: `${MAX_PX}px` }}
         />
 
@@ -110,7 +110,7 @@ export function Composer({ onSubmit, disabled, onSlashOpen }: Props) {
           >
             /
           </button>
-          <span className="hidden font-mono text-[11px] text-vc-faint sm:inline">
+          <span className="hidden font-mono text-[11px] text-vc-muted sm:inline">
             Enter sends · Shift+Enter newline
           </span>
           <button

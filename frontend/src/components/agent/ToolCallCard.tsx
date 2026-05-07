@@ -33,7 +33,7 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
         {argsSummary && (
           <span className="min-w-0 flex-1 truncate text-vc-muted">{argsSummary}</span>
         )}
-        <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px] text-vc-faint">
+        <span className="ml-auto flex shrink-0 items-center gap-2 text-[11px] text-vc-muted">
           {latencyText && <span>{latencyText}</span>}
           {costText && <span>{costText}</span>}
           <span aria-hidden="true" className="transition-transform group-open:rotate-90">▸</span>
@@ -61,7 +61,7 @@ export function ToolCallCard({ call }: { call: ToolCall }) {
 function Block({ label, body }: { label: string; body: string }) {
   return (
     <div>
-      <p className="mb-1 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-faint">
+      <p className="mb-1 font-mono text-[10.5px] uppercase tracking-[0.04em] text-vc-muted">
         {label}
       </p>
       <pre className="overflow-x-auto rounded-sm bg-vc-bg px-2 py-1.5 font-mono text-[12px] leading-[1.5] text-vc-muted">
