@@ -567,8 +567,21 @@ function SettingRow({
           onChange={(e) => onChange(e.target.value)}
           disabled={!entry.editable}
           placeholder={placeholder}
-          autoComplete={entry.secret ? "new-password" : "off"}
+          // API keys are pasted tokens, not passwords the user creates.
+          // "new-password" is exactly the value Chrome listens for to
+          // offer "Suggest Strong Password" — switching to "off" plus
+          // the password-manager opt-out attributes (1Password/LastPass)
+          // keeps the field free of credential-form noise. data-form-type
+          // tells Chrome this isn't a sign-in/sign-up form.
+          autoComplete="off"
           spellCheck={false}
+          {...(entry.secret
+            ? {
+                "data-form-type": "other",
+                "data-1p-ignore": "true",
+                "data-lpignore": "true",
+              }
+            : {})}
           className="rounded-sm border border-vc-border bg-vc-sunken px-2 py-1.5 font-mono text-[12.5px] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
         />
       )}
