@@ -54,6 +54,24 @@ def _clear_api_key_env(monkeypatch):
         monkeypatch.delenv(name, raising=False)
 
 
+def _empty_models_response():
+    """Return a fake urlopen response for any non-target host so the catalog
+    fetcher gets an empty list and doesn't pollute `captured`. Used by the
+    provider-catalog tests since ollama (always-present in real_specs) hits
+    /api/tags whenever _models_for_provider is iterated."""
+    class _EmptyResp:
+        def read(self):
+            return b'{"data": [], "models": []}'
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+    return _EmptyResp()
+
+
 @pytest.fixture
 def client(tmp_path, monkeypatch):
     store = JobStore(db_path=str(tmp_path / "jobs.db"))
@@ -344,11 +362,17 @@ def test_provider_catalog_fetches_openai_models(monkeypatch):
         def __exit__(self, *args):
             return False
 
+    # ollama is always in the catalog (no key needed) and its fetcher hits
+    # {CLIPER_OLLAMA_HOST}/api/tags. We don't want that call to leak into
+    # `captured`, so route only the openai URL through the captured fixture
+    # and short-circuit any other host with an empty response.
     def fake_urlopen(req, timeout=None):
-        captured["url"] = req.full_url
-        captured["headers"] = dict(req.header_items())
-        captured["timeout"] = timeout
-        return _Resp()
+        if "api.openai.com" in req.full_url:
+            captured["url"] = req.full_url
+            captured["headers"] = dict(req.header_items())
+            captured["timeout"] = timeout
+            return _Resp()
+        return _empty_models_response()
 
     monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
 
@@ -389,9 +413,11 @@ def test_provider_catalog_fetches_gemini_models(monkeypatch):
             return False
 
     def fake_urlopen(req, timeout=None):
-        captured["url"] = req.full_url
-        captured["headers"] = dict(req.header_items())
-        return _Resp()
+        if "generativelanguage.googleapis.com" in req.full_url:
+            captured["url"] = req.full_url
+            captured["headers"] = dict(req.header_items())
+            return _Resp()
+        return _empty_models_response()
 
     monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
 
@@ -430,9 +456,11 @@ def test_provider_catalog_fetches_openrouter_models(monkeypatch):
             return False
 
     def fake_urlopen(req, timeout=None):
-        captured["url"] = req.full_url
-        captured["headers"] = dict(req.header_items())
-        return _Resp()
+        if "openrouter.ai" in req.full_url:
+            captured["url"] = req.full_url
+            captured["headers"] = dict(req.header_items())
+            return _Resp()
+        return _empty_models_response()
 
     monkeypatch.setattr("backend.routes.agent.urllib.request.urlopen", fake_urlopen)
 

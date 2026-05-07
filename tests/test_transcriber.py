@@ -73,6 +73,7 @@ def test_transcribe_returns_segments_and_words(tmp_path, monkeypatch):
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"\x00\x00")
     monkeypatch.setenv("GROQ_API_KEY", "fake")
+    monkeypatch.setenv("CLIPER_TRANSCRIBER", "groq")
 
     fake_client = MagicMock()
     fake_client.audio.transcriptions.create.return_value = _fake_response_with_words()
@@ -94,6 +95,7 @@ def test_transcribe_passes_word_granularity(tmp_path, monkeypatch):
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"\x00")
     monkeypatch.setenv("GROQ_API_KEY", "fake")
+    monkeypatch.setenv("CLIPER_TRANSCRIBER", "groq")
 
     fake_client = MagicMock()
     fake_client.audio.transcriptions.create.return_value = SimpleNamespace(
@@ -112,6 +114,7 @@ def test_transcribe_handles_missing_words_attr(tmp_path, monkeypatch):
     audio = tmp_path / "a.mp3"
     audio.write_bytes(b"\x00")
     monkeypatch.setenv("GROQ_API_KEY", "fake")
+    monkeypatch.setenv("CLIPER_TRANSCRIBER", "groq")
 
     fake_client = MagicMock()
     # SimpleNamespace without `words` attr → getattr fallback should yield []
