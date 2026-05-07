@@ -8,7 +8,7 @@
  * Provider choices come from the backend catalog. "auto" lets the backend
  * pick the configured API-key provider, OAuth fallback, or Gemini fallback.
  */
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { useAgentProviderCatalog } from "../../hooks/useAgentProviderCatalog";
 import type { BuiltinToolName } from "../../lib/agent-api";
@@ -27,10 +27,21 @@ const BUILTIN_TOOL_LABELS: Record<BuiltinToolName, { label: string; hint: string
 
 export function AgentProviderSwitch({ provider, model, builtinTools, onChange }: Props) {
   const [open, setOpen] = useState(false);
+  const [modelQuery, setModelQuery] = useState("");
   const { providers, defaultModel, loadError } = useAgentProviderCatalog();
   const current = providers.find((p) => p.id === provider) ?? providers[0];
   const displayedModel = model || (provider === "auto" ? defaultModel : current.default_model);
   const supportedBuiltins = (current.builtin_tools_supported ?? []) as BuiltinToolName[];
+
+  // Reset the model search whenever the menu closes or the active provider
+  // changes — a stale query against a different provider's model list is
+  // confusing and would silently hide all options.
+  useEffect(() => {
+    if (!open) setModelQuery("");
+  }, [open]);
+  useEffect(() => {
+    setModelQuery("");
+  }, [provider]);
 
   function toggleBuiltin(tool: BuiltinToolName) {
     const next = builtinTools.includes(tool)
@@ -65,7 +76,7 @@ export function AgentProviderSwitch({ provider, model, builtinTools, onChange }:
           />
           <div
             role="menu"
-            className="absolute right-0 top-full z-40 mt-1 w-60 max-h-[60vh] overflow-auto rounded-md border border-vc-borderStrong bg-vc-panel p-1 shadow-vc"
+            className="absolute left-0 top-full z-40 mt-1 w-60 max-h-[60vh] overflow-auto rounded-md border border-vc-borderStrong bg-vc-panel p-1 shadow-vc"
           >
             {loadError && (
               <div className="mb-1 rounded-sm border border-vc-warn/40 bg-vc-warn/10 px-2 py-1.5 text-[0.65rem] text-vc-warn">
@@ -97,29 +108,64 @@ export function AgentProviderSwitch({ provider, model, builtinTools, onChange }:
                     <span className="font-mono text-[0.6rem] text-vc-faint">backend</span>
                   )}
                 </button>
-                {p.id === provider && p.models.length > 0 && (
-                  <ul className="mb-1 ml-2 mt-0.5 border-l border-vc-divider pl-2">
-                    {p.models.map((m) => (
-                      <li key={m}>
-                        <button
-                          type="button"
-                          role="menuitem"
-                          onClick={() => {
-                            onChange(p.id, m, builtinTools);
-                            setOpen(false);
+                {p.id === provider && p.models.length > 0 && (() => {
+                  const q = modelQuery.trim().toLowerCase();
+                  const matches = q ? p.models.filter((m) => m.toLowerCase().includes(q)) : p.models;
+                  return (
+                    <div className="mb-1 ml-2 mt-0.5 border-l border-vc-divider pl-2">
+                      {/* Search visible only when the list is long enough to
+                          benefit from filtering — Gemini's 17 models are the
+                          motivating case. Single-digit lists fit on screen
+                          and don't need the chrome. */}
+                      {p.models.length >= 4 && (
+                        <input
+                          type="search"
+                          value={modelQuery}
+                          onChange={(e) => setModelQuery(e.target.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              e.stopPropagation();
+                              setModelQuery("");
+                            } else if (e.key === "Enter" && matches[0]) {
+                              e.preventDefault();
+                              onChange(p.id, matches[0], builtinTools);
+                              setOpen(false);
+                            }
                           }}
-                          className={`block w-full rounded px-2 py-1 text-left font-mono text-[0.7rem] transition ${
-                            m === model
-                              ? "bg-vc-accent/10 text-vc-accent"
-                              : "text-vc-muted hover:bg-vc-raised hover:text-vc-text"
-                          }`}
-                        >
-                          {m}
-                        </button>
-                      </li>
-                    ))}
-                  </ul>
-                )}
+                          placeholder="Filter models…"
+                          aria-label={`Filter ${p.label} models`}
+                          className="mb-1 block w-full rounded-sm border border-vc-border bg-vc-sunken px-2 py-1 font-mono text-[0.7rem] text-vc-text placeholder:text-vc-muted focus:border-vc-accent focus:outline-hidden"
+                        />
+                      )}
+                      <ul>
+                        {matches.map((m) => (
+                          <li key={m}>
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                onChange(p.id, m, builtinTools);
+                                setOpen(false);
+                              }}
+                              className={`block w-full rounded px-2 py-1 text-left font-mono text-[0.7rem] transition ${
+                                m === model
+                                  ? "bg-vc-accent/10 text-vc-accent"
+                                  : "text-vc-muted hover:bg-vc-raised hover:text-vc-text"
+                              }`}
+                            >
+                              {m}
+                            </button>
+                          </li>
+                        ))}
+                      </ul>
+                      {matches.length === 0 && (
+                        <p className="px-2 py-1 font-mono text-[0.65rem] text-vc-muted">
+                          No models match {`"${modelQuery}"`}.
+                        </p>
+                      )}
+                    </div>
+                  );
+                })()}
               </div>
             ))}
 
