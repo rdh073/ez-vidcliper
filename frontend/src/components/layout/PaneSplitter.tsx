@@ -1,10 +1,15 @@
 /**
  * PaneSplitter: draggable 1px line between two grid tracks.
  *
- * - 6px hit-area (CSS) for easy grabbing without making the line itself thick.
- * - Mouse drag updates a width in the layout store via `onDelta(px)`.
- * - Keyboard `ArrowLeft` / `ArrowRight` resizes by 16px (Cursor convention).
- * - ARIA `role="separator"` + `aria-orientation="vertical"` for screen readers.
+ * - 6px visual track + 8px invisible padding each side (~22px hit area) so
+ *   it's reachable on mouse, touch, and keyboard.
+ * - Pointer drag updates the resized pane's width via setPointerCapture so
+ *   the browser routes pointermove/pointerup here even when the cursor
+ *   leaves the window.
+ * - Full WAI-ARIA separator pattern:
+ *     ArrowLeft / ArrowRight  resize by 16px (or by `direction` sign)
+ *     PageUp / PageDown       resize by 64px
+ *     Home / End              jump to min / max
  *
  * The component itself doesn't know which pane it borders. Caller passes
  * `direction` ("growsLeft" | "growsRight") to indicate whether dragging
@@ -34,7 +39,8 @@ interface Props {
   direction: "growsLeft" | "growsRight";
 }
 
-const STEP = 16;
+const STEP = 16;       // ArrowLeft / ArrowRight
+const PAGE_STEP = 64;  // PageUp / PageDown
 
 export function PaneSplitter({ label, current, min, max, onChange, direction }: Props) {
   const [active, setActive] = useState(false);
@@ -81,11 +87,21 @@ export function PaneSplitter({ label, current, min, max, onChange, direction }: 
   );
 
   const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    // Home / End — jump to bound. Direction-independent (resized pane min/max).
+    if (e.key === "Home") { e.preventDefault(); onChange(min); return; }
+    if (e.key === "End")  { e.preventDefault(); onChange(max); return; }
+
+    // Arrow / PageUp-Down — incremental resize, biased by `direction`.
+    let raw = 0;
+    if (e.key === "ArrowLeft")  raw = -STEP;
+    else if (e.key === "ArrowRight") raw = STEP;
+    else if (e.key === "PageUp")   raw = -PAGE_STEP;
+    else if (e.key === "PageDown") raw = PAGE_STEP;
+    else return;
+
     e.preventDefault();
-    const sign = e.key === "ArrowRight" ? 1 : -1;
-    const signed = direction === "growsLeft" ? sign : -sign;
-    onChange(Math.max(min, Math.min(max, current + signed * STEP)));
+    const signed = direction === "growsLeft" ? raw : -raw;
+    onChange(Math.max(min, Math.min(max, current + signed)));
   };
 
   return (
