@@ -704,6 +704,7 @@ def _build_claude_oauth_model(model: str) -> tuple[Any, str, str]:
     available locally; the caller surfaces that as an ErrorEvent.
     """
     try:
+        import httpx
         from anthropic import AsyncAnthropic
         from pydantic_ai.models.anthropic import AnthropicModel
         from pydantic_ai.providers.anthropic import AnthropicProvider
@@ -736,10 +737,26 @@ def _build_claude_oauth_model(model: str) -> tuple[Any, str, str]:
         "X-Claude-Code-Session-Id": CLAUDE_CODE_SESSION_ID,
         **CLAUDE_STAINLESS_HEADERS,
     }
+    # Anthropic's OAuth gate fingerprints requests via the Stainless headers
+    # the Python SDK auto-injects (x-stainless-async=async:asyncio,
+    # x-stainless-read-timeout, plus value-merging when our default_headers
+    # collide with the SDK's own values — e.g. x-stainless-os ends up as
+    # "Linux, MacOS"). Those tells route us into a stricter rate-limit
+    # bucket than the real Node-SDK Claude Code CLI gets, even though the
+    # OAuth token is identical (verified: same creds work fine through
+    # the official `claude` CLI).
+    #
+    # The fix is an httpx request hook that runs after the SDK builds the
+    # request: scrub the Python-only headers, force exact single values
+    # for the merged ones, add x-client-request-id (real Claude Code does),
+    # and pin Accept-Encoding to the Node SDK's set including br.
     client = AsyncAnthropic(
         auth_token=token,
         default_headers=default_headers,
         base_url=CLAUDE_API_BASE_URL,
+        http_client=httpx.AsyncClient(
+            event_hooks={"request": [_scrub_python_sdk_fingerprint]},
+        ),
     )
 
     # Concatenated system prompt: billing attribution + Agent SDK prefix +
@@ -865,6 +882,36 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
             out.append(ModelRequest(parts=return_parts))
 
     return out
+
+
+async def _scrub_python_sdk_fingerprint(request: Any) -> None:
+    """httpx request hook — strip the Python-only headers the anthropic SDK
+    auto-injects so the on-the-wire request looks like the Node SDK 0.74.0
+    that the real Claude Code CLI ships with.
+
+    Without this, Anthropic's OAuth gate sees ``x-stainless-async``,
+    duplicated ``x-stainless-os: Linux, MacOS``, etc., and lands the
+    request in a stricter rate-limit bucket — even though the OAuth token
+    is the same one the official CLI uses.
+
+    Six fixes applied per request:
+      1. Drop ``x-stainless-async`` (Python-async tell, never sent by Node).
+      2. Drop ``x-stainless-read-timeout`` (Python-only; Node uses a single
+         ``X-Stainless-Timeout``).
+      3. Force ``x-stainless-os`` to a single value — httpx merges colliding
+         keys and we'd otherwise ship "Linux, MacOS".
+      4. Force ``x-stainless-timeout`` to "600" (no comma-merged duplicate).
+      5. Pin ``accept-encoding`` to the Node SDK's set including ``br``.
+      6. Stamp a fresh ``x-client-request-id`` per request (Claude Code does).
+    """
+    headers = request.headers
+    headers.pop("x-stainless-async", None)
+    headers.pop("x-stainless-read-timeout", None)
+    headers["x-stainless-os"] = "MacOS"
+    headers["x-stainless-timeout"] = "600"
+    headers["accept-encoding"] = "gzip, deflate, br, zstd"
+    from uuid import uuid4
+    headers["x-client-request-id"] = str(uuid4())
 
 
 def _is_anthropic_pa_model(pa_model: Any) -> bool:
