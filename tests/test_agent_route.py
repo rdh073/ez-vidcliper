@@ -142,7 +142,7 @@ def test_create_session_auto_prefers_api_key_provider_over_claude_oauth(
     c, _ = client
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
     _clear_api_key_env(monkeypatch)
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
     creds = tmp_path / "credentials.json"
     creds.write_text("{}", encoding="utf-8")
     monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
@@ -150,8 +150,26 @@ def test_create_session_auto_prefers_api_key_provider_over_claude_oauth(
     r = c.post("/agent/sessions", json={})
     assert r.status_code == 201
     body = r.json()
-    assert body["provider"] == "deepseek"
-    assert body["model"] == "deepseek-chat"
+    assert body["provider"] == "openai"
+
+
+def test_create_session_auto_skips_deepseek_even_with_key_set(
+    client, tmp_path, monkeypatch,
+):
+    """Deepseek is excluded from the auto-pick race — only explicit
+    selection ever lands on it. Auto with only DEEPSEEK_API_KEY set
+    should fall through to claude_oauth (creds present here)."""
+    c, _ = client
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
+    creds = tmp_path / "credentials.json"
+    creds.write_text("{}", encoding="utf-8")
+    monkeypatch.setenv("CLIPER_CLAUDE_CREDS", str(creds))
+
+    r = c.post("/agent/sessions", json={})
+    assert r.status_code == 201
+    assert r.json()["provider"] == "claude_oauth"
 
 
 def test_create_session_auto_uses_claude_oauth_when_no_api_key(client, tmp_path, monkeypatch):

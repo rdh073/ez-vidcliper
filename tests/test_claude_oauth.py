@@ -334,12 +334,25 @@ def test_claude_oauth_provider_raises_without_credentials(tmp_path, monkeypatch)
 def test_provider_auto_select_prefers_api_key_provider(fake_creds_file, monkeypatch):
     monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
     _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
+
+    from pipeline import llm_providers
+
+    fn = llm_providers.get_provider()
+    assert fn.__module__ == "pipeline.llm_providers.openai_chat"
+
+
+def test_provider_auto_select_skips_deepseek_even_with_key_set(fake_creds_file, monkeypatch):
+    """Deepseek is in _AUTO_PICK_EXCLUDE — auto should fall through past
+    its key to the next provider (claude_oauth here, via fake_creds_file)."""
+    monkeypatch.delenv("CLIPER_LLM_PROVIDER", raising=False)
+    _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("DEEPSEEK_API_KEY", "fake-deepseek")
 
     from pipeline import llm_providers
 
     fn = llm_providers.get_provider()
-    assert fn.__module__ == "pipeline.llm_providers.deepseek"
+    assert fn.__module__ == "pipeline.llm_providers.claude_oauth"
 
 
 def test_provider_auto_select_picks_claude_oauth_when_logged_in(fake_creds_file, monkeypatch):

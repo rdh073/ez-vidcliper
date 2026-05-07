@@ -49,6 +49,14 @@ _API_KEY_PROVIDER_ENVS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("minimax", ("MINIMAX_API_KEY",)),
 )
 
+# Providers that stay registered (and visible in the catalog when their key
+# is set) but should NEVER win the auto-pick race. Keep them as opt-in via
+# explicit ``--llm-provider`` / session-config selection. Deepseek lives
+# here because its instruction-following on agent / tool-call workloads
+# isn't comparable to the frontier providers and silently picking it just
+# because DEEPSEEK_API_KEY happens to be exported degrades the UX.
+_AUTO_PICK_EXCLUDE: frozenset[str] = frozenset({"deepseek"})
+
 
 def register(name: str, factory: Callable[[], Callable]) -> None:
     _FACTORIES[name] = factory
@@ -79,8 +87,14 @@ def default_provider_name() -> str:
 
 
 def configured_api_key_provider() -> str | None:
-    """Return the first provider with credentials in the environment."""
+    """Return the first auto-pick-eligible provider with credentials set.
+
+    Skips entries in :data:`_AUTO_PICK_EXCLUDE` so a provider can stay
+    available for explicit selection without winning the auto-pick race.
+    """
     for provider, env_names in _API_KEY_PROVIDER_ENVS:
+        if provider in _AUTO_PICK_EXCLUDE:
+            continue
         if any(_env_has_value(env_name) for env_name in env_names):
             return provider
     return None
@@ -116,11 +130,18 @@ def is_provider_configured(provider: str) -> bool:
 
 
 def has_live_provider_config() -> bool:
-    """Whether auto runtime mode should use the live (pydantic-ai) adapter."""
+    """Whether auto runtime mode should use the live (pydantic-ai) adapter.
+
+    Considers ANY known API key (including auto-pick-excluded providers like
+    deepseek), since the user can still explicitly select them per-session.
+    Auto-pick exclusion only narrows the *default* provider, not the set of
+    providers that count as "configured at all".
+    """
     if os.environ.get("CLIPER_LLM_PROVIDER"):
         return True
-    if configured_api_key_provider():
-        return True
+    for _provider, env_names in _API_KEY_PROVIDER_ENVS:
+        if any(_env_has_value(env_name) for env_name in env_names):
+            return True
     from .._claude_oauth_auth import is_available as _claude_logged_in
     return bool(_claude_logged_in())
 
