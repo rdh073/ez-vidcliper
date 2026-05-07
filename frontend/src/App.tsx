@@ -17,8 +17,8 @@ import { PaneStrip } from "./components/layout/PaneStrip";
 import { useAgentProviderCatalog } from "./hooks/useAgentProviderCatalog";
 import { useCmdK } from "./hooks/useCmdK";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
-import type { BuiltinToolName } from "./lib/agent-api";
 import { api } from "./lib/api";
+import { useAgentStore } from "./store/useAgentStore";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
 import { PANE_BOUNDS, buildGridTemplate, usePaneLayout } from "./store/usePaneLayout";
 import type { Clip, CreateJobRequest, SortMode } from "./types";
@@ -59,17 +59,22 @@ export default function App() {
     })),
   );
 
-  // Agent provider/model follows the backend catalog once, then stays under
-  // user control when the header switch is changed.
+  // Agent provider/model/builtinTools live in useAgentStore so the
+  // selection survives a full page reload (persisted to localStorage)
+  // and panel hide/reveal cycles. selectionTouched stays in-memory —
+  // it's the "user manually picked" flag the catalog effect uses to
+  // decide whether to auto-fill a default.
   const {
     providers: agentProviders,
     defaultProvider: agentDefaultProvider,
     defaultModel: agentDefaultModel,
   } = useAgentProviderCatalog();
-  const [agentProvider, setAgentProvider] = useState<string>("auto");
-  const [agentModel, setAgentModel] = useState<string>("");
-  const [agentBuiltinTools, setAgentBuiltinTools] = useState<BuiltinToolName[]>([]);
-  const [agentSelectionTouched, setAgentSelectionTouched] = useState(false);
+  const agentProvider = useAgentStore((s) => s.provider);
+  const agentModel = useAgentStore((s) => s.model);
+  const agentBuiltinTools = useAgentStore((s) => s.builtinTools);
+  const agentSelectionTouched = useAgentStore((s) => s.selectionTouched);
+  const setAgentConfig = useAgentStore((s) => s.setConfig);
+  const setAgentSelectionTouched = useAgentStore((s) => s.setSelectionTouched);
   const isDockedLayout = useMediaQuery("(min-width: 1400px)");
 
   // Compact viewports use the agent pane as the main surface and surface
@@ -113,9 +118,15 @@ export default function App() {
     if (agentSelectionTouched || agentDefaultProvider === "auto") return;
 
     const spec = agentProviders.find((p) => p.id === agentDefaultProvider);
-    setAgentProvider(agentDefaultProvider);
-    setAgentModel(agentDefaultModel || spec?.default_model || "");
-  }, [agentDefaultModel, agentDefaultProvider, agentProviders, agentSelectionTouched]);
+    setAgentConfig({
+      provider: agentDefaultProvider,
+      model: agentDefaultModel || spec?.default_model || "",
+      builtinTools: agentBuiltinTools,
+    });
+  }, [
+    agentDefaultModel, agentDefaultProvider, agentProviders,
+    agentSelectionTouched, agentBuiltinTools, setAgentConfig,
+  ]);
 
   // Initial + periodic job-list refresh
   useEffect(() => {
@@ -350,9 +361,7 @@ export default function App() {
                         builtinTools={agentBuiltinTools}
                         onChange={(p, m, builtin) => {
                           setAgentSelectionTouched(true);
-                          setAgentProvider(p);
-                          setAgentModel(m);
-                          setAgentBuiltinTools(builtin);
+                          setAgentConfig({ provider: p, model: m, builtinTools: builtin });
                         }}
                       />
                     }
