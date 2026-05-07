@@ -7,12 +7,23 @@
  */
 import { useEffect, useState } from "react";
 
+import { brandTemplateContextAttachment } from "../../lib/agent-context-attachments";
 import { api } from "../../lib/api";
+import { useAgentStore } from "../../store/useAgentStore";
 import { useAppStore } from "../../store/useAppStore";
 import type { BrandTemplate } from "../../types";
+import { SearchableCombobox } from "../SearchableCombobox";
+
+const LOGO_POSITION_OPTIONS: Array<{ value: BrandTemplate["logo_position"]; label: string }> = [
+  { value: "top-left", label: "Top-left" },
+  { value: "top-right", label: "Top-right" },
+  { value: "bottom-left", label: "Bottom-left" },
+  { value: "bottom-right", label: "Bottom-right" },
+];
 
 export function BrandTemplatePanel() {
   const setError = useAppStore((s) => s.setError);
+  const addDraftContextAttachment = useAgentStore((s) => s.addDraftContextAttachment);
   const [templates, setTemplates] = useState<BrandTemplate[]>([]);
   const [loading, setLoading] = useState(true);
   const [editing, setEditing] = useState<BrandTemplate | null>(null);
@@ -73,13 +84,15 @@ export function BrandTemplatePanel() {
 
   return (
     <div className="space-y-3">
-      <button
-        type="button"
-        onClick={() => setCreating(true)}
-        className="w-full rounded-md border border-dashed border-vc-borderStrong px-3 py-3 text-sm text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
-      >
-        New brand template
-      </button>
+      <div className="flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() => setCreating(true)}
+          className="min-w-0 flex-1 rounded-md border border-dashed border-vc-borderStrong px-3 py-3 text-sm text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
+        >
+          New brand template
+        </button>
+      </div>
 
       {templates.length === 0 && (
         <p className="text-[0.78rem] text-vc-faint">
@@ -101,6 +114,13 @@ export function BrandTemplatePanel() {
                 </div>
               </div>
               <div className="flex shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => addDraftContextAttachment(brandTemplateContextAttachment(t))}
+                  className="rounded-sm border border-vc-border bg-vc-bg px-2 py-1 font-mono text-[0.62rem] uppercase text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
+                >
+                  Send
+                </button>
                 <button
                   type="button"
                   onClick={() => setEditing(t)}
@@ -275,20 +295,19 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           </Field>
 
           <div className="grid grid-cols-3 gap-2">
-            <Field label="Position">
-              <select
+            <div className="block">
+              <span className="mb-1 block font-mono text-[0.6rem] uppercase text-vc-faint">
+                Position
+              </span>
+              <SearchableCombobox
                 value={logoPos}
-                onChange={(e) =>
-                  setLogoPos(e.target.value as BrandTemplate["logo_position"])
-                }
-                className="block w-full rounded-md border border-vc-border bg-vc-soft px-2 py-2 text-xs focus:border-vc-accent"
-              >
-                <option value="top-left">Top-left</option>
-                <option value="top-right">Top-right</option>
-                <option value="bottom-left">Bottom-left</option>
-                <option value="bottom-right">Bottom-right</option>
-              </select>
-            </Field>
+                onChange={(next) => setLogoPos(next as BrandTemplate["logo_position"])}
+                options={LOGO_POSITION_OPTIONS}
+                allowCustom={false}
+                allowClear={false}
+                placeholder="Pick position"
+              />
+            </div>
             <Field label="Scale %">
               <input
                 type="number" step="0.01" min="0.01" max="0.49"
@@ -351,7 +370,7 @@ function TemplateEditor({ template, onSave, onCancel }: EditorProps) {
           type="button"
           onClick={save}
           disabled={busy}
-          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-vc-accentHover disabled:opacity-40"
+          className="flex-1 rounded-md bg-vc-accent px-3 py-2 text-xs font-semibold text-vc-accentFg transition-colors hover:bg-vc-accentHover disabled:opacity-40"
         >
           {busy ? "Saving..." : template ? "Save" : "Create"}
         </button>

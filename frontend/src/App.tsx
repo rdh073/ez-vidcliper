@@ -355,7 +355,7 @@ export default function App() {
                   aria-label={layout.agentFullscreen ? "Agent fullscreen" : "Agent"}
                   className={
                     layout.agentFullscreen
-                      ? "fixed inset-0 z-50 flex h-screen w-screen min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-hidden"
+                      ? "fixed inset-0 z-50 flex h-[100dvh] w-[100dvw] min-h-0 min-w-0 flex-col overflow-hidden bg-vc-raised focus:outline-hidden"
                       : "flex min-h-0 min-w-0 flex-col bg-vc-raised focus:outline-hidden"
                   }
                 >
@@ -364,7 +364,7 @@ export default function App() {
                     chip={activeJobId ? `Job ${activeJobId.slice(0, 6)}` : undefined}
                     onCollapse={() => layout.setCollapsed("agent", true)}
                   />
-                  <div className="flex-1 min-h-0">
+                  <div className="min-h-0 flex-1 overflow-hidden">
                     {/* Key by provider+model+builtin_tools so the agent session
                         is recreated from scratch when the user picks a different
                         LLM or toggles a built-in tool. */}
@@ -402,8 +402,8 @@ export default function App() {
               aria-label="Agent main"
               className={
                 layout.agentFullscreen
-                  ? "fixed inset-0 z-50 flex h-screen w-screen flex-col overflow-hidden bg-vc-raised"
-                  : "flex min-h-[60vh] flex-col overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
+                  ? "fixed inset-0 z-50 flex h-[100dvh] w-[100dvw] min-h-0 min-w-0 flex-col overflow-hidden bg-vc-raised"
+                  : "flex min-h-[60vh] min-w-0 flex-col overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
               }
             >
               <AgentPanel
@@ -436,8 +436,8 @@ export default function App() {
             <section
               className={
                 layout.agentFullscreen
-                  ? "fixed inset-0 z-50 flex h-screen w-screen flex-col overflow-hidden bg-vc-raised"
-                  : "min-h-[560px] overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
+                  ? "fixed inset-0 z-50 flex h-[100dvh] w-[100dvw] min-h-0 min-w-0 flex-col overflow-hidden bg-vc-raised"
+                  : "flex min-h-[560px] min-w-0 flex-col overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
               }
             >
               <AgentPanel

@@ -17,7 +17,14 @@ from pipeline.transcribers import (
 
 def test_built_in_providers_registered():
     names = available()
-    for expected in ("groq", "faster_whisper", "vexa", "openai_whisper", "openai_gpt4o"):
+    for expected in (
+        "groq",
+        "faster_whisper",
+        "fwhisper_remote",
+        "vexa",
+        "openai_whisper",
+        "openai_gpt4o",
+    ):
         assert expected in names
 
 

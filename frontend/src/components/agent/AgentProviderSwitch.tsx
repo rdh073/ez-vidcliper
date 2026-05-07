@@ -51,18 +51,28 @@ export function AgentProviderSwitch({ provider, model, builtinTools, onChange }:
   }
 
   return (
-    <div className="relative">
+    <div className="relative min-w-0 flex-1">
       <button
         type="button"
         onClick={() => setOpen((v) => !v)}
         title="Switch agent provider / model"
         aria-haspopup="menu"
         aria-expanded={open}
-        className="flex h-7 items-center gap-1 rounded-sm border border-vc-border bg-vc-soft px-2 font-mono text-[0.65rem] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+        className="grid h-8 w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded-sm border border-vc-border bg-vc-soft px-2 font-mono text-[0.65rem] text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
       >
-        <span className="normal-case">{current.label}</span>
-        {displayedModel && <span className="text-vc-faint">/ {shortModel(displayedModel)}</span>}
-        <span className="text-vc-faint">Change</span>
+        <span className="flex min-w-0 items-center gap-1">
+          <span className="truncate normal-case text-vc-text">
+            {shortProvider(current.label)}
+          </span>
+          {displayedModel && (
+            <span className="min-w-0 truncate text-vc-faint">
+              / {shortModel(displayedModel)}
+            </span>
+          )}
+        </span>
+        <span aria-hidden="true" className="shrink-0 text-vc-faint">
+          ▾
+        </span>
       </button>
 
       {open && (
@@ -76,7 +86,7 @@ export function AgentProviderSwitch({ provider, model, builtinTools, onChange }:
           />
           <div
             role="menu"
-            className="absolute left-0 top-full z-40 mt-1 w-60 max-h-[60vh] overflow-auto rounded-md border border-vc-borderStrong bg-vc-panel p-1 shadow-vc"
+            className="absolute left-0 top-full z-40 mt-1 w-[min(20rem,calc(100vw-2rem))] max-h-[60vh] overflow-auto rounded-md border border-vc-borderStrong bg-vc-panel p-1 shadow-vc"
           >
             {loadError && (
               <div className="mb-1 rounded-sm border border-vc-warn/40 bg-vc-warn/10 px-2 py-1.5 text-[0.65rem] text-vc-warn">
@@ -224,4 +234,11 @@ function shortModel(m: string): string {
   // Strip provider prefix and trim long names so the chip stays compact.
   const trimmed = m.includes("/") ? m.split("/").pop()! : m;
   return trimmed.length > 16 ? `${trimmed.slice(0, 14)}...` : trimmed;
+}
+
+function shortProvider(label: string): string {
+  return label
+    .replace(" (Pro/Max)", " Pro")
+    .replace(" (API key)", "")
+    .replace(" (local)", "");
 }

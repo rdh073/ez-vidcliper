@@ -697,6 +697,63 @@ class JobStore:
             raise RuntimeError(f"agent message disappeared: {message_id}")
         return _decode_agent_message(row)
 
+    def update_agent_message_content(
+        self,
+        message_id: int,
+        *,
+        content: dict[str, Any] | list | str,
+        tokens_in: int | None = None,
+        tokens_out: int | None = None,
+        cost_usd: float | None = None,
+    ) -> dict[str, Any]:
+        now = _now()
+        with self._connect() as db:
+            row = db.execute(
+                "SELECT session_id FROM agent_messages WHERE id = ?",
+                (message_id,),
+            ).fetchone()
+            if row is None:
+                raise RuntimeError(f"agent message not found: {message_id}")
+            session_id = row["session_id"]
+            db.execute(
+                """
+                UPDATE agent_messages SET
+                    content_json = ?,
+                    tokens_in = CASE
+                        WHEN ? IS NULL THEN tokens_in
+                        ELSE COALESCE(tokens_in, 0) + ?
+                    END,
+                    tokens_out = CASE
+                        WHEN ? IS NULL THEN tokens_out
+                        ELSE COALESCE(tokens_out, 0) + ?
+                    END,
+                    cost_usd = CASE
+                        WHEN ? IS NULL THEN cost_usd
+                        ELSE COALESCE(cost_usd, 0) + ?
+                    END
+                WHERE id = ?
+                """,
+                (
+                    json.dumps(content, ensure_ascii=False),
+                    tokens_in, tokens_in,
+                    tokens_out, tokens_out,
+                    cost_usd, cost_usd,
+                    message_id,
+                ),
+            )
+            db.execute(
+                """
+                UPDATE agent_sessions SET
+                    tokens_in = tokens_in + COALESCE(?, 0),
+                    tokens_out = tokens_out + COALESCE(?, 0),
+                    cost_usd = cost_usd + COALESCE(?, 0),
+                    updated_at = ?
+                WHERE id = ?
+                """,
+                (tokens_in, tokens_out, cost_usd, now, session_id),
+            )
+        return self._get_agent_message(int(message_id))
+
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._connect() as db:
             row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()

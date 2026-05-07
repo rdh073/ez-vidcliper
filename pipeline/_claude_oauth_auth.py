@@ -35,6 +35,8 @@ import json
 import os
 import time
 import urllib.request
+import gzip
+import zlib
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -194,6 +196,56 @@ def prepare_claude_oauth_messages_body(body: bytes) -> bytes:
     for text in system_texts:
         payload["system"].append({"type": "text", "text": text})
     return _json_dumps_bytes(payload)
+
+
+def read_response_text(resp: Any, *, errors: str = "strict") -> str:
+    """Read a urllib response and decode HTTP content encodings before UTF-8.
+
+    ``urllib.request`` returns raw bytes; unlike browser fetch or httpx it
+    does not automatically decompress a gzip response just because the
+    request advertised ``Accept-Encoding``. Anthropic commonly sends gzip for
+    non-stream JSON responses, so every urllib Messages API path should pass
+    through this helper before ``json.loads``.
+    """
+    body = resp.read()
+    encodings = _content_encodings(resp)
+    for encoding in reversed(encodings):
+        if encoding == "gzip":
+            body = gzip.decompress(body)
+        elif encoding == "deflate":
+            try:
+                body = zlib.decompress(body)
+            except zlib.error:
+                body = zlib.decompress(body, -zlib.MAX_WBITS)
+        elif encoding in {"identity", ""}:
+            continue
+        else:
+            raise RuntimeError(f"unsupported response content-encoding: {encoding}")
+    return body.decode("utf-8", errors=errors)
+
+
+def read_json_response(resp: Any) -> dict[str, Any]:
+    return json.loads(read_response_text(resp))
+
+
+def _content_encodings(resp: Any) -> list[str]:
+    value = ""
+    headers = getattr(resp, "headers", None)
+    if headers is not None:
+        try:
+            value = str(headers.get("Content-Encoding") or "")
+        except Exception:
+            value = ""
+    if not value and hasattr(resp, "getheader"):
+        try:
+            value = str(resp.getheader("Content-Encoding") or "")
+        except Exception:
+            value = ""
+    return [
+        part.strip().lower()
+        for part in value.split(",")
+        if part.strip()
+    ]
 
 
 def billing_header(entrypoint: str = "vidcliper") -> str:

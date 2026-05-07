@@ -16,6 +16,7 @@ OAuth gate; misses cause silent 401s in production):
 from __future__ import annotations
 
 import io
+import gzip
 import json
 import time
 from types import SimpleNamespace
@@ -85,12 +86,20 @@ def expired_creds_file(tmp_path, monkeypatch):
     return path
 
 
-def _fake_urlopen_returning(payload: dict, captured: dict | None = None):
+def _fake_urlopen_returning(
+    payload: dict,
+    captured: dict | None = None,
+    *,
+    content_encoding: str | None = None,
+):
     """Build a urllib.request.urlopen replacement that returns ``payload`` as JSON."""
     body = json.dumps(payload).encode("utf-8")
+    if content_encoding == "gzip":
+        body = gzip.compress(body)
 
     class _Resp:
         status = 200
+        headers = {"Content-Encoding": content_encoding} if content_encoding else {}
         def read(self): return body
         def __enter__(self): return self
         def __exit__(self, *a): return False
@@ -360,6 +369,19 @@ def test_claude_oauth_provider_honors_explicit_model(fake_creds_file, monkeypatc
 
     body = json.loads(captured["body"].decode("utf-8"))
     assert body["model"] == "claude-sonnet-4-6"
+
+
+def test_claude_oauth_provider_decodes_gzip_response(fake_creds_file, monkeypatch):
+    monkeypatch.delenv("CLIPER_LLM_MODEL", raising=False)
+    api_payload = {"content": [{"type": "text", "text": _VALID_JSON}]}
+
+    from pipeline.llm_providers.claude_oauth import call
+
+    with patch(
+        "urllib.request.urlopen",
+        _fake_urlopen_returning(api_payload, content_encoding="gzip"),
+    ):
+        assert call("return json") == _VALID_JSON
 
 
 def test_claude_oauth_provider_raises_without_credentials(tmp_path, monkeypatch):

@@ -13,7 +13,9 @@ import { useShallow } from "zustand/react/shallow";
 
 import { agentApi, type BuiltinToolName } from "../lib/agent-api";
 import type {
+  AgentContextAttachment,
   AgentEvent,
+  AgentMultimodalAttachment,
   AgentSession,
   AssistantTurn,
   Message,
@@ -35,11 +37,23 @@ interface UseAgentReturn {
   messages: Message[];
   isStreaming: boolean;
   error: string | null;
-  send: (text: string, opts?: { allowTools?: boolean; displayText?: string }) => Promise<void>;
+  send: (text: string, opts?: {
+    allowTools?: boolean;
+    displayText?: string;
+    attachments?: AgentMultimodalAttachment[];
+    contextAttachments?: AgentContextAttachment[];
+  }) => Promise<void>;
+  decideDeferredTool: (
+    toolCallId: string,
+    action: "approve" | "deny",
+    message?: string,
+  ) => Promise<void>;
   newSession: () => Promise<AgentSession>;
 }
 
 function nowIso() { return new Date().toISOString(); }
+
+const EMPTY_MESSAGES: Message[] = [];
 
 export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
   const key = agentSessionKey(opts);
@@ -49,7 +63,7 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
   const slice = useAgentStore(
     useShallow((s) => ({
       session: s.sessions[key]?.session ?? null,
-      messages: s.sessions[key]?.messages ?? [],
+      messages: s.sessions[key]?.messages ?? EMPTY_MESSAGES,
       isStreaming: s.sessions[key]?.isStreaming ?? false,
       error: s.sessions[key]?.error ?? null,
     })),
@@ -147,7 +161,12 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
 
   const send = useCallback(async (
     text: string,
-    sendOpts: { allowTools?: boolean; displayText?: string } = {},
+    sendOpts: {
+      allowTools?: boolean;
+      displayText?: string;
+      attachments?: AgentMultimodalAttachment[];
+      contextAttachments?: AgentContextAttachment[];
+    } = {},
   ) => {
     const current = useAgentStore.getState().sessions[key]?.session ?? null;
     if (!current) return;
@@ -160,6 +179,8 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
       id: `u_${Date.now()}`,
       role: "user",
       text: displayText,
+      attachments: sendOpts.attachments,
+      contextAttachments: sendOpts.contextAttachments,
       createdAt: nowIso(),
     };
     setSliceMessages(key, (prev) => [...prev, userTurn, _emptyAssistant()]);
@@ -170,6 +191,8 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
       const response = await agentApi.sendMessage(current.id, modelText, {
         allowTools: sendOpts.allowTools,
         displayText: displayText === modelText ? undefined : displayText,
+        attachments: sendOpts.attachments,
+        contextAttachments: sendOpts.contextAttachments,
       });
       const persistedUserId = Number(response.message_id);
       if (Number.isFinite(persistedUserId)) {
@@ -180,6 +203,41 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
       setSliceIsStreaming(key, false);
     }
   }, [key, setSliceMessages, setSliceIsStreaming, setSliceError]);
+
+  const decideDeferredTool = useCallback(async (
+    toolCallId: string,
+    action: "approve" | "deny",
+    message?: string,
+  ) => {
+    const current = useAgentStore.getState().sessions[key]?.session ?? null;
+    if (!current || !toolCallId) return;
+
+    patchLastAssistant(key, (a) => ({
+      ...a,
+      toolCalls: a.toolCalls.map((t) =>
+        t.id === toolCallId
+          ? {
+              ...t,
+              status: action === "approve" ? "running" as const : "error" as const,
+              error: action === "deny" ? (message || "Denied by user.") : t.error,
+              approval: {
+                status: action === "approve" ? "approved" as const : "denied" as const,
+                message,
+              },
+            }
+          : t,
+      ),
+    }));
+    setSliceError(key, null);
+
+    try {
+      const response = await agentApi.decideDeferredTool(current.id, toolCallId, action, message);
+      setSliceIsStreaming(key, response.status === "ready");
+    } catch (e) {
+      setSliceError(key, String(e));
+      setSliceIsStreaming(key, false);
+    }
+  }, [key, patchLastAssistant, setSliceError, setSliceIsStreaming]);
 
   // Recovery path: if SSE drops a tokens-out event, this loop catches up by
   // polling getSession and reconciling the local slice with the persisted
@@ -215,6 +273,7 @@ export function useAgent(opts: UseAgentOptions = {}): UseAgentReturn {
     isStreaming: slice.isStreaming,
     error: slice.error,
     send,
+    decideDeferredTool,
     newSession: createSession,
   };
 }
@@ -251,7 +310,7 @@ function applyEvent(event: AgentEvent, key: string, ctx: ApplyEventCtx) {
       if (!toolCall) return;
       ctx.patchLastAssistant(key, (a) => ({
         ...a,
-        toolCalls: [...a.toolCalls, toolCall],
+        toolCalls: upsertToolCall(a.toolCalls, toolCall),
       }));
       return;
     }
@@ -281,6 +340,13 @@ function applyEvent(event: AgentEvent, key: string, ctx: ApplyEventCtx) {
             ? { ...t, status: "error" as const, error: asString(event.error) || "Tool failed" }
             : t,
         ),
+      }));
+      return;
+
+    case "deferred_tool_request":
+      ctx.patchLastAssistant(key, (a) => ({
+        ...a,
+        toolCalls: applyDeferredApprovals(a.toolCalls, event.approvals),
       }));
       return;
 
@@ -323,8 +389,52 @@ function normalizeToolCall(value: unknown): ToolCall | null {
     resultJson: asOptionalString(value.resultJson),
     latencyMs: asOptionalNumber(value.latencyMs),
     costUsd: asOptionalNumber(value.costUsd),
-    status: value.status === "done" || value.status === "error" ? value.status : "running",
+    status: normalizeToolStatus(value.status),
     error: asOptionalString(value.error),
+    approval: normalizeApproval(value.approval),
+  };
+}
+
+function upsertToolCall(calls: ToolCall[], next: ToolCall): ToolCall[] {
+  const index = calls.findIndex((call) => call.id === next.id);
+  if (index === -1) return [...calls, next];
+  const copy = calls.slice();
+  copy[index] = {
+    ...copy[index],
+    ...next,
+    approval: copy[index].approval?.status === "denied"
+      ? copy[index].approval
+      : next.approval ?? copy[index].approval,
+  };
+  return copy;
+}
+
+function applyDeferredApprovals(calls: ToolCall[], approvals: unknown): ToolCall[] {
+  if (!Array.isArray(approvals)) return calls;
+  return approvals.reduce<ToolCall[]>((acc, raw) => {
+    const toolCall = normalizeToolCall(raw);
+    if (!toolCall) return acc;
+    return upsertToolCall(acc, {
+      ...toolCall,
+      status: "pending_approval",
+      approval: { status: "pending" },
+    });
+  }, calls);
+}
+
+function normalizeToolStatus(value: unknown): ToolCall["status"] {
+  return value === "done" || value === "error" || value === "pending_approval"
+    ? value
+    : "running";
+}
+
+function normalizeApproval(value: unknown): ToolCall["approval"] | undefined {
+  if (!isRecord(value)) return undefined;
+  const status = value.status;
+  if (status !== "pending" && status !== "approved" && status !== "denied") return undefined;
+  return {
+    status,
+    message: asOptionalString(value.message),
   };
 }
 

@@ -19,6 +19,8 @@ from .._claude_oauth_auth import (
     auth_headers,
     is_available,
     prepare_claude_oauth_messages_body,
+    read_json_response,
+    read_response_text,
     system_blocks_with_prefix,
 )
 
@@ -57,11 +59,11 @@ def call(prompt: str, model: str | None = None) -> str:
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+            payload = read_json_response(resp)
     except HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", errors="ignore")
+            detail = read_response_text(e, errors="ignore")
         except Exception:
             pass
         raise RuntimeError(f"claude_oauth call failed: HTTP {e.code} {detail}") from e

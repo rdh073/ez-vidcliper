@@ -11,6 +11,8 @@ interface Props {
   /** Allow committing arbitrary typed text that isn't in the catalog
    *  (true for language codes / custom HF model tags). */
   allowCustom?: boolean;
+  /** Strict closed-list pickers should not expose an empty clear action. */
+  allowClear?: boolean;
 }
 
 interface NormOpt {
@@ -39,11 +41,8 @@ function normalize(opts: Array<string | SettingsOption>): NormOpt[] {
  * on the input the whole time — typeahead and filtering keep working
  * while the active option is tracked via aria-activedescendant.
  *
- * Replaces native <datalist> for fields with long catalogs (99-language
- * Whisper list, 399-model fwhisper_remote registry, 40+ ollama tags) where
- * inline kind badges, "needs setup" markers, and a visible filtered list
- * matter. Native <select> stays in use for short ≤7-option enums per
- * the Helsinki Design System rule (combobox = 8+, select = ≤7).
+ * Replaces native dropdown surfaces where the browser-controlled option
+ * popup would visually drift from the dark app shell.
  */
 export function SearchableCombobox({
   value,
@@ -52,15 +51,19 @@ export function SearchableCombobox({
   placeholder,
   disabled,
   allowCustom = true,
+  allowClear = true,
 }: Props) {
   const norms = useMemo(() => normalize(options), [options]);
   const listboxId = useId();
+  const inputId = `${listboxId}-input`;
   const inputRef = useRef<HTMLInputElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
 
   const [open, setOpen] = useState(false);
+  const [openUp, setOpenUp] = useState(false);
   const [query, setQuery] = useState("");
+  const [queryDirty, setQueryDirty] = useState(false);
   const [active, setActive] = useState(-1);
 
   // The visible label for the current value (e.g. "id — Indonesian"
@@ -74,19 +77,20 @@ export function SearchableCombobox({
   // Filtered options shown in the listbox. Empty query = full list.
   // Match against both value AND label so users can type "indo" or "id".
   const filtered = useMemo(() => {
-    if (!query.trim()) return norms;
-    const q = query.toLowerCase();
+    const filterText = queryDirty ? query : "";
+    if (!filterText.trim()) return norms;
+    const q = filterText.toLowerCase();
     return norms.filter(
       (o) => o.value.toLowerCase().includes(q) || o.label.toLowerCase().includes(q),
     );
-  }, [norms, query]);
+  }, [norms, query, queryDirty]);
 
   // Close on outside click. Only attach when open so we're not leaking
   // a doc listener for every combobox on the page.
   useEffect(() => {
     if (!open) return;
     const onDoc = (ev: MouseEvent) => {
-      if (!wrapRef.current?.contains(ev.target as Node)) setOpen(false);
+      if (!wrapRef.current?.contains(ev.target as Node)) closeMenu();
     };
     document.addEventListener("mousedown", onDoc);
     return () => document.removeEventListener("mousedown", onDoc);
@@ -101,30 +105,58 @@ export function SearchableCombobox({
   // Scroll the active option into view as the user arrows through.
   useEffect(() => {
     if (!open || active < 0 || !listRef.current) return;
+    const list = listRef.current;
     const el = listRef.current.querySelector<HTMLElement>(
       `[data-idx="${active}"]`,
     );
-    el?.scrollIntoView({ block: "nearest" });
+    if (!el) return;
+
+    const optionTop = el.offsetTop;
+    const optionBottom = optionTop + el.offsetHeight;
+    const viewTop = list.scrollTop;
+    const viewBottom = viewTop + list.clientHeight;
+
+    if (optionTop < viewTop) {
+      list.scrollTop = optionTop;
+    } else if (optionBottom > viewBottom) {
+      list.scrollTop = optionBottom - list.clientHeight;
+    }
   }, [active, open]);
 
   function commit(v: string) {
     onChange(v);
+    closeMenu();
+  }
+
+  function closeMenu() {
     setOpen(false);
     setQuery("");
+    setQueryDirty(false);
+  }
+
+  function openMenu(selectCurrent = false) {
+    const rect = wrapRef.current?.getBoundingClientRect();
+    setOpenUp(rect ? rect.top > window.innerHeight * 0.5 : false);
+    setOpen(true);
+    setQuery("");
+    setQueryDirty(false);
+    if (selectCurrent) {
+      window.requestAnimationFrame(() => inputRef.current?.select());
+    }
   }
 
   function handleKey(e: React.KeyboardEvent<HTMLInputElement>) {
     if (e.key === "ArrowDown") {
       e.preventDefault();
       if (!open) {
-        setOpen(true);
+        openMenu();
         return;
       }
       setActive((i) => (filtered.length === 0 ? -1 : (i + 1) % filtered.length));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       if (!open) {
-        setOpen(true);
+        openMenu();
         return;
       }
       setActive((i) =>
@@ -150,17 +182,16 @@ export function SearchableCombobox({
     } else if (e.key === "Escape") {
       if (open) {
         e.preventDefault();
-        setOpen(false);
-        setQuery("");
+        closeMenu();
       }
     } else if (e.key === "Tab") {
       // Tab away — commit the typed value if free-text is allowed and
       // the user has typed something distinct, otherwise just close.
-      if (open) setOpen(false);
+      if (open) closeMenu();
     }
   }
 
-  const inputValue = open ? query : displayLabel;
+  const inputValue = open && queryDirty ? query : displayLabel;
   const activeId =
     open && active >= 0 && active < filtered.length
       ? `${listboxId}-opt-${active}`
@@ -193,14 +224,16 @@ export function SearchableCombobox({
           <path d="m21 21-4.3-4.3" />
         </svg>
         <input
+          id={inputId}
           ref={inputRef}
           type="text"
           value={inputValue}
           onChange={(e) => {
             setQuery(e.target.value);
+            setQueryDirty(true);
             if (!open) setOpen(true);
           }}
-          onFocus={() => setOpen(true)}
+          onFocus={() => openMenu(true)}
           onKeyDown={handleKey}
           disabled={disabled}
           placeholder={placeholder}
@@ -216,7 +249,7 @@ export function SearchableCombobox({
             type to search
           </span>
         )}
-        {value && !disabled && (
+        {allowClear && value && !disabled && (
           <button
             type="button"
             onClick={() => commit("")}
@@ -228,10 +261,15 @@ export function SearchableCombobox({
         )}
         <button
           type="button"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (disabled) return;
-            setOpen((o) => !o);
-            inputRef.current?.focus();
+            if (open) {
+              closeMenu();
+            } else {
+              openMenu(true);
+              inputRef.current?.focus();
+            }
           }}
           aria-label={open ? "Close options" : "Open options"}
           tabIndex={-1}
@@ -242,12 +280,16 @@ export function SearchableCombobox({
       </div>
 
       {open && (
-        <div className="absolute left-0 right-0 top-full z-30 mt-1 overflow-hidden rounded-md border border-vc-border bg-vc-raised shadow-lg">
+        <div
+          className={`absolute left-0 right-0 z-30 overflow-hidden rounded-md border border-vc-border bg-vc-raised shadow-lg ${
+            openUp ? "bottom-full mb-1" : "top-full mt-1"
+          }`}
+        >
         <ul
           ref={listRef}
           id={listboxId}
           role="listbox"
-          className="max-h-64 overflow-y-auto py-1"
+          className="max-h-56 overflow-y-auto py-1"
         >
           {filtered.length === 0 ? (
             <li className="px-2 py-1.5 font-mono text-[11.5px] text-vc-muted">
@@ -305,12 +347,18 @@ export function SearchableCombobox({
             })
           )}
         </ul>
-        <div
-          aria-hidden="true"
-          className="flex items-center justify-between gap-2 border-t border-vc-divider bg-vc-sunken/50 px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-vc-faint"
-        >
+        <div className="flex items-center justify-between gap-2 border-t border-vc-divider bg-vc-sunken px-2 py-1 font-mono text-[10px] uppercase tracking-[0.04em] text-vc-faint">
           <span>Type to search</span>
-          <span className="hidden sm:inline">↑↓ navigate · Enter select · Esc close</span>
+          <button
+            type="button"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              closeMenu();
+            }}
+            className="rounded-sm border border-vc-border px-1.5 py-0.5 text-vc-muted transition hover:border-vc-borderStrong hover:text-vc-text"
+          >
+            Keep current
+          </button>
         </div>
         </div>
       )}

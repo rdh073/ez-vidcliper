@@ -32,6 +32,7 @@ class CreateJobRequest(BaseModel):
     )
     transcriber: Literal[
         "groq", "faster_whisper", "vexa",
+        "fwhisper_remote",
         "openai_whisper", "openai_gpt4o", "openai_gpt4o_mini",
     ] | None = Field(
         None,
@@ -177,6 +178,7 @@ def builtin_tools_supported(provider: str) -> set[BuiltinToolName]:
 #   https://ai.pydantic.dev/input/
 #   https://ai.pydantic.dev/models/google/  (YouTube URL passthrough)
 AttachmentKind = Literal["image", "audio", "video", "document"]
+ContextAttachmentKind = Literal["job", "clip", "broll", "brand"]
 
 MULTIMODAL_PROVIDER_SUPPORT: dict[str, set[AttachmentKind]] = {
     # Anthropic (both API key + Claude Code OAuth) — image + PDF.
@@ -232,6 +234,19 @@ class Attachment(BaseModel):
         if has_data and not (self.media_type or "").strip():
             raise ValueError("attachment with data_base64 must declare media_type")
         return self
+
+
+class ContextAttachment(BaseModel):
+    """Structured dashboard context attached to a chat turn.
+
+    Unlike multimodal attachments, these are provider-agnostic text snapshots
+    from the local inspector. The route folds them into the user prompt so
+    every model can reason over the same job/clip/B-roll/brand context.
+    """
+    kind: ContextAttachmentKind = Field(..., description="job / clip / broll / brand")
+    title: str = Field(..., min_length=1, max_length=160)
+    text: str = Field(..., min_length=1, max_length=8000)
+    source_id: str | None = Field(None, max_length=160)
 
 
 class CreateAgentSessionRequest(BaseModel):
@@ -310,4 +325,24 @@ class AgentMessageRequest(BaseModel):
             "video / document). Validated against the session's provider; "
             "mismatch returns 422."
         ),
+    )
+    context_attachments: list[ContextAttachment] | None = Field(
+        None,
+        max_length=8,
+        description=(
+            "Optional provider-agnostic inspector context snapshots attached "
+            "to this turn (job / clip / broll / brand)."
+        ),
+    )
+
+
+class AgentDeferredToolDecisionRequest(BaseModel):
+    action: Literal["approve", "deny"] = Field(
+        ...,
+        description="Approve or deny one pending deferred tool call.",
+    )
+    message: str | None = Field(
+        None,
+        max_length=1000,
+        description="Optional denial reason shown to the model and transcript.",
     )

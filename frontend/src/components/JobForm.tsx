@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { useAgentProviderCatalog } from "../hooks/useAgentProviderCatalog";
 import { api } from "../lib/api";
+import type { SettingsOption } from "../lib/api";
 import type {
   AspectRatio,
   CreateJobRequest,
@@ -10,6 +11,7 @@ import type {
   Tracker,
   Transcriber,
 } from "../types";
+import { SearchableCombobox } from "./SearchableCombobox";
 
 interface JobFormProps {
   onSubmit: (req: CreateJobRequest) => void;
@@ -39,14 +41,19 @@ const TRACKER_LABELS: Record<Tracker, string> = {
 };
 
 const TRANSCRIBER_LABELS: Record<Transcriber | "auto", string> = {
-  auto: "Backend default",
+  auto: "Auto",
   groq: "Groq Whisper",
   faster_whisper: "Faster Whisper local",
+  fwhisper_remote: "Faster Whisper remote",
   vexa: "Vexa",
   openai_whisper: "OpenAI Whisper",
   openai_gpt4o_mini: "OpenAI GPT-4o mini",
   openai_gpt4o: "OpenAI GPT-4o",
 };
+
+const TRANSCRIBER_VALUES = new Set<string>(
+  Object.keys(TRANSCRIBER_LABELS).filter((value) => value !== "auto"),
+);
 
 const BEAT_MAP = [
   { label: "Hook", range: "0-3s", tone: "bg-vc-accent" },
@@ -78,6 +85,10 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const [llmProvider, setLlmProvider] = useState<LlmProvider | "auto">("auto");
   const [llmModel, setLlmModel] = useState("");
   const [llmSelectionTouched, setLlmSelectionTouched] = useState(false);
+  const [transcriberOptions, setTranscriberOptions] = useState<Partial<Record<Transcriber | "auto", string>>>({
+    auto: TRANSCRIBER_LABELS.auto,
+  });
+  const [transcriberLoadError, setTranscriberLoadError] = useState(false);
 
   // File-upload state for the Browse button.
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -126,6 +137,64 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   const previewModel = llmProvider === "auto"
     ? defaultModel
     : llmModel || selectedProvider.default_model;
+  const providerOptions = providers.map((provider) => ({
+    value: provider.id,
+    label: provider.label,
+  }));
+  const modelDropdownValue = llmProvider === "auto" ? defaultModel || "" : llmModel;
+  const modelDropdownOptions = llmProvider === "auto"
+    ? [{ value: defaultModel || "", label: defaultModel || "Auto" }]
+    : modelOptions.length > 0
+      ? modelOptions
+      : [{ value: "", label: "Provider default" }];
+  const transcriptLabel = transcriberOptions[transcriber]
+    ?? TRANSCRIBER_LABELS[transcriber]
+    ?? transcriber;
+
+  useEffect(() => {
+    let cancelled = false;
+
+    api.getSettings()
+      .then((settings) => {
+        if (cancelled) return;
+        const entry = settings.sections.transcription?.find(
+          (item) => item.key === "CLIPER_TRANSCRIBER",
+        );
+        const resolved = settings.health.transcriber.selected;
+        const resolvedLabel = isTranscriber(resolved)
+          ? TRANSCRIBER_LABELS[resolved]
+          : resolved;
+        const next: Partial<Record<Transcriber | "auto", string>> = {
+          auto: resolvedLabel ? `Auto: ${resolvedLabel}` : TRANSCRIBER_LABELS.auto,
+        };
+
+        for (const option of entry?.options ?? []) {
+          const normalized = normalizeSettingsOption(option);
+          if (!isTranscriber(normalized.value)) continue;
+          const baseLabel = normalized.label ?? TRANSCRIBER_LABELS[normalized.value];
+          next[normalized.value] = normalized.unconfigured
+            ? `${baseLabel} (needs setup)`
+            : baseLabel;
+        }
+
+        setTranscriberOptions(next);
+        setTranscriberLoadError(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setTranscriberOptions({ auto: TRANSCRIBER_LABELS.auto });
+        setTranscriberLoadError(true);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (transcriberOptions[transcriber]) return;
+    setTranscriber("auto");
+  }, [transcriber, transcriberOptions]);
 
   useEffect(() => {
     if (llmSelectionTouched || defaultProvider === "auto") return;
@@ -181,7 +250,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
   }
 
   return (
-    <section className="vc-control-panel overflow-hidden rounded-vc">
+    <section className="vc-control-panel overflow-clip rounded-vc">
       <div className="grid gap-0 lg:grid-cols-[minmax(0,1fr)_220px]">
         <div className="border-b border-vc-divider p-4 lg:border-b-0 lg:border-r">
           <div className="mb-4 flex flex-wrap items-start justify-between gap-3">
@@ -246,7 +315,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
             <p className="mt-2 text-xs text-vc-error">Upload failed: {uploadError}</p>
           )}
 
-          <div className="mt-5 grid gap-4 xl:grid-cols-[1fr_1fr]">
+          <div className="mt-5 grid grid-cols-[repeat(auto-fit,minmax(min(100%,18rem),1fr))] gap-4">
             <div>
               <p className="mb-3 font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
                 Output limits
@@ -304,7 +373,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               onClick={refinePrompt}
               disabled={!canRefinePrompt}
               aria-label="Improve prompt clarity"
-              className="inline-flex items-center gap-1.5 rounded-md border border-vc-accent/70 bg-vc-accent px-3 py-1.5 text-xs font-semibold text-white shadow-[0_0_18px_rgba(91,126,248,0.42),inset_0_1px_0_rgba(255,255,255,0.24)] transition hover:border-vc-accentHover hover:bg-vc-accentHover hover:shadow-[0_0_24px_rgba(122,150,255,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:border-vc-border disabled:bg-vc-soft disabled:text-vc-faint disabled:shadow-none"
+              className="inline-flex items-center gap-1.5 rounded-md border border-vc-accent/70 bg-vc-accent px-3 py-1.5 text-xs font-semibold text-vc-accentFg shadow-[0_0_18px_rgba(91,126,248,0.42),inset_0_1px_0_rgba(255,255,255,0.24)] transition hover:border-vc-accentHover hover:bg-vc-accentHover hover:shadow-[0_0_24px_rgba(122,150,255,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:border-vc-border disabled:bg-vc-soft disabled:text-vc-faint disabled:shadow-none"
             >
               <SparkleIcon active={canRefinePrompt} />
               {refiningPrompt ? "Improving..." : "Improve clarity"}
@@ -329,7 +398,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
           )}
         </div>
 
-        <aside className="flex flex-col justify-between gap-3 bg-vc-soft/70 p-3.5">
+        <aside className="min-w-0 flex flex-col justify-between gap-3 bg-vc-soft/70 p-3.5">
           <div>
             <p className="font-mono text-[0.65rem] font-semibold uppercase text-vc-faint">
               Run summary
@@ -339,9 +408,9 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               <SummaryRow label="Window" value={durationWindow} />
               <SummaryRow label="Frame" value={reframe === "none" ? "source" : aspectRatio} />
               <SummaryRow label="Tracker" value={reframe === "face" ? tracker : "not used"} />
-              <SummaryRow label="Transcript" value={TRANSCRIBER_LABELS[transcriber]} />
+              <SummaryRow label="Transcript" value={transcriptLabel} />
               <SummaryRow label="AI provider" value={llmProvider === "auto" ? "auto" : selectedProvider.label} />
-              <SummaryRow label="AI model" value={previewModel || "backend default"} />
+              <SummaryRow label="AI model" value={previewModel || "auto"} />
               <SummaryRow label="Captions" value={karaoke ? "enabled" : "off"} />
               <SummaryRow label="Hook" value={hookOverlay ? "enabled" : "off"} />
             </dl>
@@ -355,53 +424,40 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
                   name="transcriber"
                   label="Transcript engine"
                   value={transcriber}
-                  options={TRANSCRIBER_LABELS}
+                  options={transcriberOptions}
                   onChange={setTranscriber}
                 />
 
-                <label className="block" htmlFor="job-llm-provider">
+                <div className="block">
                   <span className="mb-1 block text-xs text-vc-muted">AI provider</span>
-                  <select
-                    id="job-llm-provider"
-                    name="llm_provider"
+                  <SearchableCombobox
                     value={llmProvider}
-                    onChange={(event) => handleProviderChange(event.target.value)}
-                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent"
-                  >
-                    {providers.map((provider) => (
-                      <option key={provider.id} value={provider.id}>
-                        {provider.label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                    onChange={handleProviderChange}
+                    options={providerOptions}
+                    allowCustom={false}
+                    allowClear={false}
+                    placeholder="Pick provider"
+                  />
+                </div>
 
-                <label className="block" htmlFor="job-llm-model">
+                <div className="block">
                   <span className="mb-1 block text-xs text-vc-muted">AI model</span>
-                  <select
-                    id="job-llm-model"
-                    name="llm_model"
-                    value={llmProvider === "auto" ? "" : llmModel}
-                    onChange={(event) => setLlmModel(event.target.value)}
+                  <SearchableCombobox
+                    value={modelDropdownValue}
+                    onChange={setLlmModel}
+                    options={modelDropdownOptions}
                     disabled={llmProvider === "auto" || modelOptions.length === 0}
-                    className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent disabled:opacity-50"
-                  >
-                    {llmProvider === "auto" ? (
-                      <option value="">{defaultModel || "Backend default"}</option>
-                    ) : modelOptions.length > 0 ? (
-                      modelOptions.map((model) => (
-                        <option key={model} value={model}>
-                          {model}
-                        </option>
-                      ))
-                    ) : (
-                      <option value="">Provider default</option>
-                    )}
-                  </select>
-                </label>
+                    allowCustom={false}
+                    allowClear={false}
+                    placeholder={llmProvider === "auto" ? "Auto" : "Pick model"}
+                  />
+                </div>
               </div>
               {providerLoadError && (
                 <p className="mt-2 text-xs text-vc-warn">Model catalog unavailable</p>
+              )}
+              {transcriberLoadError && (
+                <p className="mt-2 text-xs text-vc-warn">Transcript catalog unavailable</p>
               )}
             </div>
 
@@ -431,7 +487,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
             type="button"
             onClick={submit}
             disabled={!valid || disabled || refiningPrompt}
-            className="w-full rounded-md bg-vc-accent px-4 py-3 text-sm font-semibold text-white shadow-vc-flat transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+            className="w-full rounded-md bg-vc-accent px-4 py-3 text-sm font-semibold text-vc-accentFg shadow-vc-flat transition-colors hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
           >
             Generate clips
           </button>
@@ -439,6 +495,14 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
       </div>
     </section>
   );
+}
+
+function normalizeSettingsOption(option: string | SettingsOption): SettingsOption {
+  return typeof option === "string" ? { value: option } : option;
+}
+
+function isTranscriber(value: string): value is Transcriber {
+  return TRANSCRIBER_VALUES.has(value);
 }
 
 function SparkleIcon({ active }: { active: boolean }) {
@@ -464,9 +528,11 @@ function SparkleIcon({ active }: { active: boolean }) {
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-vc-divider pb-1.5">
-      <dt className="text-vc-faint">{label}</dt>
-      <dd className="truncate font-mono text-vc-text">{value}</dd>
+    <div className="grid min-w-0 grid-cols-[minmax(0,0.85fr)_minmax(0,1.15fr)] items-center gap-3 border-b border-vc-divider pb-1.5">
+      <dt className="min-w-0 truncate text-vc-faint">{label}</dt>
+      <dd className="min-w-0 truncate text-left font-mono text-vc-text sm:text-right" title={value}>
+        {value}
+      </dd>
     </div>
   );
 }
@@ -501,27 +567,29 @@ function SelectInput<T extends string>({
   name: string;
   label: string;
   value: T;
-  options: Record<T, string>;
+  options: Partial<Record<T, string>>;
   onChange: (v: T) => void;
   disabled?: boolean;
 }) {
-  const id = `job-${name}`;
+  const comboOptions = (Object.keys(options) as T[]).map((key) => ({
+    value: key,
+    label: options[key] ?? key,
+  }));
+
   return (
-    <label className="block" htmlFor={id}>
+    <div className="block">
       <span className="mb-1 block text-xs text-vc-muted">{label}</span>
-      <select
-        id={id}
-        name={name}
+      <input type="hidden" name={name} value={value} />
+      <SearchableCombobox
         value={value}
-        onChange={(e) => onChange(e.target.value as T)}
+        onChange={(next) => onChange(next as T)}
+        options={comboOptions}
         disabled={disabled}
-        className="w-full rounded-md border border-vc-border bg-vc-bg/55 px-3 py-2 text-sm transition-colors focus:border-vc-accent disabled:opacity-50"
-      >
-        {(Object.keys(options) as T[]).map((k) => (
-          <option key={k} value={k}>{options[k]}</option>
-        ))}
-      </select>
-    </label>
+        allowCustom={false}
+        allowClear={false}
+        placeholder={`Pick ${label.toLowerCase()}`}
+      />
+    </div>
   );
 }
 

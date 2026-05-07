@@ -1,3 +1,5 @@
+import { jobContextAttachment } from "../../lib/agent-context-attachments";
+import { useAgentStore } from "../../store/useAgentStore";
 import { useAppStore, useJobSettings } from "../../store/useAppStore";
 
 /**
@@ -10,6 +12,7 @@ import { useAppStore, useJobSettings } from "../../store/useAppStore";
 export function JobSettingsPanel() {
   const settings = useJobSettings();
   const activeJob = useAppStore((s) => s.activeJob);
+  const addDraftContextAttachment = useAgentStore((s) => s.addDraftContextAttachment);
 
   if (!activeJob || !settings) {
     return (
@@ -33,6 +36,16 @@ export function JobSettingsPanel() {
 
   return (
     <div className="space-y-2">
+      <div className="flex justify-end">
+        <button
+          type="button"
+          onClick={() => addDraftContextAttachment(jobContextAttachment(activeJob))}
+          className="rounded-sm border border-vc-borderStrong bg-vc-soft px-2 py-1 font-mono text-[0.62rem] uppercase text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
+        >
+          Send to chat
+        </button>
+      </div>
+
       <div className="rounded-md border border-vc-border bg-vc-soft p-3">
         <p className="font-mono text-[0.62rem] uppercase text-vc-faint">
           Source

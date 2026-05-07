@@ -83,6 +83,17 @@ def test_create_job_rejects_out_of_range_clip_count(client):
     assert r.status_code == 422
 
 
+def test_create_job_accepts_fwhisper_remote_transcriber(client):
+    with patch("backend.workers._pipeline_runner", side_effect=_stub_pipeline):
+        r = client.post("/jobs", json={
+            "source": "x",
+            "transcriber": "fwhisper_remote",
+        })
+    assert r.status_code == 202
+    detail = client.get(r.json()["status_url"]).json()
+    assert detail["job"]["settings"]["transcriber"] == "fwhisper_remote"
+
+
 def test_create_job_propagates_pipeline_failure(client):
     def boom(*a, **k):
         raise RuntimeError("ffmpeg crashed")

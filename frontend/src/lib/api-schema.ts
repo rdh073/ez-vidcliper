@@ -305,6 +305,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/agent/sessions/{session_id}/deferred-tools/{tool_call_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Decide Deferred Tool */
+        post: operations["decide_deferred_tool_agent_sessions__session_id__deferred_tools__tool_call_id__post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/agent/sessions/{session_id}/stream": {
         parameters: {
             query?: never;
@@ -416,10 +433,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Settings Route
+         * @description Return the resolved settings grouped by section.
+         *
+         *     Response shape:
+         *       {
+         *         "sections": {
+         *           "providers":     [{key, set, value|preview, secret, editable}, ...],
+         *           "transcription": [...],
+         *           "external":      [...],
+         *           "advanced":      [...],
+         *         },
+         *         "health": {llm_provider: {...}, transcriber: {...}},
+         *         "allowed_patch_keys": [...],
+         *       }
+         */
+        get: operations["get_settings_route_settings_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Patch Settings Route
+         * @description Apply a partial settings patch.
+         *
+         *     1. apply_env_patch validates keys + mutates os.environ + writes
+         *        .env.local. Raises ValueError on disallowed keys, surfaced as 422.
+         *     2. _bust_caches clears in-process caches that depend on the patched
+         *        keys so the next request sees the new state. No restart needed.
+         *     3. Returns the new resolved settings (same shape as GET) so the UI
+         *        can re-render without a second round-trip.
+         */
+        patch: operations["patch_settings_route_settings_patch"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** AgentDeferredToolDecisionRequest */
+        AgentDeferredToolDecisionRequest: {
+            /**
+             * Action
+             * @description Approve or deny one pending deferred tool call.
+             * @enum {string}
+             */
+            action: "approve" | "deny";
+            /**
+             * Message
+             * @description Optional denial reason shown to the model and transcript.
+             */
+            message?: string | null;
+        };
         /** AgentMessageRequest */
         AgentMessageRequest: {
             /** Text */
@@ -435,6 +509,16 @@ export interface components {
              * @default false
              */
             allow_tools: boolean;
+            /**
+             * Attachments
+             * @description Optional multimodal attachments for this turn (image / audio / video / document). Validated against the session's provider; mismatch returns 422.
+             */
+            attachments?: components["schemas"]["Attachment"][] | null;
+            /**
+             * Context Attachments
+             * @description Optional provider-agnostic inspector context snapshots attached to this turn (job / clip / broll / brand).
+             */
+            context_attachments?: components["schemas"]["ContextAttachment"][] | null;
         };
         /** AgentPromptRefineRequest */
         AgentPromptRefineRequest: {
@@ -489,6 +573,46 @@ export interface components {
             models?: string[];
             /** Builtin Tools Supported */
             builtin_tools_supported?: ("web_search" | "web_fetch")[];
+            /** Multimodal Support */
+            multimodal_support?: ("image" | "audio" | "video" | "document")[];
+        };
+        /**
+         * Attachment
+         * @description One file attached to a chat turn.
+         *
+         *     Either ``url`` (remote, model fetches itself) or ``data_base64`` + a
+         *     declared ``media_type`` (inline bytes, we forward as BinaryContent).
+         *     Exactly one source field must be set; ``model_validator`` enforces it.
+         *
+         *     ``filename`` is cosmetic — surfaced in tool histories and UI but not
+         *     consulted by the model. ``kind`` is the user's declaration of how the
+         *     model should interpret the bytes; we don't try to sniff media types
+         *     from URLs because providers do that themselves.
+         */
+        Attachment: {
+            /**
+             * Kind
+             * @description image / audio / video / document
+             * @enum {string}
+             */
+            kind: "image" | "audio" | "video" | "document";
+            /**
+             * Url
+             * @description Remote URL the provider fetches itself (preferred for large files / YouTube).
+             */
+            url?: string | null;
+            /**
+             * Data Base64
+             * @description Base64-encoded inline bytes. Forwarded as BinaryContent.
+             */
+            data_base64?: string | null;
+            /**
+             * Media Type
+             * @description MIME type (e.g. image/png, application/pdf). Required when data_base64 is set.
+             */
+            media_type?: string | null;
+            /** Filename */
+            filename?: string | null;
         };
         /** Body_upload_broll_broll_upload_post */
         Body_upload_broll_broll_upload_post: {
@@ -643,6 +767,28 @@ export interface components {
             /** Liked */
             liked: boolean | null;
         };
+        /**
+         * ContextAttachment
+         * @description Structured dashboard context attached to a chat turn.
+         *
+         *     Unlike multimodal attachments, these are provider-agnostic text snapshots
+         *     from the local inspector. The route folds them into the user prompt so
+         *     every model can reason over the same job/clip/B-roll/brand context.
+         */
+        ContextAttachment: {
+            /**
+             * Kind
+             * @description job / clip / broll / brand
+             * @enum {string}
+             */
+            kind: "job" | "clip" | "broll" | "brand";
+            /** Title */
+            title: string;
+            /** Text */
+            text: string;
+            /** Source Id */
+            source_id?: string | null;
+        };
         /** CreateAgentSessionRequest */
         CreateAgentSessionRequest: {
             /**
@@ -733,7 +879,7 @@ export interface components {
              * Transcriber
              * @description Transcription provider. None = use CLIPER_TRANSCRIBER env or default 'groq'.
              */
-            transcriber?: ("groq" | "faster_whisper" | "vexa" | "openai_whisper" | "openai_gpt4o" | "openai_gpt4o_mini") | null;
+            transcriber?: ("groq" | "faster_whisper" | "vexa" | "fwhisper_remote" | "openai_whisper" | "openai_gpt4o" | "openai_gpt4o_mini") | null;
             /**
              * Llm Provider
              * @description LLM provider for highlight scoring. None = use CLIPER_LLM_PROVIDER env or auto-pick.
@@ -776,6 +922,22 @@ export interface components {
             per_page: number;
             /** Orientation */
             orientation?: ("portrait" | "landscape" | "square") | null;
+        };
+        /**
+         * SettingsPatchRequest
+         * @description Partial settings update. Each value is the new string (or null to
+         *     clear). Keys must be in ALLOWED_PATCH_KEYS; the route raises 422 on
+         *     any disallowed key so the client gets a clear error rather than a
+         *     silent no-op.
+         */
+        SettingsPatchRequest: {
+            /**
+             * Patch
+             * @description Subset of settings to update. null clears the key.
+             */
+            patch: {
+                [key: string]: string | null;
+            };
         };
         /** ValidationError */
         ValidationError: {
@@ -1508,6 +1670,44 @@ export interface operations {
             };
         };
     };
+    decide_deferred_tool_agent_sessions__session_id__deferred_tools__tool_call_id__post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                session_id: string;
+                tool_call_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AgentDeferredToolDecisionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     stream_session_agent_sessions__session_id__stream_get: {
         parameters: {
             query?: never;
@@ -1672,6 +1872,63 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["PexelsSearchRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_settings_route_settings_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+        };
+    };
+    patch_settings_route_settings_patch: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SettingsPatchRequest"];
             };
         };
         responses: {

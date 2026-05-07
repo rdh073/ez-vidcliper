@@ -213,17 +213,16 @@ export interface SettingsEntry {
   description?: string;
   /** Closed-set enum values when the key has a fixed vocabulary
    *  (e.g. CLIPER_LLM_PROVIDER, CLIPER_TRANSCRIBER). Frontend renders
-   *  these as a <select> instead of a free-text input.
+   *  these as the app's custom combobox instead of a free-text input.
    *
    *  Mixed-shape: either a plain string (single ungrouped list) or
    *  an object {value, kind} where kind is "local" | "external" — the
-   *  latter triggers <optgroup>-style rendering so users see the
+   *  latter renders inline kind badges so users see the
    *  local-vs-external trust trade at a glance. */
   options?: Array<string | SettingsOption>;
-  /** Render hint. "datalist" produces a searchable <input list="..."> +
-   *  <datalist> so users can filter-as-you-type AND fall back to a
-   *  custom value the catalog doesn't know about (rare languages,
-   *  custom HuggingFace model tags). Default = strict <select>. */
+  /** Render hint. "datalist" allows a custom value the catalog doesn't
+   *  know about (rare languages, custom HuggingFace model tags).
+   *  Default = strict closed-list combobox. */
   input?: "select" | "datalist";
 }
 

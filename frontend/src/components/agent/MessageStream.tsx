@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { UserMessage } from "./UserMessage";
 import { AssistantMessage } from "./AssistantMessage";
@@ -7,6 +7,11 @@ import type { Message } from "./types";
 interface Props {
   messages: Message[];
   isStreaming: boolean;
+  onDeferredToolDecision?: (
+    toolCallId: string,
+    action: "approve" | "deny",
+    message?: string,
+  ) => void;
 }
 
 /**
@@ -18,27 +23,78 @@ interface Props {
  * (>80px from bottom) we surface a "Scroll to latest" pill instead of
  * fighting their scroll position.
  */
-export function MessageStream({ messages, isStreaming }: Props) {
+export function MessageStream({ messages, isStreaming, onDeferredToolDecision }: Props) {
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const contentRef = useRef<HTMLDivElement | null>(null);
+  const bottomRef = useRef<HTMLDivElement | null>(null);
+  const stickToBottomRef = useRef(true);
+  const programmaticScrollRef = useRef(false);
+  const scrollFrameRef = useRef<number | null>(null);
   const [stickToBottom, setStickToBottom] = useState(true);
 
-  useEffect(() => {
+  const setSticky = useCallback((next: boolean) => {
+    stickToBottomRef.current = next;
+    setStickToBottom((prev) => (prev === next ? prev : next));
+  }, []);
+
+  const scrollToBottom = useCallback(() => {
     const el = containerRef.current;
-    if (!el || !stickToBottom) return;
+    if (!el) return;
+
     el.scrollTop = el.scrollHeight;
-  }, [messages, isStreaming, stickToBottom]);
+    bottomRef.current?.scrollIntoView({ block: "end" });
+    programmaticScrollRef.current = true;
+    setSticky(true);
+
+    if (scrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(scrollFrameRef.current);
+    }
+    scrollFrameRef.current = window.requestAnimationFrame(() => {
+      scrollFrameRef.current = null;
+      const current = containerRef.current;
+      if (current && stickToBottomRef.current) {
+        current.scrollTop = current.scrollHeight;
+        bottomRef.current?.scrollIntoView({ block: "end" });
+      }
+      programmaticScrollRef.current = false;
+      setSticky(true);
+    });
+  }, [setSticky]);
+
+  useLayoutEffect(() => {
+    if (!stickToBottomRef.current) return;
+    scrollToBottom();
+  }, [messages, isStreaming, scrollToBottom]);
+
+  useLayoutEffect(() => {
+    const content = contentRef.current;
+    if (!content || typeof ResizeObserver === "undefined") return;
+
+    const observer = new ResizeObserver(() => {
+      if (stickToBottomRef.current) {
+        scrollToBottom();
+      }
+    });
+    observer.observe(content);
+
+    return () => observer.disconnect();
+  }, [scrollToBottom]);
+
+  useLayoutEffect(() => () => {
+    if (scrollFrameRef.current !== null) {
+      window.cancelAnimationFrame(scrollFrameRef.current);
+    }
+  }, []);
 
   function handleScroll(e: React.UIEvent<HTMLDivElement>) {
+    if (programmaticScrollRef.current) return;
     const t = e.currentTarget;
     const distanceFromBottom = t.scrollHeight - t.scrollTop - t.clientHeight;
-    setStickToBottom(distanceFromBottom < 80);
+    setSticky(distanceFromBottom < 80);
   }
 
   function jumpToBottom() {
-    const el = containerRef.current;
-    if (!el) return;
-    el.scrollTop = el.scrollHeight;
-    setStickToBottom(true);
+    scrollToBottom();
   }
 
   if (messages.length === 0) {
@@ -52,14 +108,21 @@ export function MessageStream({ messages, isStreaming }: Props) {
         onScroll={handleScroll}
         aria-live="polite"
         aria-relevant="additions text"
-        className="vc-scroll h-full overflow-auto px-3 py-4 sm:px-4"
+        className="vc-scroll h-full overflow-y-auto overflow-x-hidden px-3 py-4 sm:px-4"
       >
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
+        <div ref={contentRef} className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
           {messages.map((m) =>
             m.role === "user"
               ? <UserMessage key={m.id} turn={m} />
-              : <AssistantMessage key={m.id} turn={m} />
+              : (
+                <AssistantMessage
+                  key={m.id}
+                  turn={m}
+                  onDeferredToolDecision={onDeferredToolDecision}
+                />
+              )
           )}
+          <div ref={bottomRef} aria-hidden="true" className="h-px" />
         </div>
       </div>
 
@@ -79,16 +142,12 @@ export function MessageStream({ messages, isStreaming }: Props) {
 /**
  * Empty state — content-led zero state.
  *
- * Replaces the prior dashed-border block. One sentence of guidance with
- * the slash hint inline; the parent (AgentPanel) renders SuggestionChips
- * directly above the composer when messages.length === 0, so the chips
- * + this caption together form the full zero state without any boxed
- * container.
+ * Replaces the prior dashed-border block with a single inline hint.
  */
 function EmptyState() {
   return (
     <div className="relative min-h-0 flex-1 overflow-hidden bg-vc-bg">
-      <div className="vc-scroll h-full overflow-auto px-3 pb-3 pt-5 sm:px-4">
+      <div className="vc-scroll h-full overflow-y-auto overflow-x-hidden px-3 pb-3 pt-5 sm:px-4">
         <div className="mx-auto flex min-h-full w-full max-w-[760px] items-end">
           <div className="relative border-l border-vc-gutterRule pl-4">
             <p className="mb-1 flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-vc-accent">
@@ -96,7 +155,7 @@ function EmptyState() {
               <span>standby</span>
             </p>
             <p className="max-w-prose text-[14px] leading-[1.6] text-vc-body">
-              Ask for a job review, paste a source URL, or open a slash command.
+              Ask about jobs, clips, or paste a source URL.
             </p>
           </div>
         </div>

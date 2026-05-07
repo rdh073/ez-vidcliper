@@ -98,6 +98,39 @@ def test_unset_keys_render_set_false(client, monkeypatch):
     assert entry["value"] is None
 
 
+def test_transcriber_options_hide_unconfigured_managed_providers(client, monkeypatch):
+    c, _ = client
+    monkeypatch.delenv("CLIPER_TRANSCRIBER", raising=False)
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    r = c.get("/settings")
+    transcription = {e["key"]: e for e in r.json()["sections"]["transcription"]}
+    values = [
+        option["value"] if isinstance(option, dict) else option
+        for option in transcription["CLIPER_TRANSCRIBER"]["options"]
+    ]
+
+    assert "groq" not in values
+    assert "openai_whisper" not in values
+    assert "openai_gpt4o" not in values
+    assert "faster_whisper" in values
+    assert "fwhisper_remote" in values
+
+
+def test_transcriber_options_keep_current_provider_when_unconfigured(client, monkeypatch):
+    c, _ = client
+    monkeypatch.setenv("CLIPER_TRANSCRIBER", "openai_gpt4o_mini")
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+
+    r = c.get("/settings")
+    transcription = {e["key"]: e for e in r.json()["sections"]["transcription"]}
+    options = transcription["CLIPER_TRANSCRIBER"]["options"]
+    current = next(option for option in options if option["value"] == "openai_gpt4o_mini")
+
+    assert current["unconfigured"] == "1"
+
+
 def test_patch_writes_to_os_environ(client):
     c, _ = client
     r = c.patch("/settings", json={"patch": {"OPENROUTER_API_KEY": "sk-or-test-1234"}})

@@ -12,12 +12,15 @@
  */
 import { useEffect, useState } from "react";
 
+import { brollAssetContextAttachment } from "../../lib/agent-context-attachments";
 import { api } from "../../lib/api";
+import { useAgentStore } from "../../store/useAgentStore";
 import { useAppStore } from "../../store/useAppStore";
 import type { BrollAsset, PexelsResult } from "../../types";
 
 export function BrollPanel() {
   const setError = useAppStore((s) => s.setError);
+  const addDraftContextAttachment = useAgentStore((s) => s.addDraftContextAttachment);
   const [assets, setAssets] = useState<BrollAsset[]>([]);
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -140,7 +143,7 @@ export function BrollPanel() {
               type="button"
               onClick={runPexels}
               disabled={searching || !pexelsQuery.trim()}
-              className="rounded-md bg-vc-accent px-3 py-2 text-[0.7rem] font-semibold text-white transition-colors hover:bg-vc-accentHover disabled:opacity-40"
+              className="rounded-md bg-vc-accent px-3 py-2 text-[0.7rem] font-semibold text-vc-accentFg transition-colors hover:bg-vc-accentHover disabled:opacity-40"
             >
               {searching ? "Searching..." : "Search"}
             </button>
@@ -196,13 +199,22 @@ export function BrollPanel() {
                   {a.width > 0 && a.height > 0 ? `, ${a.width}x${a.height}` : ""}
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => handleDelete(a.id)}
-                className="shrink-0 rounded-md border border-vc-border bg-vc-bg px-2 py-1 text-[0.7rem] text-vc-muted transition hover:border-vc-error/40 hover:text-vc-error"
-              >
-                Delete
-              </button>
+              <div className="flex shrink-0 gap-1">
+                <button
+                  type="button"
+                  onClick={() => addDraftContextAttachment(brollAssetContextAttachment(a))}
+                  className="rounded-sm border border-vc-border bg-vc-bg px-2 py-1 font-mono text-[0.62rem] uppercase text-vc-muted transition hover:border-vc-accent hover:text-vc-accent"
+                >
+                  Send
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(a.id)}
+                  className="rounded-md border border-vc-border bg-vc-bg px-2 py-1 text-[0.7rem] text-vc-muted transition hover:border-vc-error/40 hover:text-vc-error"
+                >
+                  Delete
+                </button>
+              </div>
             </li>
           ))}
         </ul>

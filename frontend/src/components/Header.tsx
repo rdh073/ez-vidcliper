@@ -96,7 +96,7 @@ export function Header({ onNewJob, onOpenSettings }: HeaderProps) {
         <button
           type="button"
           onClick={onNewJob}
-          className="rounded-md bg-vc-accent px-4 py-2 text-sm font-semibold text-white shadow-vc-flat transition-colors hover:bg-vc-accentHover active:scale-[0.98]"
+          className="rounded-md bg-vc-accent px-4 py-2 text-sm font-semibold text-vc-accentFg shadow-vc-flat transition-colors hover:bg-vc-accentHover active:scale-[0.98]"
         >
           New job
         </button>

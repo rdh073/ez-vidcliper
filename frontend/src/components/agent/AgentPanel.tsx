@@ -1,14 +1,19 @@
 import { useMemo, useState } from "react";
 
 import { useAgent } from "../../hooks/useAgent";
+import {
+  clipContextAttachment,
+  jobContextAttachment,
+} from "../../lib/agent-context-attachments";
 import type { BuiltinToolName } from "../../lib/agent-api";
 import { useAgentStore } from "../../store/useAgentStore";
+import { useAppStore, useSelectedClip } from "../../store/useAppStore";
 import { AgentProviderSwitch } from "./AgentProviderSwitch";
 import { CommandPalette } from "./CommandPalette";
-import { Composer } from "./Composer";
+import { Composer, type ContextSource } from "./Composer";
 import { MessageStream } from "./MessageStream";
-import { SuggestionChips, type Suggestion } from "./SuggestionChips";
 import { parseSlashCommand, type SlashCommand } from "./slashCommands";
+import type { AgentContextAttachment, AgentMultimodalAttachment } from "./types";
 
 interface Props {
   /** Optional job context: agent can call get_job/get_clip with this binding. */
@@ -30,7 +35,7 @@ interface Props {
  *
  * The PaneHeader chyron in App.tsx provides the "Agent" label + close
  * button + context chip. This component renders only the body:
- *   [ message stream (flex-1, scrollable) | suggestion chips | composer ]
+ *   [ message stream (flex-1, scrollable) | composer ]
  */
 export function AgentPanel({
   jobId,
@@ -40,12 +45,14 @@ export function AgentPanel({
   fullscreen = false,
   onToggleFullscreen,
 }: Props) {
-  const { session, messages, isStreaming, error, send, newSession } = useAgent({
+  const { session, messages, isStreaming, error, send, decideDeferredTool, newSession } = useAgent({
     jobId, provider, model, builtinTools,
   });
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [pendingCreateClip, setPendingCreateClip] = useState(false);
   const [pendingYtvidIngest, setPendingYtvidIngest] = useState(false);
+  const activeJob = useAppStore((s) => s.activeJob);
+  const selectedClip = useSelectedClip();
 
   // Provider/model/builtin-tools switcher reads + writes the store directly.
   // Living inside the panel (not just in the docked PaneHeader chyron) means
@@ -55,45 +62,35 @@ export function AgentPanel({
   const switchBuiltinTools = useAgentStore((s) => s.builtinTools);
   const setConfig = useAgentStore((s) => s.setConfig);
   const setSelectionTouched = useAgentStore((s) => s.setSelectionTouched);
+  const draftContextAttachments = useAgentStore((s) => s.draftContextAttachments);
+  const addDraftContextAttachment = useAgentStore((s) => s.addDraftContextAttachment);
+  const removeDraftContextAttachment = useAgentStore((s) => s.removeDraftContextAttachment);
+  const clearDraftContextAttachments = useAgentStore((s) => s.clearDraftContextAttachments);
+  const contextSources = useMemo<ContextSource[]>(() => [
+    {
+      kind: "job",
+      label: "Current job",
+      hint: activeJob ? `Attach job ${activeJob.id.slice(0, 8)}` : "No active job",
+      disabled: !activeJob,
+      onCreate: () => activeJob ? jobContextAttachment(activeJob) : null,
+    },
+    {
+      kind: "clip",
+      label: "Selected clip",
+      hint: selectedClip ? `Attach clip ${selectedClip.clip_index}` : "Select a clip first",
+      disabled: !selectedClip,
+      onCreate: () => selectedClip ? clipContextAttachment(selectedClip) : null,
+    },
+  ], [activeJob, selectedClip]);
 
   function handleNewChat() {
     setPendingCreateClip(false);
     setPendingYtvidIngest(false);
+    clearDraftContextAttachments();
     void newSession().catch(() => undefined);
   }
 
-  const suggestions: Suggestion[] = useMemo(() => {
-    if (jobId) {
-      return [
-        { label: "/beat map", prompt: "Review this job against a Hook -> Proof -> Steps -> CTA beat map and suggest fixes.", allowTools: true },
-        { label: "/b-roll pass", prompt: "Find transcript-aware B-roll opportunities for the active clips.", allowTools: true },
-        { label: "/explain low score", prompt: "Why did the lowest-scoring clip score that way?", allowTools: true },
-        { label: "/extend +3s", prompt: "Extend the selected clip by 3 seconds and re-render it.", allowTools: true },
-        { label: "/captions",  prompt: "Audit captions and highlighted words for the selected or highest-scoring clip.", allowTools: true },
-      ];
-    }
-    return [
-      { label: "/create-clip", prompt: "Use create_job to create a VidCliper clipping job. Ask me for the source URL if I did not include one.", allowTools: true },
-      { label: "/ytvid_ingest_video", prompt: "Use ytvid_ingest_video to ingest a YouTube video for summary or video Q&A. Ask me for the YouTube URL if I did not include one.", allowTools: true },
-      { label: "/list jobs", prompt: "Show me my 5 most recent jobs with their statuses.", allowTools: true },
-      { label: "/help",      prompt: "What can you do?" },
-    ];
-  }, [jobId]);
-
   const agentState = isStreaming ? "running" : session ? "ready" : "connecting";
-
-  function handleChip(suggestion: Suggestion) {
-    if (suggestion.label === "/create-clip") {
-      setPendingCreateClip(true);
-    }
-    if (suggestion.label === "/ytvid_ingest_video") {
-      setPendingYtvidIngest(true);
-    }
-    send(suggestion.prompt, {
-      allowTools: suggestion.allowTools,
-      displayText: suggestion.label,
-    });
-  }
 
   function handleCommand(cmd: SlashCommand, args = "") {
     setPendingCreateClip(cmd.command === "/create-clip" && !args.trim());
@@ -104,7 +101,11 @@ export function AgentPanel({
     });
   }
 
-  function handleSubmit(text: string) {
+  function handleSubmit(
+    text: string,
+    contextAttachments: AgentContextAttachment[] = [],
+    attachments: AgentMultimodalAttachment[] = [],
+  ) {
     const typedCommand = parseSlashCommand(text);
     if (typedCommand) {
       const { command, args } = typedCommand;
@@ -113,28 +114,33 @@ export function AgentPanel({
       send(commandPrompt(command, args), {
         allowTools: command.allowTools ?? true,
         displayText: text.trim(),
+        attachments,
+        contextAttachments,
       });
       return;
     }
 
     if (pendingCreateClip) {
       setPendingCreateClip(false);
-      send(createClipPrompt(text), { allowTools: true, displayText: text });
+      send(createClipPrompt(text), { allowTools: true, displayText: text, attachments, contextAttachments });
       return;
     }
 
     if (pendingYtvidIngest) {
       setPendingYtvidIngest(false);
-      send(ytvidIngestPrompt(text), { allowTools: true, displayText: text });
+      send(ytvidIngestPrompt(text), { allowTools: true, displayText: text, attachments, contextAttachments });
       return;
     }
 
-    send(text);
+    send(text, { allowTools: true, attachments, contextAttachments });
   }
 
-  // SuggestionChips render only on empty state. Once the first turn lands
-  // they become permanent visual debt.
-  const showSuggestions = messages.length === 0;
+  const hasPendingApproval = messages.some((message) =>
+    message.role === "assistant"
+    && message.toolCalls.some((call) =>
+      call.status === "pending_approval" && call.approval?.status === "pending"
+    )
+  );
 
   return (
     <div
@@ -174,7 +180,6 @@ export function AgentPanel({
             />
             {agentState}
           </span>
-          <div className="min-w-0 flex-1" />
           {onToggleFullscreen && (
             <button
               type="button"
@@ -203,7 +208,11 @@ export function AgentPanel({
         </div>
       </div>
 
-      <MessageStream messages={messages} isStreaming={isStreaming} />
+      <MessageStream
+        messages={messages}
+        isStreaming={isStreaming}
+        onDeferredToolDecision={decideDeferredTool}
+      />
 
       {error && (
         <div
@@ -214,18 +223,15 @@ export function AgentPanel({
         </div>
       )}
 
-      {showSuggestions && (
-        <SuggestionChips
-          suggestions={suggestions}
-          onPick={handleChip}
-          disabled={isStreaming}
-        />
-      )}
-
       <Composer
         onSubmit={handleSubmit}
-        disabled={isStreaming || !session}
+        disabled={isStreaming || !session || hasPendingApproval}
         onSlashOpen={() => setPaletteOpen(true)}
+        contextSources={contextSources}
+        contextAttachments={draftContextAttachments}
+        onAddContextAttachment={addDraftContextAttachment}
+        onRemoveContextAttachment={removeDraftContextAttachment}
+        onClearContextAttachments={clearDraftContextAttachments}
       />
 
       <CommandPalette

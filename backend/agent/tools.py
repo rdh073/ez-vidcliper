@@ -7,8 +7,17 @@ when the model emits a tool call.
 The registry is split into three layers so the LLM can drive the dashboard
 end-to-end without UI interaction:
 
+  Read-only filesystem discovery
+    list_video_files — metadata-only local video path discovery inside
+    approved scan roots.
+  Runtime capability discovery
+    discover_job_capabilities — inspect non-secret transcriber / LLM defaults
+    and recommend create_job provider overrides.
   Job lifecycle
     list_jobs, get_job, get_job_status, get_job_transcript, create_job
+  Settings
+    set_job_default_settings — approval-gated updates for non-secret
+    CLIPER_TRANSCRIBER / CLIPER_LLM_PROVIDER / CLIPER_LLM_MODEL defaults.
   Clip operations
     list_clips, get_clip, patch_clip, set_clip_reaction, rerender_clip
   Brand templates / B-roll
@@ -28,8 +37,11 @@ not touch tool implementations.
 """
 from __future__ import annotations
 
+import os
 import threading
+from datetime import datetime, timezone
 from hashlib import sha256
+from pathlib import Path
 from typing import Any, Callable, TypeVar
 from uuid import uuid4
 
@@ -127,6 +139,72 @@ def _create_job_schema() -> dict[str, Any]:
 def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
     """Return JSON-schema tool specs bound to a concrete JobStore."""
     specs = [
+        # ── Read-only filesystem discovery ───────────────────────────────────
+        {
+            "name": "list_video_files",
+            "description": (
+                "List local video files by path from approved scan roots. Use this "
+                "when the user asks to find/list videos on disk before creating a "
+                "job. This is read-only metadata discovery: it returns paths, names, "
+                "sizes, extensions, and modified timestamps only; it never reads file "
+                "contents, never accepts glob patterns, and never mutates the filesystem."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "root": {
+                        "type": "string",
+                        "description": (
+                            "Optional directory to scan. It must resolve inside an "
+                            "approved video scan root; omit to scan all approved roots."
+                        ),
+                    },
+                    "recursive": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": "Whether to search nested directories under the approved root.",
+                    },
+                    "limit": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 200,
+                        "default": 50,
+                        "description": "Maximum number of video file metadata records to return.",
+                    },
+                },
+                "required": [],
+            },
+            "fn": _list_video_files(),
+        },
+
+        # ── Runtime capability discovery ────────────────────────────────────
+        {
+            "name": "discover_job_capabilities",
+            "description": (
+                "Discover the current non-secret VidCliper job stack: configured "
+                "transcriber, LLM provider, LLM model, readiness, missing setting "
+                "keys, and recommended create_job overrides. Use this before "
+                "create_job when the user asks you to choose the best provider/model "
+                "or asks what CLIPER_TRANSCRIBER, CLIPER_LLM_PROVIDER, or "
+                "CLIPER_LLM_MODEL should be."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "prefer_local": {
+                        "type": "boolean",
+                        "default": True,
+                        "description": (
+                            "Whether to prefer local/no-token options when they are ready. "
+                            "Set false only when the user explicitly prefers managed APIs."
+                        ),
+                    },
+                },
+                "required": [],
+            },
+            "fn": _discover_job_capabilities(),
+        },
+
         # ── Jobs ──────────────────────────────────────────────────────────────
         {
             "name": "list_jobs",
@@ -203,13 +281,47 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "says 'make clips from <url>' / 'process this video' / 'cliperin video <url>'. "
                 "Returns the new job_id; ask the user to follow progress in the Pipeline pane "
                 "or call get_job(job_id) periodically. The LLM provider for highlight scoring "
-                "defaults to the same one the agent is using when omitted."
+                "should be chosen with discover_job_capabilities when the user asks for the "
+                "best available stack or when CLIPER_LLM_PROVIDER / CLIPER_LLM_MODEL is unset."
             ),
             # Schema derived from the same Pydantic model the HTTP route
             # validates against — one source of truth. output_dir/temp_dir
             # are backend-managed; we omit them from the LLM's surface.
             "parameters": _create_job_schema(),
+            "requires_approval": True,
             "fn": _create_job(store),
+        },
+
+        # ── Settings ─────────────────────────────────────────────────────────
+        {
+            "name": "set_job_default_settings",
+            "description": (
+                "Persist non-secret job default settings supplied by the user: "
+                "CLIPER_TRANSCRIBER, CLIPER_LLM_PROVIDER, and CLIPER_LLM_MODEL. "
+                "Use only when the user explicitly asks to set or clear these defaults. "
+                "Do not use this for API keys or secrets; ask the user to use Settings "
+                "for credentials instead. Returns redacted setting state and refreshed "
+                "job capability recommendations."
+            ),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "patch": {
+                        "type": "object",
+                        "description": (
+                            "Object with only CLIPER_TRANSCRIBER, CLIPER_LLM_PROVIDER, "
+                            "and/or CLIPER_LLM_MODEL. String sets a value; null or empty "
+                            "string clears it so backend defaults apply."
+                        ),
+                        "additionalProperties": {
+                            "type": ["string", "null"],
+                        },
+                    },
+                },
+                "required": ["patch"],
+            },
+            "requires_approval": True,
+            "fn": _set_job_default_settings(),
         },
 
         # ── External video knowledge ────────────────────────────────────────
@@ -233,6 +345,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 },
                 "required": ["video_url"],
             },
+            "requires_approval": True,
             "fn": _ytvid_ingest_video(),
         },
         {
@@ -364,6 +477,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 },
                 "required": ["clip_id"],
             },
+            "requires_approval": True,
             "fn": _patch_clip(store),
         },
         {
@@ -386,6 +500,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 store.set_clip_reaction,
                 lambda a: {"clip_id": int(a["clip_id"]), "liked": a.get("liked")},
             ),
+            "requires_approval": True,
         },
         {
             "name": "rerender_clip",
@@ -401,6 +516,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "required": ["clip_id"],
             },
             "fn": _rerender_clip(store),
+            "requires_approval": True,
             # Only meaningful when the user is on a job — without job context
             # the agent has no way to know which clip the user means.
             "visible_when": lambda deps: deps.job_id is not None,
@@ -439,6 +555,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "intro, or outro settings."
             ),
             "parameters": schema_from_model(BrandTemplateRequest),
+            "requires_approval": True,
             "fn": _create_brand_template(store),
         },
         {
@@ -452,6 +569,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 name="template_id",
                 spec={"type": "integer"},
             ),
+            "requires_approval": True,
             "fn": _patch_brand_template(store),
         },
         {
@@ -465,6 +583,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "properties": {"template_id": {"type": "integer"}},
                 "required": ["template_id"],
             },
+            "requires_approval": True,
             "fn": _delete_brand_template(store),
         },
         {
@@ -484,6 +603,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 },
                 "required": ["job_id"],
             },
+            "requires_approval": True,
             "fn": _set_job_template(store),
             # Hide unless the session is bound to a job — the agent could in
             # principle ask for a job_id, but exposing this on the form view
@@ -526,6 +646,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "For file uploads, the dashboard upload UI is still required."
             ),
             "parameters": schema_from_model(BrollAssetRegister),
+            "requires_approval": True,
             "fn": _register_broll_asset(store),
         },
         {
@@ -540,6 +661,7 @@ def build_tool_specs(store: JobStore) -> list[dict[str, Any]]:
                 "properties": {"asset_id": {"type": "integer"}},
                 "required": ["asset_id"],
             },
+            "requires_approval": True,
             "fn": _delete_broll_asset(store),
         },
         {
@@ -692,12 +814,206 @@ def _polish_tool_spec(spec: dict[str, Any]) -> dict[str, Any]:
     return spec
 
 
+# ── Job-stack capability tool adapters ───────────────────────────────────────
+
+def _discover_job_capabilities() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from ..job_capabilities import discover_job_capabilities
+        return discover_job_capabilities(prefer_local=bool(args.get("prefer_local", True)))
+    return call
+
+
+def _set_job_default_settings() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        from ..job_capabilities import apply_job_default_settings
+        return apply_job_default_settings(args.get("patch"))
+    return call
+
+
 # ── Adapters ──────────────────────────────────────────────────────────────────
 
 def _bind(method: Callable, args_fn: Callable[[dict[str, Any]], dict[str, Any]]) -> Callable:
     def call(args: dict[str, Any]) -> Any:
         return method(**args_fn(args))
     return call
+
+
+_VIDEO_FILE_EXTENSIONS = {
+    ".3g2", ".3gp", ".avi", ".flv", ".m2ts", ".m4v", ".mkv", ".mov",
+    ".mp4", ".mpeg", ".mpg", ".mts", ".ts", ".webm", ".wmv",
+}
+
+_SKIPPED_SCAN_DIRS = {
+    ".cache", ".git", ".hg", ".mypy_cache", ".pytest_cache", ".ruff_cache",
+    ".svn", ".venv", "__pycache__", "node_modules", "venv",
+}
+
+
+def _list_video_files() -> Callable:
+    def call(args: dict[str, Any]) -> dict[str, Any]:
+        limit = min(200, max(1, int(args.get("limit", 50))))
+        recursive = bool(args.get("recursive", True))
+        allowed_roots = _video_scan_roots()
+        if not allowed_roots:
+            return {
+                "error": (
+                    "no approved video scan roots are available; set "
+                    "CLIPER_VIDEO_SCAN_ROOTS to one or more directories"
+                ),
+                "videos": [],
+                "roots": [],
+            }
+
+        requested_root = str(args.get("root") or "").strip()
+        if requested_root:
+            target, error = _resolve_video_scan_root(requested_root, allowed_roots)
+            if error:
+                return {"error": error, "videos": [], "roots": []}
+            scan_roots = [target]
+        else:
+            scan_roots = allowed_roots
+
+        videos: list[dict[str, Any]] = []
+        errors: list[str] = []
+        truncated = False
+        for root in scan_roots:
+            for video in _iter_video_paths(root, recursive=recursive, errors=errors):
+                row = _video_file_row(video)
+                if row is None:
+                    continue
+                videos.append(row)
+                if len(videos) >= limit:
+                    truncated = True
+                    break
+            if truncated:
+                break
+
+        return {
+            "roots": [str(p) for p in scan_roots],
+            "videos": videos,
+            "count": len(videos),
+            "limit": limit,
+            "truncated": truncated,
+            "errors": errors[:20],
+            "security": {
+                "read_only": True,
+                "contents_read": False,
+                "glob_patterns_accepted": False,
+                "follow_symlinks": False,
+            },
+        }
+    return call
+
+
+def _video_scan_roots() -> list[Path]:
+    raw = os.environ.get("CLIPER_VIDEO_SCAN_ROOTS", "").strip()
+    if raw:
+        candidates = [Path(item).expanduser() for item in raw.split(os.pathsep) if item.strip()]
+    else:
+        cwd = Path.cwd()
+        candidates = [
+            cwd / "output",
+            cwd / "temp",
+            cwd / "data",
+        ]
+
+    roots: list[Path] = []
+    seen: set[str] = set()
+    for candidate in candidates:
+        try:
+            if candidate.is_symlink():
+                continue
+            resolved = candidate.resolve()
+        except OSError:
+            continue
+        if not resolved.is_dir() or resolved.is_symlink():
+            continue
+        key = str(resolved)
+        if key in seen:
+            continue
+        seen.add(key)
+        roots.append(resolved)
+    return roots
+
+
+def _resolve_video_scan_root(raw_root: str, allowed_roots: list[Path]) -> tuple[Path | None, str | None]:
+    raw_path = Path(raw_root).expanduser()
+    try:
+        if raw_path.is_symlink():
+            return None, "root must not be a symlink"
+        target = raw_path.resolve()
+    except OSError as exc:
+        return None, f"cannot resolve root: {exc}"
+
+    if not target.exists():
+        return None, f"root does not exist: {raw_root}"
+    if not target.is_dir():
+        return None, f"root is not a directory: {raw_root}"
+    if target.is_symlink():
+        return None, "root must not be a symlink"
+
+    if not any(target == allowed or allowed in target.parents for allowed in allowed_roots):
+        return None, "root is outside approved video scan roots"
+    return target, None
+
+
+def _iter_video_paths(root: Path, *, recursive: bool, errors: list[str]):
+    if recursive:
+        def on_error(exc: OSError) -> None:
+            if len(errors) < 20:
+                errors.append(f"{exc.filename or root}: {exc.strerror or exc}")
+
+        for dirpath, dirnames, filenames in os.walk(root, topdown=True, onerror=on_error, followlinks=False):
+            dirnames[:] = [
+                name for name in dirnames
+                if name not in _SKIPPED_SCAN_DIRS
+                and not name.startswith(".")
+                and not (Path(dirpath) / name).is_symlink()
+            ]
+            for filename in sorted(filenames):
+                if filename.startswith("."):
+                    continue
+                path = Path(dirpath) / filename
+                if _is_video_path(path):
+                    yield path
+        return
+
+    try:
+        entries = sorted(root.iterdir(), key=lambda p: p.name.lower())
+    except OSError as exc:
+        errors.append(f"{root}: {exc.strerror or exc}")
+        return
+    for path in entries:
+        if path.name.startswith("."):
+            continue
+        if _is_video_path(path):
+            yield path
+
+
+def _is_video_path(path: Path) -> bool:
+    if path.suffix.lower() not in _VIDEO_FILE_EXTENSIONS:
+        return False
+    if path.is_symlink():
+        return False
+    try:
+        return path.is_file()
+    except OSError:
+        return False
+
+
+def _video_file_row(path: Path) -> dict[str, Any] | None:
+    try:
+        stat = path.stat()
+    except OSError:
+        return None
+    modified = datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc)
+    return {
+        "path": str(path),
+        "name": path.name,
+        "extension": path.suffix.lower(),
+        "size_bytes": stat.st_size,
+        "modified_at": modified.isoformat().replace("+00:00", "Z"),
+    }
 
 
 def _job_detail(store: JobStore) -> Callable:

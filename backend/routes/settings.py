@@ -28,6 +28,14 @@ from ..settings import (
     get_settings,
     redact,
 )
+from ..provider_status import (
+    llm_provider_configured,
+    missing_for_llm_provider,
+    missing_for_transcriber,
+    ollama_kind,
+    setting_has_value,
+)
+from ..settings_reload import bust_settings_caches
 
 
 router = APIRouter(tags=["settings"], prefix="/settings")
@@ -229,20 +237,6 @@ _DATALIST_KEYS: frozenset[str] = frozenset({
 # at runtime.
 _FWHISPER_MODEL_CACHE_TTL_S = 300
 _fwhisper_model_cache: dict[str, tuple[float, list[str]]] = {}
-
-# Required env keys per transcriber. faster_whisper + vexa carry baked-in
-# defaults so they're always "ready"; the others need their managed-API
-# credentials. This mirrors what each transcriber actually reads at call
-# time in pipeline/transcribers/*.py.
-_TRANSCRIBER_REQUIREMENTS: dict[str, list[str]] = {
-    "groq":              ["GROQ_API_KEY"],
-    "faster_whisper":    [],
-    "vexa":              [],
-    "fwhisper_remote":   [],   # baked-in DEFAULT_BASE_URL
-    "openai_whisper":    ["OPENAI_API_KEY"],
-    "openai_gpt4o":      ["OPENAI_API_KEY"],
-    "openai_gpt4o_mini": ["OPENAI_API_KEY"],
-}
 
 # Per-key relevance: a row is rendered only when the dependency key's
 # resolved (or drafted) value is in the listed set. Lets us hide
@@ -597,11 +591,11 @@ def _filter_provider_options(
 ) -> list[dict[str, str]]:
     """Return the subset of provider options the user can actually pick."""
     current_val = (current or "").strip()
-    ollama_kind = _resolve_ollama_kind(settings)
+    resolved_ollama_kind = ollama_kind(settings)
     out: list[dict[str, str]] = []
     for opt in base:
         provider = opt["value"]
-        configured = _provider_configured(provider, settings)
+        configured = llm_provider_configured(provider, settings)
         if not configured and provider != current_val:
             continue
         entry = dict(opt)
@@ -611,33 +605,11 @@ def _filter_provider_options(
         # 38.65.170.189 box, etc.) sends them across the network. Mislabeling
         # this as always-local would lie about the trust boundary.
         if provider == "ollama":
-            entry["kind"] = ollama_kind
+            entry["kind"] = resolved_ollama_kind
         if not configured:
             entry["unconfigured"] = "1"
         out.append(entry)
     return out
-
-
-def _resolve_ollama_kind(settings) -> str:
-    """Decide whether the configured Ollama host counts as local or external.
-
-    Local = loopback (localhost / 127.x / ::1) or unset (defaults to
-    http://localhost:11434). Anything else is a remote host so the option
-    should render under "External" — audio + prompts leave the box.
-    """
-    raw = (getattr(settings, "CLIPER_OLLAMA_HOST", None) or "").strip()
-    if not raw:
-        return "local"
-    try:
-        from urllib.parse import urlparse
-        host = (urlparse(raw).hostname or raw).lower()
-    except Exception:
-        host = raw.lower()
-    if host in {"localhost", "127.0.0.1", "0.0.0.0", "::1"}:
-        return "local"
-    if host.startswith("127."):
-        return "local"
-    return "external"
 
 
 def _filter_transcriber_options(
@@ -648,8 +620,7 @@ def _filter_transcriber_options(
     out: list[dict[str, str]] = []
     for opt in base:
         name = opt["value"]
-        required = _TRANSCRIBER_REQUIREMENTS.get(name, [])
-        configured = all(_has_resolved_value(settings, k) for k in required)
+        configured = not missing_for_transcriber(name, settings)
         if not configured and name != current_val:
             continue
         entry = dict(opt)
@@ -673,40 +644,6 @@ def _models_by_provider() -> dict[str, list[str]]:
         return {}
 
 
-def _provider_configured(provider: str, settings) -> bool:
-    """Whether ``provider`` has the credentials it needs in this env.
-
-    Mirrors :func:`pipeline.llm_providers.is_provider_configured` but reads
-    through the layered Settings (env > .env.local > .env) so .env entries
-    register without us having to also push them into ``os.environ``.
-    """
-    if provider == "ollama":
-        return True
-    if provider == "claude_oauth":
-        from pipeline._claude_oauth_auth import is_available as _claude_logged_in
-        return bool(_claude_logged_in())
-    from pipeline.llm_providers import _API_KEY_PROVIDER_ENVS  # type: ignore[attr-defined]
-    for known, env_names in _API_KEY_PROVIDER_ENVS:
-        if known == provider:
-            return any(_has_resolved_value(settings, n) for n in env_names)
-    # Unknown provider — assume configured so registry-only entries don't
-    # silently disappear.
-    return True
-
-
-def _has_resolved_value(settings, key: str) -> bool:
-    """True iff Settings() resolves this key to a non-empty value.
-
-    Uses the Settings instance (env > .env.local > .env) instead of raw
-    os.environ so readiness stays consistent with the GET set:true field.
-    A user who cleared an override in .env.local but still has the key
-    in .env sees set:true AND ready:true — the actual runtime client
-    code path is also re-resolved through Settings.
-    """
-    raw = getattr(settings, key, None)
-    return bool(raw and str(raw).strip())
-
-
 def _resolve_health() -> dict[str, Any]:
     """Compute readiness for the LLM provider and the transcriber.
 
@@ -725,13 +662,12 @@ def _resolve_health() -> dict[str, Any]:
     # ── LLM provider ─────────────────────────────────────────────────────────
     explicit_llm = (settings.CLIPER_LLM_PROVIDER or "").strip()
     selected_llm = explicit_llm or _auto_pick_llm(settings)
-    llm_missing = _missing_keys_for_llm(selected_llm, settings)
+    llm_missing = missing_for_llm_provider(selected_llm, settings)
     llm_ready = not llm_missing
 
     # ── Transcriber ──────────────────────────────────────────────────────────
     selected_tx = (settings.CLIPER_TRANSCRIBER or "").strip() or "groq"
-    tx_required = _TRANSCRIBER_REQUIREMENTS.get(selected_tx, [])
-    tx_missing = [k for k in tx_required if not _has_resolved_value(settings, k)]
+    tx_missing = missing_for_transcriber(selected_tx, settings)
     tx_ready = not tx_missing
 
     return {
@@ -771,36 +707,10 @@ def _auto_pick_llm(settings) -> str:
     for provider, env_names in _API_KEY_PROVIDER_ENVS:
         if provider in _AUTO_PICK_EXCLUDE:
             continue
-        if any(_has_resolved_value(settings, name) for name in env_names):
+        if any(setting_has_value(settings, name) for name in env_names):
             return provider
 
     return "gemini"
-
-
-def _missing_keys_for_llm(provider: str, settings) -> list[str]:
-    """Map a provider name to the env key(s) it needs but doesn't have set.
-
-    Mirrors pipeline.llm_providers._API_KEY_PROVIDER_ENVS so callers can
-    show the exact key names to fix. claude_oauth + ollama are special-cased
-    because they don't use ANTHROPIC/OPENAI-style env vars.
-    """
-    from pipeline.llm_providers import _API_KEY_PROVIDER_ENVS  # type: ignore[attr-defined]
-    if provider == "claude_oauth":
-        from pipeline._claude_oauth_auth import is_available as _claude_logged_in
-        if _claude_logged_in():
-            return []
-        return ["CLIPER_CLAUDE_CREDS (run `claude` to log in)"]
-    if provider == "ollama":
-        return []  # local server; readiness checked by hitting the host
-    for known, env_names in _API_KEY_PROVIDER_ENVS:
-        if known == provider:
-            missing = [n for n in env_names if not _has_resolved_value(settings, n)]
-            # When ANY of the alias names is set, treat as configured
-            # (qwen accepts DASHSCOPE_API_KEY OR QWEN_API_KEY, etc.).
-            if len(missing) < len(env_names):
-                return []
-            return missing
-    return []
 
 
 @router.get("")
@@ -847,7 +757,7 @@ def patch_settings_route(payload: SettingsPatchRequest) -> dict[str, Any]:
 
     1. apply_env_patch validates keys + mutates os.environ + writes
        .env.local. Raises ValueError on disallowed keys, surfaced as 422.
-    2. _bust_caches clears in-process caches that depend on the patched
+    2. bust_settings_caches clears in-process caches that depend on the patched
        keys so the next request sees the new state. No restart needed.
     3. Returns the new resolved settings (same shape as GET) so the UI
        can re-render without a second round-trip.
@@ -857,32 +767,8 @@ def patch_settings_route(payload: SettingsPatchRequest) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
-    _bust_caches(applied.keys())
+    bust_settings_caches()
     return {
         "applied": list(applied.keys()),
         **get_settings_route(),
     }
-
-
-def _bust_caches(_keys) -> None:
-    """Clear any in-process cache that depends on env state.
-
-    Hooked from PATCH /settings so credential / provider changes take
-    effect immediately. Imports are lazy to avoid circular wiring at
-    module import time.
-    """
-    # Provider catalog cache (model lists fetched once per provider, ~10min TTL).
-    try:
-        from .agent import _model_catalog_cache
-        _model_catalog_cache.clear()
-    except Exception:
-        pass
-
-    # Agent runtime sentinel — CLIPER_AGENT_RUNTIME=auto re-evaluates next
-    # call. Existing in-flight sessions keep their old runtime; new ones
-    # pick up the new resolution.
-    try:
-        from ..agent.runtime import reset_runtime
-        reset_runtime()
-    except Exception:
-        pass

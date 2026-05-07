@@ -1,0 +1,7 @@
+# VidCliper Control
+
+VidCliper Control is a local video clipping workspace for launching ingest jobs, reviewing clips, managing brand and B-roll assets, and using the assistant with selected job context.
+
+## Application
+
+- [VidCliper Control](/): Local browser interface for the video clipping workflow.

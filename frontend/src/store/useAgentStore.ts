@@ -27,6 +27,7 @@ import { persist, createJSONStorage } from "zustand/middleware";
 
 import type { BuiltinToolName } from "../lib/agent-api";
 import type {
+  AgentContextAttachment,
   AgentSession,
   AssistantTurn,
   Message,
@@ -54,6 +55,7 @@ interface AgentStoreState {
 
   // ── transient (in-memory) ─────────────────────────────────────────────────
   selectionTouched: boolean;
+  draftContextAttachments: AgentContextAttachment[];
   sessions: Record<string, AgentSessionSlice>;
 
   // ── config setters ────────────────────────────────────────────────────────
@@ -63,6 +65,9 @@ interface AgentStoreState {
     builtinTools: BuiltinToolName[];
   }) => void;
   setSelectionTouched: (touched: boolean) => void;
+  addDraftContextAttachment: (attachment: AgentContextAttachment) => void;
+  removeDraftContextAttachment: (id: string) => void;
+  clearDraftContextAttachments: () => void;
 
   // ── per-key session-state setters ─────────────────────────────────────────
   getSlice: (key: string) => AgentSessionSlice;
@@ -102,12 +107,26 @@ export const useAgentStore = create<AgentStoreState>()(
       model: "",
       builtinTools: [],
       selectionTouched: false,
+      draftContextAttachments: [],
       sessions: {},
 
       setConfig: ({ provider, model, builtinTools }) =>
         set({ provider, model, builtinTools }),
 
       setSelectionTouched: (selectionTouched) => set({ selectionTouched }),
+
+      addDraftContextAttachment: (attachment) =>
+        set((s) => {
+          const deduped = s.draftContextAttachments.filter((item) => item.id !== attachment.id);
+          return { draftContextAttachments: [...deduped, attachment].slice(-8) };
+        }),
+
+      removeDraftContextAttachment: (id) =>
+        set((s) => ({
+          draftContextAttachments: s.draftContextAttachments.filter((item) => item.id !== id),
+        })),
+
+      clearDraftContextAttachments: () => set({ draftContextAttachments: [] }),
 
       getSlice: (key) => readSlice(get(), key),
 

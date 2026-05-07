@@ -14,7 +14,16 @@ import { ToolCallCard } from "./ToolCallCard";
  * stripe so vestibular-sensitive users still see "in flight" without
  * animation.
  */
-export function AssistantMessage({ turn }: { turn: AssistantTurn }) {
+interface Props {
+  turn: AssistantTurn;
+  onDeferredToolDecision?: (
+    toolCallId: string,
+    action: "approve" | "deny",
+    message?: string,
+  ) => void;
+}
+
+export function AssistantMessage({ turn, onDeferredToolDecision }: Props) {
   return (
     <article className="grid grid-cols-[18px_minmax(0,1fr)] gap-3" aria-label="Assistant message">
       <div className="relative flex justify-center pt-2" aria-hidden="true">
@@ -39,13 +48,17 @@ export function AssistantMessage({ turn }: { turn: AssistantTurn }) {
         </p>
 
         {turn.text && (
-          <p className="whitespace-pre-wrap text-[14px] leading-[1.65] text-vc-body">
+          <p className="whitespace-pre-wrap break-words text-[14px] leading-[1.65] text-vc-body [overflow-wrap:anywhere]">
             {turn.text}
           </p>
         )}
 
         {turn.toolCalls.map((call) => (
-          <ToolCallCard key={call.id} call={call} />
+          <ToolCallCard
+            key={call.id}
+            call={call}
+            onDeferredToolDecision={onDeferredToolDecision}
+          />
         ))}
 
         {turn.status === "streaming" && (

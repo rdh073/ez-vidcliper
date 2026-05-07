@@ -4,7 +4,6 @@ import {
   api,
   type SettingsEntry,
   type SettingsHealthSlice,
-  type SettingsOption,
   type SettingsResponse,
 } from "../lib/api";
 import { SearchableCombobox } from "./SearchableCombobox";
@@ -297,18 +296,18 @@ export function SettingsModal({ open, onClose }: Props) {
             aria-label="Settings sections"
             className="shrink-0 border-b border-vc-divider bg-vc-panel/70 md:min-h-0 md:border-b-0 md:border-r"
           >
-            <ul className="flex gap-1 overflow-x-auto p-2 [scrollbar-width:none] md:h-full md:flex-col md:gap-1 md:overflow-y-auto md:p-3 [&::-webkit-scrollbar]:hidden">
+            <ul className="grid grid-cols-2 gap-1 p-2 md:flex md:h-full md:flex-col md:overflow-y-auto md:p-3">
               {SECTION_ORDER.map((id) => {
                 const meta = SECTION_LABELS[id];
                 const isActive = activeTab === id;
                 const dirtyCount = Object.keys(buildPatchForSection(id)).length;
                 return (
-                  <li key={id} className="shrink-0 md:shrink">
+                  <li key={id} className="min-w-0">
                     <button
                       type="button"
                       onClick={() => setActiveTab(id)}
                       aria-current={isActive ? "page" : undefined}
-                      className={`flex h-10 w-full min-w-[8.5rem] items-center justify-between gap-3 rounded-sm border px-3 text-left transition md:h-auto md:min-w-0 md:items-start md:py-2.5 ${
+                      className={`flex h-10 w-full min-w-0 items-center justify-between gap-3 rounded-sm border px-3 text-left transition md:h-auto md:items-start md:py-2.5 ${
                         isActive
                           ? "border-vc-accent/50 bg-vc-accentSoft text-vc-accent"
                           : "border-transparent text-vc-muted hover:border-vc-border hover:bg-vc-soft hover:text-vc-text"
@@ -519,53 +518,6 @@ function ProviderSubgroups({
   );
 }
 
-/**
- * Render a closed-set vocabulary as <option> nodes, grouping entries by
- * their `kind` field when present. Plain strings (no kind) render as
- * ungrouped options at the top — used by keys like CLIPER_FW_DEVICE
- * where local-vs-external isn't meaningful. Grouped options expose the
- * trust trade visually: "Local" = audio stays on this machine,
- * "External" = audio leaves the machine.
- */
-function renderOptions(options: Array<string | SettingsOption>) {
-  const ungrouped: SettingsOption[] = [];
-  const local: SettingsOption[] = [];
-  const external: SettingsOption[] = [];
-
-  for (const opt of options) {
-    const norm: SettingsOption =
-      typeof opt === "string" ? { value: opt } : opt;
-    if (norm.kind === "local") local.push(norm);
-    else if (norm.kind === "external") external.push(norm);
-    else ungrouped.push(norm);
-  }
-
-  const renderOpt = (o: SettingsOption) => {
-    const display = o.label ?? o.value;
-    return (
-      <option key={o.value} value={o.value}>
-        {o.unconfigured ? `${display} — needs setup` : display}
-      </option>
-    );
-  };
-
-  return (
-    <>
-      {ungrouped.map(renderOpt)}
-      {local.length > 0 && (
-        <optgroup label="Local — runs on your machine">
-          {local.map(renderOpt)}
-        </optgroup>
-      )}
-      {external.length > 0 && (
-        <optgroup label="External — sends data to a third party">
-          {external.map(renderOpt)}
-        </optgroup>
-      )}
-    </>
-  );
-}
-
 function SettingRow({
   entry, value, onChange,
 }: {
@@ -579,21 +531,19 @@ function SettingRow({
       ? "Set"
       : "Not set";
 
-  // Render mode by precedence (ordered most-rich → simplest):
-  //   combobox → custom searchable popup (filter-as-you-type, kind
-  //              badges inline, free-text fallback) for any field with
-  //              ≥8 options or input="datalist". Helsinki Design System
-  //              guidance: combobox at 8+, native select below that.
-  //   select   → strict <select> with closed-set vocabulary plus
-  //              "(unset)" sentinel option for clearing.
-  //   text     → free-text <input>.
   const hasOptions = Array.isArray(entry.options) && entry.options.length > 0;
-  const optionCount = entry.options?.length ?? 0;
-  const isCombobox = hasOptions && (entry.input === "datalist" || optionCount >= 8);
-  const isSelect = hasOptions && !isCombobox;
+  const optionRows = hasOptions
+    ? [
+        {
+          value: "",
+          label: entry.set ? "(unset - clear value)" : "(unset)",
+        },
+        ...entry.options!,
+      ]
+    : [];
 
   return (
-    <label className="grid gap-3 rounded-md border border-vc-border/70 bg-vc-soft/35 p-3 shadow-vc-flat md:grid-cols-[minmax(0,1fr)_minmax(240px,320px)] md:items-start">
+    <div className="grid gap-3 rounded-md border border-vc-border/70 bg-vc-soft/35 p-3 shadow-vc-flat md:grid-cols-[minmax(0,1fr)_minmax(240px,320px)] md:items-start">
       <div className="min-w-0 space-y-1">
         <div className="flex items-baseline justify-between gap-2">
           <div className="min-w-0">
@@ -624,21 +574,11 @@ function SettingRow({
       </div>
 
       <div className="min-w-0">
-        {isSelect ? (
-          <select
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            disabled={!entry.editable}
-            className="h-9 w-full rounded-sm border border-vc-border bg-vc-sunken px-2 font-mono text-[12.5px] text-vc-text focus:border-vc-accent focus:outline-hidden disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <option value="">{entry.set ? "(unset — clear value)" : "(unset)"}</option>
-            {renderOptions(entry.options!)}
-          </select>
-        ) : isCombobox ? (
+        {hasOptions ? (
           <SearchableCombobox
             value={value}
             onChange={onChange}
-            options={entry.options!}
+            options={optionRows}
             disabled={!entry.editable}
             placeholder={placeholder || "type to search…"}
             allowCustom={entry.input === "datalist"}
@@ -669,6 +609,6 @@ function SettingRow({
           />
         )}
       </div>
-    </label>
+    </div>
   );
 }

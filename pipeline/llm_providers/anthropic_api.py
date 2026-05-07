@@ -32,6 +32,8 @@ from .._claude_oauth_auth import (
     CLAUDE_CODE_SESSION_ID,
     CLAUDE_CODE_USER_AGENT,
     CLAUDE_STAINLESS_HEADERS,
+    read_json_response,
+    read_response_text,
 )
 
 
@@ -100,11 +102,11 @@ def call(prompt: str, model: str | None = None) -> str:
     )
     try:
         with urllib.request.urlopen(req, timeout=60) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
+            payload = read_json_response(resp)
     except HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", errors="ignore")
+            detail = read_response_text(e, errors="ignore")
         except Exception:
             pass
         raise RuntimeError(f"anthropic_api call failed: HTTP {e.code} {detail}") from e

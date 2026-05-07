@@ -2,7 +2,13 @@
  * Agent transport — POST a turn, subscribe to the SSE event stream.
  * Mirrors the existing `api.ts` pattern (Vite proxies `/api/*` → :8000).
  */
-import type { AgentEvent, AgentSession, Message } from "../components/agent/types";
+import type {
+  AgentContextAttachment,
+  AgentEvent,
+  AgentMultimodalAttachment,
+  AgentSession,
+  Message,
+} from "../components/agent/types";
 import type { components } from "./api-schema";
 
 const BASE = import.meta.env.VITE_API_URL ?? "/api";
@@ -56,7 +62,12 @@ export const agentApi = {
   sendMessage: (
     sessionId: string,
     text: string,
-    opts: { allowTools?: boolean; displayText?: string } = {},
+    opts: {
+      allowTools?: boolean;
+      displayText?: string;
+      attachments?: AgentMultimodalAttachment[];
+      contextAttachments?: AgentContextAttachment[];
+    } = {},
   ) =>
     request<{ message_id: number | string }>(`/agent/sessions/${sessionId}/messages`, {
       method: "POST",
@@ -64,8 +75,39 @@ export const agentApi = {
         text,
         display_text: opts.displayText?.trim() || undefined,
         allow_tools: Boolean(opts.allowTools),
+        attachments: opts.attachments?.length
+          ? opts.attachments.map((item) => ({
+              kind: item.kind,
+              url: item.url || undefined,
+              data_base64: item.dataBase64 || undefined,
+              media_type: item.mediaType || undefined,
+              filename: item.filename || undefined,
+            }))
+          : undefined,
+        context_attachments: opts.contextAttachments?.length
+          ? opts.contextAttachments.map((item) => ({
+              kind: item.kind,
+              title: item.title,
+              text: item.text,
+              source_id: item.sourceId || undefined,
+            }))
+          : undefined,
       }),
     }),
+
+  decideDeferredTool: (
+    sessionId: string,
+    toolCallId: string,
+    action: "approve" | "deny",
+    message?: string,
+  ) =>
+    request<{ status: string; tool_call_id: string; decision: string }>(
+      `/agent/sessions/${sessionId}/deferred-tools/${encodeURIComponent(toolCallId)}`,
+      {
+        method: "POST",
+        body: JSON.stringify({ action, message }),
+      },
+    ),
 
   /**
    * Subscribe to the SSE event stream for a session.
