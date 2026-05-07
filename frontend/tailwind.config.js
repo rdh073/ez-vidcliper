@@ -79,6 +79,15 @@ export default {
         // legacy alias kept so existing shadow-vc callers don't break
         vc:        '0 8px 24px rgba(0,0,0,0.40), 0 2px 6px rgba(0,0,0,0.30)',
       },
+      keyframes: {
+        // Modal/sheet enter — used by JobFormSheet on compact viewports.
+        // Static fade only; reduced-motion users get the static state via
+        // motion-safe: classes at the call site.
+        fadeIn: {
+          '0%':   { opacity: '0' },
+          '100%': { opacity: '1' },
+        },
+      },
       transitionDuration: {
         DEFAULT: '150ms',
         slow:    '200ms',

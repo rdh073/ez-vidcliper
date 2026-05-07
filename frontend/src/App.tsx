@@ -3,6 +3,7 @@ import { useShallow } from "zustand/react/shallow";
 
 import { Header } from "./components/Header";
 import { JobForm } from "./components/JobForm";
+import { JobFormSheet } from "./components/JobFormSheet";
 import { ProgressPanel } from "./components/ProgressPanel";
 import { ClipGallery } from "./components/ClipGallery";
 import { PipelineSidebar } from "./components/PipelineSidebar";
@@ -70,7 +71,11 @@ export default function App() {
   const [agentBuiltinTools, setAgentBuiltinTools] = useState<BuiltinToolName[]>([]);
   const [agentSelectionTouched, setAgentSelectionTouched] = useState(false);
   const isDockedLayout = useMediaQuery("(min-width: 1400px)");
-  const isCompactDesktop = useMediaQuery("(min-width: 1024px)");
+
+  // Compact viewports use the agent pane as the main surface and surface
+  // the launch form behind a sheet — chat is the entry point. Docked
+  // (≥1400px) keeps the inline JobForm in the workspace pane.
+  const [formSheetOpen, setFormSheetOpen] = useState(false);
 
   const lastEvent = useLastEvent();
   const unsubRef = useRef<(() => void) | null>(null);
@@ -167,6 +172,9 @@ export default function App() {
         const r = await api.createJob(req);
         setActiveJob(r.job_id);
         setView("running");
+        // Submitted from the compact sheet — close it; the main slot
+        // flips to ProgressPanel via showForm becoming false.
+        setFormSheetOpen(false);
       } catch (e) {
         setError(String(e));
       }
@@ -187,7 +195,10 @@ export default function App() {
   const handleNewJob = useCallback(() => {
     setActiveJob(null);
     setView("form");
-  }, [setActiveJob, setView]);
+    // Compact viewports surface the form behind a sheet; the docked layout
+    // already renders it inline in the workspace pane via showForm.
+    if (!isDockedLayout) setFormSheetOpen(true);
+  }, [setActiveJob, setView, isDockedLayout]);
 
   const showForm = view === "form" || !activeJobId;
   const completed = lastEvent?.status === "completed" || activeJob?.status === "completed";
@@ -365,7 +376,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Compact screens: single-column stack avoids squeezing the launch form. */}
+      {/* Compact screens: agent pane is the main surface — chat is the entry
+          point. The launch form lives in JobFormSheet and is reachable via
+          the header's "New job" CTA. When a job is active, the main slot
+          flips to ProgressPanel and the agent moves to the auxiliary slot
+          below so users can chat-while-watching. */}
       {!isDockedLayout && (
         <div className="flex flex-1 flex-col gap-4 overflow-auto p-4">
           {error && (
@@ -374,7 +389,18 @@ export default function App() {
             </div>
           )}
           {showForm ? (
-            <JobForm onSubmit={handleSubmit} />
+            <section
+              aria-label="Agent main"
+              className="flex min-h-[60vh] flex-col overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised"
+            >
+              <AgentPanel
+                key={`compact-main::${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
+                jobId={activeJobId}
+                provider={agentProvider === "auto" ? undefined : agentProvider}
+                model={agentModel || undefined}
+                builtinTools={agentBuiltinTools}
+              />
+            </section>
           ) : (
             <ProgressPanel jobId={activeJobId!} events={events} />
           )}
@@ -388,10 +414,13 @@ export default function App() {
           )}
           <PipelineSidebar onSelectJob={handleSelectJob} />
           <Inspector />
-          {isCompactDesktop && layout.agentVisible && (
+          {/* Auxiliary agent only when there's an active job — keeps the chat
+              accessible during/after a run. When showForm is true the agent
+              is already the main slot, so no second instance. */}
+          {!showForm && layout.agentVisible && (
             <section className="min-h-[560px] overflow-hidden rounded-vc border border-vc-borderStrong bg-vc-raised">
               <AgentPanel
-                key={`compact::${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
+                key={`compact-aux::${agentProvider}::${agentModel}::${agentBuiltinTools.slice().sort().join(",")}`}
                 jobId={activeJobId}
                 provider={agentProvider === "auto" ? undefined : agentProvider}
                 model={agentModel || undefined}
@@ -402,10 +431,16 @@ export default function App() {
         </div>
       )}
 
-      {!isDockedLayout && !isCompactDesktop && layout.agentVisible && (
-        <div className="fixed inset-x-0 bottom-7 z-40 h-[80vh] border-t border-vc-borderStrong bg-vc-raised shadow-vc">
-          <AgentPanel jobId={activeJobId} />
-        </div>
+      {/* Compact-only launch form sheet. Triggered by Header "New job".
+          Docked layout keeps JobForm inline in the workspace pane. */}
+      {!isDockedLayout && (
+        <JobFormSheet
+          open={formSheetOpen}
+          onClose={() => setFormSheetOpen(false)}
+          title="New job"
+        >
+          <JobForm onSubmit={handleSubmit} />
+        </JobFormSheet>
       )}
 
       <StatusBar />
