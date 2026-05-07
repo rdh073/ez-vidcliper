@@ -62,8 +62,11 @@ export function SettingsModal({ open, onClose }: Props) {
     setDrafts((d) => ({ ...d, [key]: val }));
   }
 
-  async function handleSave(section: string) {
-    if (!data) return;
+  // Single source of truth for "what would Save send if we clicked it now?".
+  // Reused by the Save button (PATCH payload), the dirty-count badge, and
+  // the Discard link's enable state.
+  function buildPatchForSection(section: string): Record<string, string | null> {
+    if (!data) return {};
     const sectionEntries = data.sections[section] ?? [];
     const patch: Record<string, string | null> = {};
 
@@ -81,12 +84,25 @@ export function SettingsModal({ open, onClose }: Props) {
         patch[entry.key] = draftVal === "" ? null : draftVal;
       }
     }
+    return patch;
+  }
 
-    if (Object.keys(patch).length === 0) {
-      setSavedFlash("Nothing to save in this section.");
-      window.setTimeout(() => setSavedFlash(null), 2000);
-      return;
-    }
+  function handleDiscard(section: string) {
+    if (!data) return;
+    const sectionEntries = data.sections[section] ?? [];
+    const sectionKeys = new Set(sectionEntries.map((e) => e.key));
+    setDrafts((d) => {
+      const next: Record<string, string> = {};
+      for (const k of Object.keys(d)) {
+        if (!sectionKeys.has(k)) next[k] = d[k];
+      }
+      return next;
+    });
+  }
+
+  async function handleSave(section: string) {
+    const patch = buildPatchForSection(section);
+    if (Object.keys(patch).length === 0) return;
 
     setSaving(true);
     setError(null);
@@ -180,22 +196,46 @@ export function SettingsModal({ open, onClose }: Props) {
 
                 {/* Footer: save / status (right column only — bottom: -1rem
                     pulls into the JobFormSheet body's bottom padding so the
-                    bar hugs the modal floor). */}
-                {!isAdvanced && (
-                  <div className="sticky -bottom-4 mt-4 flex items-center justify-between border-t border-vc-divider bg-vc-raised py-2.5">
-                    <span className="font-mono text-[11px] text-vc-muted" aria-live="polite">
-                      {savedFlash ?? " "}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => handleSave(sectionId)}
-                      disabled={saving}
-                      className="inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
-                    >
-                      {saving ? "Saving…" : "Save changes"}
-                    </button>
-                  </div>
-                )}
+                    bar hugs the modal floor). Dirty-field count + Discard
+                    surface only when there's something pending so the bar
+                    stays calm on idle state. */}
+                {!isAdvanced && (() => {
+                  const dirtyCount = Object.keys(buildPatchForSection(sectionId)).length;
+                  const canSave = dirtyCount > 0 && !saving;
+                  return (
+                    <div className="sticky -bottom-4 mt-4 flex items-center justify-between gap-3 border-t border-vc-divider bg-vc-raised py-2.5">
+                      <div className="flex min-w-0 items-center gap-3 font-mono text-[11px]">
+                        {dirtyCount > 0 ? (
+                          <span className="text-vc-warn" aria-live="polite">
+                            {dirtyCount} unsaved {dirtyCount === 1 ? "change" : "changes"}
+                          </span>
+                        ) : (
+                          <span className="text-vc-muted" aria-live="polite">
+                            {savedFlash ?? " "}
+                          </span>
+                        )}
+                        {dirtyCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => handleDiscard(sectionId)}
+                            disabled={saving}
+                            className="rounded-sm px-1.5 py-0.5 text-vc-muted underline-offset-2 transition hover:text-vc-text hover:underline disabled:cursor-not-allowed disabled:opacity-40"
+                          >
+                            Discard
+                          </button>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => handleSave(sectionId)}
+                        disabled={!canSave}
+                        className="inline-flex h-8 items-center gap-1 rounded-md bg-vc-accent px-3 text-[12px] font-semibold text-vc-accentFg transition hover:bg-vc-accentHover disabled:cursor-not-allowed disabled:opacity-40"
+                      >
+                        {saving ? "Saving…" : "Save changes"}
+                      </button>
+                    </div>
+                  );
+                })()}
                 {isAdvanced && (
                   <p className="rounded-md border border-vc-warn/30 bg-vc-warn/10 px-3 py-2 text-[12px] text-vc-warn">
                     These keys are read-only here — changing them requires a backend restart.
