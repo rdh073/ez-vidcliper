@@ -546,6 +546,20 @@ class LiveAgentRuntime:
         }
         if pa_builtin_tools:
             agent_kwargs["builtin_tools"] = pa_builtin_tools
+        # Anthropic prompt caching — REQUIRED for usable rate limits on the
+        # OAuth path (subscription quota counts cache-read tokens at ~10%).
+        # Without this, every turn re-pays full token cost for the same
+        # system prompt + tool registry, blowing through the per-minute
+        # token budget on turn 2. Three breakpoints (auto last-block +
+        # instructions + tools) leaves room for one explicit CachePoint
+        # per request inside Anthropic's 4-point ceiling.
+        if _is_anthropic_pa_model(pa_model_obj):
+            from pydantic_ai.models.anthropic import AnthropicModelSettings
+            agent_kwargs["model_settings"] = AnthropicModelSettings(
+                anthropic_cache=True,
+                anthropic_cache_instructions=True,
+                anthropic_cache_tool_definitions=True,
+            )
         agent = Agent(pa_model_obj, **agent_kwargs)
 
         async for event in self._run_agent_streaming(
@@ -851,6 +865,27 @@ def _history_to_pydantic_ai_messages(history: list[dict]) -> list:
             out.append(ModelRequest(parts=return_parts))
 
     return out
+
+
+def _is_anthropic_pa_model(pa_model: Any) -> bool:
+    """True when ``pa_model`` is a pydantic-ai model that talks to Anthropic.
+
+    Used to gate AnthropicModelSettings (cache flags etc.) which would
+    raise on a non-Anthropic model. The OAuth and API-key paths both build
+    AnthropicModel instances; the generic provider path returns model-id
+    strings that pydantic-ai resolves to whatever provider matches the
+    "<provider>:<model>" prefix — so we type-check, not name-match.
+    """
+    try:
+        from pydantic_ai.models.anthropic import AnthropicModel
+    except ImportError:
+        return False
+    if isinstance(pa_model, AnthropicModel):
+        return True
+    # Provider-prefixed string like "anthropic:claude-haiku-4-5".
+    if isinstance(pa_model, str) and pa_model.startswith("anthropic:"):
+        return True
+    return False
 
 
 def _format_runtime_error(exc: BaseException) -> str:
