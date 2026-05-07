@@ -194,6 +194,7 @@ class AgentRuntime(Protocol):
         model: str,
         tools: list[dict],
         deps: Any | None = None,
+        attachments: list[dict] | None = None,
     ) -> AsyncIterator[AgentEvent]:
         ...
 
@@ -217,6 +218,7 @@ class StubAgentRuntime:
         model: str,
         tools: list[dict],
         deps: Any | None = None,
+        attachments: list[dict] | None = None,
     ) -> AsyncIterator[AgentEvent]:
         if tools:
             first_tool = tools[0]

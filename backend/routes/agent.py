@@ -26,9 +26,11 @@ from ..schemas import (
     AgentPromptRefineResponse,
     AgentProviderCatalogResponse,
     AgentProviderSpec,
+    Attachment,
     CreateAgentSessionRequest,
     builtin_tools_supported,
     model_to_dict,
+    multimodal_supported,
 )
 from ..store_singleton import get_store
 
@@ -120,13 +122,36 @@ def refine_prompt(payload: AgentPromptRefineRequest) -> AgentPromptRefineRespons
 @router.post("/sessions/{session_id}/messages", status_code=202)
 def send_message(session_id: str, payload: AgentMessageRequest) -> dict[str, object]:
     store = get_store()
-    if store.get_agent_session(session_id) is None:
+    session = store.get_agent_session(session_id)
+    if session is None:
         raise HTTPException(status_code=404, detail="session not found")
-    msg = store.append_agent_message(
-        session_id,
-        role="user",
-        content={"text": payload.text, "allow_tools": payload.allow_tools},
-    )
+
+    # Validate attachments against the session's provider before we write
+    # anything. A mismatch (e.g. video on anthropic) is the user's mistake;
+    # surface a clear 422 instead of letting the runtime fail mid-stream.
+    attachments = payload.attachments or []
+    if attachments:
+        provider = str(session.get("provider") or "")
+        supported = multimodal_supported(provider)
+        unsupported = sorted({a.kind for a in attachments} - supported)
+        if unsupported:
+            raise HTTPException(
+                status_code=422,
+                detail=(
+                    f"provider {provider!r} doesn't support attachment "
+                    f"kind(s): {', '.join(unsupported)}. "
+                    f"Supported: {sorted(supported) or 'none'}."
+                ),
+            )
+
+    content: dict[str, object] = {
+        "text": payload.text,
+        "allow_tools": payload.allow_tools,
+    }
+    if attachments:
+        content["attachments"] = [a.model_dump(exclude_none=True) for a in attachments]
+
+    msg = store.append_agent_message(session_id, role="user", content=content)
     return {"message_id": msg["id"], "status": "queued"}
 
 
@@ -207,7 +232,9 @@ async def _stream_session_loop(
             await asyncio.sleep(1.0)
             continue
 
-        user_text = (pending.get("content") or {}).get("text", "")
+        user_content = pending.get("content") or {}
+        user_text = user_content.get("text", "")
+        user_attachments = user_content.get("attachments") or []
 
         history = [
             {"role": m["role"], "content": m.get("content")}
@@ -244,6 +271,7 @@ async def _stream_session_loop(
                 model=str(session.get("model") or ""),
                 tools=tool_registry,
                 deps=run_deps,
+                attachments=user_attachments,
             ):
                 payload = _event_payload(event)
                 if payload.get("type") == "token":
