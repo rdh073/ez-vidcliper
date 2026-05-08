@@ -379,8 +379,11 @@ _KNOWN_PYDANTIC_AI_PREFIXES = set(_PYDANTIC_AI_PROVIDER_PREFIX.values()) | {
 def _build_pydantic_ai_model_id(provider: str, model: str) -> Any:
     """Resolve our (provider, model) pair to pydantic-ai's ``provider:model`` id.
 
-    Falls back to the bare model id when the provider name isn't in our map
-    so pydantic-ai's own provider-from-model inference can take over.
+    Providers that pydantic-ai natively knows use its ``provider:model``
+    shorthand. Our extra OpenAI-compatible providers (Qwen / Kimi / MiniMax)
+    need an explicit ``OpenAIChatModel`` with provider-specific ``base_url`` and
+    API key so pydantic-ai doesn't misread their model names as provider
+    prefixes.
     """
     if not model:
         raise ValueError(
@@ -393,6 +396,9 @@ def _build_pydantic_ai_model_id(provider: str, model: str) -> Any:
 
     if _has_known_model_provider_prefix(model):
         return model
+    openai_compatible_model = _build_openai_compatible_model(provider_key, model)
+    if openai_compatible_model is not None:
+        return openai_compatible_model
     prefix = _PYDANTIC_AI_PROVIDER_PREFIX.get(provider_key)
     if prefix:
         return f"{prefix}:{model}"
@@ -416,6 +422,57 @@ def _build_ollama_model(model: str) -> Any:
     else:
         base_url = f"{host}/v1"
     return OllamaModel(model, provider=OllamaProvider(base_url=base_url))
+
+
+def _build_openai_compatible_model(provider_key: str, model: str) -> Any | None:
+    """Build a pydantic-ai OpenAIChatModel for non-native compatible APIs."""
+    config = _openai_compatible_provider_config(provider_key)
+    if config is None:
+        return None
+
+    try:
+        from pydantic_ai.models.openai import OpenAIChatModel
+        from pydantic_ai.providers.openai import OpenAIProvider
+    except ImportError as exc:
+        raise RuntimeError(f"pydantic-ai OpenAI provider missing: {exc}") from exc
+
+    api_key_env, base_url = config
+    api_key = os.environ.get(api_key_env)
+    if not api_key:
+        raise ValueError(
+            f"provider {provider_key!r} requires {api_key_env}. "
+            "Set the provider API key or pick a configured provider."
+        )
+    return OpenAIChatModel(
+        model,
+        provider=OpenAIProvider(base_url=base_url, api_key=api_key),
+    )
+
+
+def _openai_compatible_provider_config(provider_key: str) -> tuple[str, str] | None:
+    """Return ``(api_key_env, base_url)`` for custom OpenAI-compatible providers."""
+    if provider_key == "qwen":
+        from pipeline.llm_providers.qwen import DEFAULT_BASE_URL
+
+        api_key_env = (
+            "DASHSCOPE_API_KEY" if os.environ.get("DASHSCOPE_API_KEY") else "QWEN_API_KEY"
+        )
+        return api_key_env, os.environ.get("CLIPER_DASHSCOPE_BASE_URL", DEFAULT_BASE_URL)
+
+    if provider_key == "kimi":
+        from pipeline.llm_providers.kimi import DEFAULT_BASE_URL
+
+        api_key_env = (
+            "MOONSHOT_API_KEY" if os.environ.get("MOONSHOT_API_KEY") else "KIMI_API_KEY"
+        )
+        return api_key_env, os.environ.get("CLIPER_MOONSHOT_BASE_URL", DEFAULT_BASE_URL)
+
+    if provider_key == "minimax":
+        from pipeline.llm_providers.minimax import DEFAULT_BASE_URL
+
+        return "MINIMAX_API_KEY", os.environ.get("CLIPER_MINIMAX_BASE_URL", DEFAULT_BASE_URL)
+
+    return None
 
 
 def _build_pa_builtin_tool(name: str) -> Any | None:

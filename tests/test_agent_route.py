@@ -417,6 +417,47 @@ def test_agent_runtime_keeps_existing_known_provider_prefix():
     )
 
 
+@pytest.mark.parametrize("provider,env_var,base_url,model_id", [
+    (
+        "qwen",
+        "DASHSCOPE_API_KEY",
+        "https://dashscope-intl.aliyuncs.com/compatible-mode/v1",
+        "qwen-plus",
+    ),
+    (
+        "kimi",
+        "MOONSHOT_API_KEY",
+        "https://api.moonshot.ai/v1",
+        "kimi-k2-0905-preview",
+    ),
+    ("minimax", "MINIMAX_API_KEY", "https://api.minimaxi.chat/v1", "MiniMax-M2"),
+])
+def test_agent_runtime_builds_custom_openai_compatible_models(
+    monkeypatch, provider, env_var, base_url, model_id,
+):
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv(env_var, f"key-for-{provider}")
+
+    model = _build_pydantic_ai_model_id(provider, model_id)
+
+    assert type(model).__name__ == "OpenAIChatModel"
+    assert model.__dict__["_model_name"] == model_id
+    provider_obj = model.__dict__["_provider"]
+    assert str(provider_obj.base_url).rstrip("/") == base_url
+    assert provider_obj.__dict__["_client"].api_key == f"key-for-{provider}"
+
+
+def test_agent_runtime_qwen_accepts_qwen_api_key_alias(monkeypatch):
+    _clear_api_key_env(monkeypatch)
+    monkeypatch.setenv("QWEN_API_KEY", "qwen-alias-key")
+
+    model = _build_pydantic_ai_model_id("qwen", "qwen-plus")
+    provider_obj = model.__dict__["_provider"]
+
+    assert type(model).__name__ == "OpenAIChatModel"
+    assert provider_obj.__dict__["_client"].api_key == "qwen-alias-key"
+
+
 def test_provider_catalog_fetches_openai_models(monkeypatch):
     _clear_api_key_env(monkeypatch)
     monkeypatch.setenv("OPENAI_API_KEY", "fake-openai")
