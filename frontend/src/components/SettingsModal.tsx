@@ -6,6 +6,7 @@ import {
   type SettingsHealthSlice,
   type SettingsResponse,
 } from "../lib/api";
+import { useFocusTrap } from "../hooks/useFocusTrap";
 import { SearchableCombobox } from "./SearchableCombobox";
 
 interface Props {
@@ -72,6 +73,8 @@ export function SettingsModal({ open, onClose }: Props) {
   const [error, setError] = useState<string | null>(null);
   const modalRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+
+  useFocusTrap(modalRef, open);
 
   useEffect(() => {
     if (!open) return;

@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 
+import { useFocusTrap } from "../hooks/useFocusTrap";
+
 interface Props {
   open: boolean;
   onClose: () => void;
@@ -24,6 +26,8 @@ interface Props {
 export function JobFormSheet({ open, onClose, title = "New job", children }: Props) {
   const sheetRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLElement | null>(null);
+
+  useFocusTrap(sheetRef, open);
 
   // Esc-to-close + body scroll lock while open.
   useEffect(() => {
