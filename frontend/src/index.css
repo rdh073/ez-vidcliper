@@ -1,6 +1,6 @@
-/* Studio Graphite — see tailwind.config.js for token rationale.
- * Long-session creator-tool theme: off-black bg, one lavender accent,
- * AA contrast on every text token, prefers-reduced-motion honored globally.
+/* Studio Graphite / Soft Light.
+ * Long-session creator-tool themes: neutral surfaces, one restrained accent,
+ * AA-oriented contrast on text tokens, prefers-reduced-motion honored globally.
  */
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Inter+Tight:wght@500;600&family=JetBrains+Mono:wght@400;500&family=Instrument+Serif:ital@1&display=swap')
 layer(base);
@@ -33,6 +33,8 @@ layer(base);
   --color-vc-vital: #e26471;
   --color-vc-score: #e0a663;
   --color-vc-progress: #9d7bff;
+  --color-vc-stageWash: rgba(157, 123, 255, 0.06);
+  --color-vc-selection: rgba(157, 123, 255, 0.30);
 
   --font-sans: Inter, ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Inter Tight', Inter, ui-sans-serif, system-ui;
@@ -88,6 +90,47 @@ layer(base);
   }
 }
 
+@layer theme {
+  :root,
+  :root[data-theme='dark'] {
+    color-scheme: dark;
+  }
+
+  :root[data-theme='light'] {
+    color-scheme: light;
+    --color-vc-bg: #eef1f4;
+    --color-vc-soft: #f4f6f8;
+    --color-vc-panel: #f8f9fb;
+    --color-vc-raised: #fbfcfd;
+    --color-vc-sunken: #e5e9ee;
+    --color-vc-paneHeader: #f4f6f8;
+    --color-vc-border: #d4dae2;
+    --color-vc-borderStrong: #b8c2ce;
+    --color-vc-divider: #dce2e9;
+    --color-vc-dividerActive: #6651d9;
+    --color-vc-text: #1e2630;
+    --color-vc-body: #364252;
+    --color-vc-muted: #566171;
+    --color-vc-faint: #626d7b;
+    --color-vc-accent: #6651d9;
+    --color-vc-accentHover: #5540bf;
+    --color-vc-accentFg: #ffffff;
+    --color-vc-accentSoft: rgba(102, 81, 217, 0.10);
+    --color-vc-gutterRule: rgba(102, 81, 217, 0.24);
+    --color-vc-success: #247956;
+    --color-vc-warn: #9a5a08;
+    --color-vc-error: #b33a4a;
+    --color-vc-vital: #b33a4a;
+    --color-vc-score: #8a5a09;
+    --color-vc-progress: #6651d9;
+    --color-vc-stageWash: rgba(102, 81, 217, 0.045);
+    --color-vc-selection: rgba(102, 81, 217, 0.20);
+    --shadow-vc-flat: inset 0 1px 0 rgba(255, 255, 255, 0.75);
+    --shadow-vc-pop: 0 14px 36px rgba(28, 39, 55, 0.14), 0 2px 8px rgba(28, 39, 55, 0.08);
+    --shadow-vc: 0 10px 28px rgba(28, 39, 55, 0.12), 0 2px 6px rgba(28, 39, 55, 0.08);
+  }
+}
+
 /*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
@@ -111,10 +154,10 @@ layer(base);
   background:
     radial-gradient(
       circle at 92% -10%,
-      rgba(157, 123, 255, 0.06),
+      var(--color-vc-stageWash),
       transparent 38rem
     ),
-    #0e0e12;
+    var(--color-vc-bg);
 }
 
 @utility vc-tabular {
@@ -149,17 +192,17 @@ layer(base);
     bottom: 0;
     left: 2px;
     right: 2px;
-    background: #1f1f28;
+    background: var(--color-vc-divider);
     transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
   }
   &:hover::after {
-    background: #3a3a48;
+    background: var(--color-vc-borderStrong);
   }
   &[data-active='true']::after {
-    background: #9d7bff;
+    background: var(--color-vc-accent);
   }
   &:focus-visible::after {
-    background: #9d7bff;
+    background: var(--color-vc-accent);
   }
   &:focus-visible {
     outline: none; /* outline replaced by the ::after fill */
@@ -173,15 +216,15 @@ layer(base);
   justify-content: space-between;
   height: 36px;
   padding: 0 10px 0 12px;
-  background: #13131a;
-  border-bottom: 1px solid #1f1f28;
+  background: var(--color-vc-paneHeader);
+  border-bottom: 1px solid var(--color-vc-divider);
   font-family: 'JetBrains Mono', ui-monospace, monospace;
   font-size: 11px;
   font-weight: 500;
   line-height: 1;
   letter-spacing: 0.18em;
   text-transform: uppercase;
-  color: #6b6b78;
+  color: var(--color-vc-faint);
   flex-shrink: 0;
 }
 
@@ -189,14 +232,14 @@ layer(base);
   /* Collapsed-pane strip — 36px wide, vertical rotated label */
   width: 36px;
   height: 100%;
-  background: #15151b;
+  background: var(--color-vc-panel);
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   transition: background-color 150ms cubic-bezier(0.2, 0, 0, 1);
   &:hover {
-    background: #1c1c24;
+    background: var(--color-vc-raised);
   }
   & > span {
     writing-mode: vertical-rl;
@@ -206,11 +249,11 @@ layer(base);
     font-weight: 500;
     letter-spacing: 0.18em;
     text-transform: uppercase;
-    color: #6b6b78;
+    color: var(--color-vc-faint);
     transition: color 150ms cubic-bezier(0.2, 0, 0, 1);
   }
   &:hover > span {
-    color: #f2f2f5;
+    color: var(--color-vc-text);
   }
 }
 
@@ -229,12 +272,10 @@ layer(base);
 }
 
 @layer base {
-  :root { color-scheme: dark; }
-
   html, body, #root {
     height: 100%;
-    background: #0E0E12;
-    color: #D4D4DA;
+    background: var(--color-vc-bg);
+    color: var(--color-vc-body);
   }
   body {
     font-family: 'Inter', ui-sans-serif, system-ui, sans-serif;
@@ -245,21 +286,21 @@ layer(base);
   }
 
   ::selection {
-    background: rgba(157, 123, 255, 0.30);
-    color: #F2F2F5;
+    background: var(--color-vc-selection);
+    color: var(--color-vc-text);
   }
 
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: #262630; border-radius: 9999px; }
-  ::-webkit-scrollbar-thumb:hover { background: #3A3A48; }
+  ::-webkit-scrollbar-thumb { background: var(--color-vc-border); border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: var(--color-vc-borderStrong); }
 
   /* Visible focus on every interactive — :focus-visible only so mouse
    * users don't see the ring after a click. 2px ring + 2px offset works
    * over every bg level (panel / raised / sunken). */
   :focus { outline: none; }
   :focus-visible {
-    outline: 2px solid #9D7BFF;
+    outline: 2px solid var(--color-vc-accent);
     outline-offset: 2px;
     border-radius: 4px;
   }
@@ -267,7 +308,7 @@ layer(base);
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
-    outline: 2px solid #9D7BFF;
+    outline: 2px solid var(--color-vc-accent);
     outline-offset: 0;
   }
 
@@ -284,6 +325,23 @@ layer(base);
       animation-iteration-count: 1 !important;
       transition-duration: 0.01ms !important;
       scroll-behavior: auto !important;
+    }
+  }
+
+  .shadow-vc {
+    --tw-shadow: var(--shadow-vc);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
+  .shadow-vc-flat {
+    --tw-shadow: var(--shadow-vc-flat);
+    box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
+  }
+
+  .hover\:shadow-vc:hover {
+    @media (hover: hover) {
+      --tw-shadow: var(--shadow-vc);
+      box-shadow: var(--tw-inset-shadow), var(--tw-inset-ring-shadow), var(--tw-ring-offset-shadow), var(--tw-ring-shadow), var(--tw-shadow);
     }
   }
 }

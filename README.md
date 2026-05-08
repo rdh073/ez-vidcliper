@@ -86,6 +86,8 @@ The dashboard is the primary interface. Use it to upload or select a source,
 create clipping jobs, inspect clips, manage b-roll and brand settings, and use
 the assistant panel.
 
+![VidCliper dashboard dark theme preview](docs/assets/dashboard-preview-dark.png)
+
 ```bash
 bash scripts/dev.sh
 ```

@@ -373,7 +373,7 @@ export function JobForm({ onSubmit, disabled }: JobFormProps) {
               onClick={refinePrompt}
               disabled={!canRefinePrompt}
               aria-label="Improve prompt clarity"
-              className="inline-flex items-center gap-1.5 rounded-md border border-vc-accent/70 bg-vc-accent px-3 py-1.5 text-xs font-semibold text-vc-accentFg shadow-[0_0_18px_rgba(91,126,248,0.42),inset_0_1px_0_rgba(255,255,255,0.24)] transition hover:border-vc-accentHover hover:bg-vc-accentHover hover:shadow-[0_0_24px_rgba(122,150,255,0.58),inset_0_1px_0_rgba(255,255,255,0.28)] disabled:cursor-not-allowed disabled:border-vc-border disabled:bg-vc-soft disabled:text-vc-faint disabled:shadow-none"
+              className="inline-flex items-center gap-1.5 rounded-md border border-vc-accent/70 bg-vc-accent px-3 py-1.5 text-xs font-semibold text-vc-accentFg shadow-vc-flat transition hover:border-vc-accentHover hover:bg-vc-accentHover hover:shadow-vc disabled:cursor-not-allowed disabled:border-vc-border disabled:bg-vc-soft disabled:text-vc-faint disabled:shadow-none"
             >
               <SparkleIcon active={canRefinePrompt} />
               {refiningPrompt ? "Improving..." : "Improve clarity"}

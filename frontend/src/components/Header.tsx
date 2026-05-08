@@ -1,14 +1,17 @@
 import { useMemo } from "react";
 
 import { useAppStore, useLastEvent } from "../store/useAppStore";
+import type { ThemeMode } from "../hooks/useThemeMode";
 import { JobStatusPill, type StatusKind } from "./JobStatusPill";
 
 interface HeaderProps {
+  theme: ThemeMode;
+  onToggleTheme: () => void;
   onNewJob: () => void;
   onOpenSettings: () => void;
 }
 
-export function Header({ onNewJob, onOpenSettings }: HeaderProps) {
+export function Header({ theme, onToggleTheme, onNewJob, onOpenSettings }: HeaderProps) {
   const jobs = useAppStore((s) => s.jobs);
   const activeJob = useAppStore((s) => s.activeJob);
   const clips = useAppStore((s) => s.clips);
@@ -83,6 +86,15 @@ export function Header({ onNewJob, onOpenSettings }: HeaderProps) {
         </span>
         <button
           type="button"
+          onClick={onToggleTheme}
+          aria-label={theme === "light" ? "Switch to dark theme" : "Switch to light theme"}
+          title={theme === "light" ? "Switch to dark theme" : "Switch to soft light theme"}
+          className="inline-flex h-8 w-8 items-center justify-center rounded-md border border-vc-border text-vc-muted transition hover:border-vc-borderStrong hover:bg-vc-soft hover:text-vc-text"
+        >
+          {theme === "light" ? <MoonIcon /> : <SunIcon />}
+        </button>
+        <button
+          type="button"
           onClick={onOpenSettings}
           aria-label="Open settings"
           title="Settings (API keys, providers, defaults)"
@@ -102,6 +114,23 @@ export function Header({ onNewJob, onOpenSettings }: HeaderProps) {
         </button>
       </div>
     </header>
+  );
+}
+
+function SunIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <circle cx="12" cy="12" r="4" />
+      <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" />
+    </svg>
+  );
+}
+
+function MoonIcon() {
+  return (
+    <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M20.4 14.5A8.5 8.5 0 0 1 9.5 3.6 7 7 0 1 0 20.4 14.5Z" />
+    </svg>
   );
 }
 

@@ -17,6 +17,7 @@ import { PaneStrip } from "./components/layout/PaneStrip";
 import { useAgentProviderCatalog } from "./hooks/useAgentProviderCatalog";
 import { useCmdK } from "./hooks/useCmdK";
 import { useKeyboardShortcuts } from "./hooks/useKeyboardShortcuts";
+import { useThemeMode } from "./hooks/useThemeMode";
 import { api } from "./lib/api";
 import { useAgentStore } from "./store/useAgentStore";
 import { useAppStore, useLastEvent } from "./store/useAppStore";
@@ -24,6 +25,7 @@ import { PANE_BOUNDS, buildGridTemplate, usePaneLayout } from "./store/usePaneLa
 import type { Clip, CreateJobRequest, SortMode } from "./types";
 
 export default function App() {
+  const { theme, toggleTheme } = useThemeMode();
   const setJobs = useAppStore((s) => s.setJobs);
   const activeJobId = useAppStore((s) => s.activeJobId);
   const activeJob = useAppStore((s) => s.activeJob);
@@ -225,7 +227,12 @@ export default function App() {
 
   return (
     <main className="flex h-screen min-h-0 flex-col bg-vc-bg text-vc-text">
-      <Header onNewJob={handleNewJob} onOpenSettings={() => setSettingsOpen(true)} />
+      <Header
+        theme={theme}
+        onToggleTheme={toggleTheme}
+        onNewJob={handleNewJob}
+        onOpenSettings={() => setSettingsOpen(true)}
+      />
 
         {/* Wide desktop: IDE-style 4-pane grid driven by usePaneLayout. */}
       {isDockedLayout && (
