@@ -6,7 +6,10 @@ declare const process: {
 };
 
 // scripts/dev.sh sets CLIPER_BACKEND_PORT when running on non-default ports.
-// Default 8000 keeps "vite dev" working standalone too.
+// docker-compose sets CLIPER_BACKEND_HOST=backend so the /api proxy hits
+// the backend service across the docker network. Default localhost:8000
+// keeps "vite dev" working standalone outside docker too.
+const backendHost = process.env.CLIPER_BACKEND_HOST ?? "localhost";
 const backendPort = process.env.CLIPER_BACKEND_PORT ?? "8000";
 
 export default defineConfig({
@@ -15,7 +18,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/api": {
-        target: `http://localhost:${backendPort}`,
+        target: `http://${backendHost}:${backendPort}`,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/api/, ""),
       },
