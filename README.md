@@ -1,63 +1,98 @@
 # VidCliper AI
 
-VidCliper AI is an OpusClip-style auto-clipper for turning long-form videos into short vertical clips. It downloads or validates a source video, extracts audio, transcribes word-level timestamps, uses Gemini to pick high-potential highlights, snaps cuts to scene boundaries, reframes clips for short-form platforms, burns karaoke captions, and overlays a short hook.
+VidCliper AI turns long-form videos into short vertical clips. It downloads or
+validates a source video, extracts audio, transcribes word-level timestamps,
+scores highlight candidates with an LLM, snaps cuts to scene boundaries,
+reframes for short-form formats, burns captions, and writes rendered clips plus
+metadata.
 
-## Current Features
-
-| Area | Status |
-| --- | --- |
-| YouTube/local input | `yt-dlp` download and local video validation |
-| Audio extraction | FFmpeg to 16 kHz mono MP3 |
-| Transcription | Groq Whisper Large V3 Turbo with segment and word timestamps |
-| Highlight detection | Gemini returns title, hook, reason, and `virality_score` |
-| Scene snapping | PySceneDetect content boundaries with nearby timestamp snapping |
-| Reframing | Face-tracked 9:16, blurred 9:16, center crop, or original frame |
-| Captions | ASS karaoke word-pop captions burned by FFmpeg |
-| Hook overlay | First 2.5 seconds via FFmpeg `drawtext` |
-| Outputs | MP4 clips, SRT files, and `clips_metadata.json` |
+The project includes a FastAPI backend, a Python video-processing pipeline, and
+a React/Vite dashboard with a chat assistant for job and clip workflows.
 
 ## Requirements
 
 - Python 3.10+
-- FFmpeg and FFprobe available on `PATH`
-- `GROQ_API_KEY`
-- `GEMINI_API_KEY`
+- Node.js and npm
+- FFmpeg and FFprobe on `PATH`
+- At least one transcription provider and one LLM provider configured
 
-## Setup
+The default managed stack uses:
 
-One-shot — handles venv, pip install, npm install, copies `.env.example`, and
-starts both servers (backend on :8000, frontend on :5173):
+```bash
+GROQ_API_KEY=...
+GEMINI_API_KEY=...
+```
+
+## Quick Start
+
+From the repository root:
 
 ```bash
 bash scripts/dev.sh
 ```
 
-Re-running on an already-set-up tree skips installs (the script tracks
-`requirements.txt`'s sha256 + `frontend/node_modules` mtime). Override with
-`CLIPER_BACKEND_PORT=8001 CLIPER_FRONTEND_PORT=5174 bash scripts/dev.sh`.
+The script checks system dependencies, creates `venv/`, installs Python and
+frontend dependencies, copies `.env.example` to `.env` when needed, and starts:
 
-Manual setup if you'd rather not use the runner:
+- Backend: `http://localhost:8000`
+- Frontend: `http://localhost:5173`
+
+Override ports when needed:
+
+```bash
+CLIPER_BACKEND_PORT=8001 CLIPER_FRONTEND_PORT=5174 bash scripts/dev.sh
+```
+
+## Manual Setup
 
 ```bash
 python -m venv venv
 source venv/bin/activate
-pip install -r requirements.txt
+pip install -r requirements-dev.txt
 cp .env.example .env
-cd frontend && npm install
+
+cd frontend
+npm install
 ```
 
-Fill `.env` with at minimum:
+Start services separately:
 
 ```bash
-GROQ_API_KEY=...
-GEMINI_API_KEY=...     # or another supported LLM API key
+venv/bin/uvicorn backend.app:app --host 0.0.0.0 --port 8000 --reload
+cd frontend && npm run dev
 ```
 
-## Run The Web UI
+## Configuration
 
-The modern dashboard is what `scripts/dev.sh` starts.
+Runtime settings are read from `os.environ`, `.env.local`, `.env`, and code
+defaults. The settings UI writes hot-reloadable overrides to `.env.local`.
 
-## Run The CLI
+Common keys:
+
+| Key | Purpose |
+| --- | --- |
+| `CLIPER_TRANSCRIBER` | `groq`, `faster_whisper`, `vexa`, `fwhisper_remote`, `openai_whisper`, `openai_gpt4o`, or `openai_gpt4o_mini` |
+| `CLIPER_LLM_PROVIDER` | `claude_oauth`, `anthropic_api`, `gemini`, `openai`, `openrouter`, `ollama`, `deepseek`, `qwen`, `kimi`, `xai`, or `minimax` |
+| `CLIPER_LLM_MODEL` | Optional model override for highlight detection and agent sessions |
+| `CLIPER_AGENT_RUNTIME` | `auto`, `live`, or `stub` for the dashboard assistant |
+| `CLIPER_OLLAMA_HOST` | Ollama host, default `http://localhost:11434` |
+| `CLIPER_YTVID_BASE_URL` | Optional YTVid.Chat-compatible API base URL |
+
+Never commit real API keys. Use `.env.local` for machine-specific overrides.
+
+## Web UI
+
+The dashboard is the primary interface. Use it to upload or select a source,
+create clipping jobs, inspect clips, manage b-roll and brand settings, and use
+the assistant panel.
+
+```bash
+bash scripts/dev.sh
+```
+
+Open `http://localhost:5173`.
+
+## CLI Usage
 
 ```bash
 python main.py <youtube-url-or-local-video> \
@@ -73,106 +108,51 @@ Useful flags:
 | Flag | Purpose |
 | --- | --- |
 | `--clips` | Number of clips to generate |
-| `--min-dur` | Minimum clip duration in seconds |
-| `--max-dur` | Maximum clip duration in seconds |
+| `--min-dur`, `--max-dur` | Clip duration bounds in seconds |
 | `--reframe` | `face`, `blur`, `center`, or `none` |
-| `--tracker` | `auto`, `mediapipe`, `haar`, `scrfd` (face backend) |
-| `--transcriber` | `groq`, `faster_whisper`, `vexa`, `openai_whisper`, `openai_gpt4o`, `openai_gpt4o_mini` |
-| `--llm-provider` | `claude_oauth`, `anthropic_api`, `gemini`, `openai`, `openrouter`, `ollama`, `deepseek`, `qwen`, `kimi`, `xai`, `minimax` |
-| `--llm-model` | Model override, e.g. `gpt-4o-mini`, `anthropic/claude-haiku-4.5`, `llama3.1:8b` |
-| `--prompt` | Natural-language guidance for highlight selection |
-| `--no-karaoke` | Disable burned word-pop captions |
+| `--tracker` | `auto`, `scrfd`, `mediapipe`, or `haar` |
+| `--transcriber` | Override `CLIPER_TRANSCRIBER` |
+| `--llm-provider` | Override `CLIPER_LLM_PROVIDER` |
+| `--llm-model` | Override `CLIPER_LLM_MODEL` |
+| `--prompt` | Extra guidance for highlight selection |
+| `--no-karaoke` | Disable word-pop captions |
 | `--no-hook` | Disable the opening hook overlay |
-| `--output` | Output directory |
 
-## Provider matrix — pick by budget
+## Provider Options
 
-Every pluggable slot has multiple backends. Default is the cheapest *managed* path; swap to a free local one if you have the hardware, or a paid one if you want better quality.
+Transcription providers:
 
-### Transcription (`--transcriber` / `CLIPER_TRANSCRIBER`)
+- `groq`: default managed Whisper path with word timestamps.
+- `faster_whisper`: local CPU/GPU transcription.
+- `vexa`: remote Vexa-compatible transcription service.
+- `fwhisper_remote`: remote Faster Whisper/OpenAI-compatible endpoint.
+- `openai_whisper`: OpenAI `whisper-1` with word timestamps.
+- `openai_gpt4o` / `openai_gpt4o_mini`: lower-WER OpenAI transcription without
+  word timestamps; karaoke captions are not available from these outputs.
 
-| Provider | Cost | Word timestamps | Setup |
-| --- | --- | --- | --- |
-| `groq` (default) | Free tier + $0.04/hr | ✅ | `GROQ_API_KEY` |
-| `faster_whisper` | **Free local** | ✅ | `pip install faster-whisper`; CPU or any CUDA GPU |
-| `vexa` | remote service | ✅ | `CLIPER_VEXA_BASE_URL`, default model `large-v3-turbo` |
-| `openai_whisper` | $0.006/min | ✅ | `pip install openai`; `OPENAI_API_KEY` |
-| `openai_gpt4o_mini` | $0.003/min | ❌ (karaoke auto-disabled) | same as above |
-| `openai_gpt4o` | $0.006/min | ❌ (karaoke auto-disabled) | same as above |
+LLM providers:
 
-### Highlight LLM (`--llm-provider` + `--llm-model` / `CLIPER_LLM_PROVIDER` + `CLIPER_LLM_MODEL`)
+- `claude_oauth`: uses existing Claude Code credentials.
+- `anthropic_api`, `gemini`, `openai`, `openrouter`, `deepseek`, `qwen`, `kimi`,
+  `xai`, `minimax`: API-key providers.
+- `ollama`: local or remote Ollama host; set `CLIPER_LLM_MODEL`, for example
+  `gpt-oss:20b` or another pulled model.
 
-Auto-selection: when `CLIPER_LLM_PROVIDER` is unset, picks a configured API-key provider first, then `claude_oauth` if `~/.claude/.credentials.json` exists, otherwise `gemini`.
-
-| Provider | Default model | Cost | Setup |
-| --- | --- | --- | --- |
-| `claude_oauth` | `claude-haiku-4-5` | **Free for Pro/Max subscribers** | run `claude` CLI once to log in; uses your existing subscription |
-| `anthropic_api` | `claude-haiku-4-5` | $1/$5 per 1M (Haiku 4.5) | `ANTHROPIC_API_KEY` from console.anthropic.com |
-| `gemini` | `gemini-2.5-flash-lite` | Free tier + $0.10/$0.40 per 1M | `GEMINI_API_KEY` |
-| `ollama` | (you choose) | **Free local** | install Ollama, `ollama pull llama3.1:8b`, set `CLIPER_LLM_MODEL` |
-| `openai` | `gpt-4o-mini` | $0.15/$0.60 per 1M | `OPENAI_API_KEY` |
-| `openrouter` | `google/gemini-2.5-flash-lite` | provider rate + 5.5% | `OPENROUTER_API_KEY`; one key for 300+ models |
-| `deepseek` | `deepseek-chat` | $0.27/$1.10 per 1M (V3) | `DEEPSEEK_API_KEY` |
-| `qwen` | `qwen-plus` | varies by model | `DASHSCOPE_API_KEY` (alias `QWEN_API_KEY`); override base via `CLIPER_DASHSCOPE_BASE_URL` |
-| `kimi` | `kimi-k2-0905-preview` | varies by model | `MOONSHOT_API_KEY` (alias `KIMI_API_KEY`); override base via `CLIPER_MOONSHOT_BASE_URL` |
-| `xai` | `grok-2-latest` | varies by model | `XAI_API_KEY` |
-| `minimax` | `MiniMax-M2` | varies by model | `MINIMAX_API_KEY`; override base via `CLIPER_MINIMAX_BASE_URL` |
-
-### Dashboard agent runtime (`CLIPER_AGENT_RUNTIME`)
-
-The React dashboard ships with a sidebar agent (⌘K). Pick the runtime that backs it:
-
-| Runtime | Cost | Setup |
-| --- | --- | --- |
-| `auto` (default) | — | picks `live` when an API-key provider or Claude Code credentials exist, else `stub` |
-| `stub` | Free | none — emits a scripted demo stream so the UI works without an LLM |
-| `live` | provider-dependent | pydantic-ai for generic providers (gemini / openai / anthropic_api / etc.) and a direct Anthropic Messages API streamer for `claude_oauth`; supports streaming + dashboard tools |
-
-The `live` runtime's Claude OAuth path sends Anthropic's required gate headers
-automatically: the Claude Code + OAuth `anthropic-beta` betas, the
-`x-anthropic-billing-header` for attribution, and prepends the Agent SDK
-system-prompt prefix. Override the billing app id with `CLIPER_BILLING_APP_ID`
-and the credentials path with `CLIPER_CLAUDE_CREDS`.
-
-The dashboard agent also has YTVid.Chat tools for YouTube video knowledge:
-`ytvid_ingest_video`, `ytvid_get_summary`, and `ytvid_chat`. They use the public
-`https://ytvid.chat` API by default; override with `CLIPER_YTVID_BASE_URL`.
-
-### Face tracker (`--tracker`)
-
-| Backend | License | Speed / accuracy | Install |
-| --- | --- | --- | --- |
-| `haar` | BSD (bundled) | ~18 FPS / 70% mAP | always available |
-| `mediapipe` | Apache-2.0 | ~200 FPS / 85% mAP | `pip install mediapipe` |
-| `scrfd` | Apache-2.0 | ~5ms / 95% mAP (Easy) | `pip install insightface onnxruntime` |
-| `auto` | — | picks `scrfd → mediapipe → haar` | — |
-
-### Example: fully free local stack
+Example local stack:
 
 ```bash
-pip install faster-whisper insightface onnxruntime
-ollama pull llama3.1:8b
+pip install faster-whisper
+ollama pull gpt-oss:20b
 
 CLIPER_TRANSCRIBER=faster_whisper \
 CLIPER_LLM_PROVIDER=ollama \
-CLIPER_LLM_MODEL=llama3.1:8b \
-python main.py video.mp4 --tracker scrfd
+CLIPER_LLM_MODEL=gpt-oss:20b \
+python main.py video.mp4
 ```
 
-### Example: budget paid via OpenRouter
+## Outputs
 
-```bash
-pip install openai
-export OPENROUTER_API_KEY=sk-or-...
-
-python main.py video.mp4 \
-  --llm-provider openrouter \
-  --llm-model anthropic/claude-haiku-4.5
-```
-
-## Output
-
-Each run writes:
+Each job writes rendered assets under the configured output directory:
 
 ```text
 output/
@@ -183,40 +163,93 @@ output/
   clips_metadata.json
 ```
 
-`clips_metadata.json` includes clip index, title, hook, reason, virality score, start/end timestamps, duration, output format, reframe mode, and file paths.
+Dashboard jobs store state in SQLite at `data/vidcliper.db` by default.
 
 ## Architecture
 
-The current pipeline is intentionally simple and sequential:
-
 ```text
 source video
-  -> download/validate
+  -> download or validate
   -> extract audio
-  -> transcribe words
+  -> transcribe segments and words
   -> detect highlights
-  -> detect scenes
+  -> detect scene boundaries
   -> track faces
-  -> generate ASS captions
-  -> render clips
-  -> write metadata
+  -> render captions and clips
+  -> persist metadata
 ```
 
-Core modules live in `pipeline/`:
+Key directories:
 
-| Module | Responsibility |
+| Path | Responsibility |
 | --- | --- |
-| `downloader.py` | Download YouTube video or validate local file |
-| `audio_extractor.py` | Extract MP3 audio with FFmpeg |
-| `transcriber.py` | Groq Whisper transcription with word timestamps |
-| `highlight_detector.py` | Gemini prompt and highlight validation |
-| `scene_detector.py` | PySceneDetect boundary detection and snapping |
-| `face_tracker.py` | OpenCV Haar face center tracking |
-| `subtitle_styler.py` | ASS karaoke subtitle generation |
-| `clipper.py` | FFmpeg render pipeline, SRT export, filename helpers |
+| `backend/` | FastAPI app, routes, settings, job store, assistant runtime |
+| `pipeline/` | Downloading, transcription, highlight scoring, scene detection, rendering |
+| `pipeline/transcribers/` | Pluggable transcription adapters |
+| `pipeline/llm_providers/` | Highlight-detection LLM adapters |
+| `frontend/src/` | React dashboard |
+| `tests/` | Pytest coverage for backend, agent, providers, and pipeline helpers |
+| `docs/` | Design notes, API notes, roadmap, and research |
+
+## Development Commands
+
+```bash
+venv/bin/python -m pytest -q
+```
+
+Runs the full Python test suite.
+
+```bash
+cd frontend && npm run build
+```
+
+Type-checks and builds the dashboard.
+
+```bash
+cd frontend && npm run lint
+```
+
+Runs TypeScript checking without emitting files.
+
+```bash
+cd frontend && npm run gen:types
+```
+
+Regenerates frontend API types from the backend OpenAPI schema.
+
+## Scripts
+
+Repository helpers:
+
+| Script | Purpose |
+| --- | --- |
+| `scripts/dev.sh` | One-shot setup and local dev runner for backend plus frontend |
+| `scripts/smoke_providers.py` | Smoke-check configured provider integrations |
+| `scripts/smoke_pydantic_oauth.py` | Smoke-check the Claude OAuth path through Pydantic-AI |
+
+Frontend npm scripts live in `frontend/package.json`:
+
+| Command | Purpose |
+| --- | --- |
+| `npm run dev` | Start Vite |
+| `npm run build` | Type-check and build |
+| `npm run lint` | Type-check only |
+| `npm run gen:types` | Regenerate OpenAPI TypeScript types |
+
+## Troubleshooting
+
+- `ffmpeg not found`: install FFmpeg and ensure both `ffmpeg` and `ffprobe` are
+  on `PATH`.
+- Missing provider errors: set the matching API key or choose a local provider
+  in Settings.
+- Ollama model errors: pull the model first, for example
+  `ollama pull gpt-oss:20b`.
+- No karaoke captions: use a transcriber that returns word timestamps.
+- Port conflict: set `CLIPER_BACKEND_PORT` or `CLIPER_FRONTEND_PORT`.
 
 ## Related Docs
 
-- `docs/opusclip-research.md` explains the OpusClip-like feature target.
-- `docs/dev-stack.md` recommends the next development stack.
-- `docs/roadmap.md` breaks the work into implementation phases.
+- `AGENTS.md`: contributor and agent workflow guide.
+- `docs/backend-api.md`: backend API notes.
+- `docs/agent-runtime.md`: assistant runtime details.
+- `docs/roadmap.md`: planned work.
