@@ -1,0 +1,23 @@
+# Keep the build context lean — bind-mounts handle source at run time.
+.git
+.gitignore
+.env.local
+venv/
+__pycache__/
+*.pyc
+node_modules/
+frontend/node_modules/
+frontend/dist/
+output/
+output_*/
+data/
+docs/
+tests/
+*.mp4
+*.mp3
+*.wav
+*.srt
+.claude/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/

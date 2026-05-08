@@ -1,0 +1,89 @@
+# Local-dev compose for VidCliper.
+#
+# Two services:
+#   backend  — FastAPI + uvicorn --reload, ffmpeg installed in image
+#   frontend — Vite dev server with HMR, /api proxy → backend over the
+#              docker network
+#
+# Source is bind-mounted on both services so edits hot-reload without
+# rebuilding. Generated artifacts (jobs.db, /output, uploads, B-roll)
+# live in named volumes so they survive `docker compose down` and don't
+# pollute the host. The `.env` and `.env.local` files are read from the
+# host so settings PATCHes (which write .env.local) keep working the same
+# way they do natively.
+#
+# Optional bind: ~/.claude/.credentials.json mounted read-only into the
+# backend so the claude_oauth provider works without re-auth.
+#
+# Usage:
+#   docker compose up                # foreground, both services
+#   docker compose up -d             # detached
+#   docker compose logs -f backend   # tail backend logs
+#   docker compose down              # stop (volumes preserved)
+#   docker compose down -v           # nuke jobs.db + output + uploads
+
+services:
+  backend:
+    build: .
+    image: ez-vidcliper-backend
+    ports:
+      - "8001:8001"
+    environment:
+      # Frontend resolves /api to backend via the docker network. Inside
+      # the container we still listen on 8001; the host port mapping is
+      # just for direct curl testing.
+      PYTHONUNBUFFERED: "1"
+      # Where the backend writes runtime data inside the container.
+      CLIPER_UPLOAD_DIR: /app/data/uploads
+      CLIPER_BROLL_DIR:  /app/data/broll
+    # .env.local layered on top of .env is handled by pydantic-settings
+    # internally (backend/settings.py env_file=(.env, .env.local)) — no
+    # need to declare it here. The bind mount below is what matters.
+    env_file:
+      - .env
+    volumes:
+      # Hot-reload source. Excludes the host's venv via .dockerignore so
+      # the container's site-packages aren't shadowed.
+      - ./backend:/app/backend
+      - ./pipeline:/app/pipeline
+      - ./main.py:/app/main.py
+      - ./requirements.txt:/app/requirements.txt
+      - ./.env:/app/.env:ro
+      # Settings PATCH writes here — needs to be writable so the route
+      # can persist runtime overrides. Bind-mount is rw by default.
+      - ./.env.local:/app/.env.local
+      # Persisted runtime data (jobs SQLite, uploads, B-roll, output).
+      - cliper-data:/app/data
+      - cliper-output:/app/output
+      # Claude Code OAuth credentials — read-only mount so the runtime
+      # can refresh tokens but the host file isn't accidentally rewritten
+      # from inside the container. Comment out if you don't use OAuth.
+      - ${HOME}/.claude/.credentials.json:/root/.claude/.credentials.json:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8001/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 15s
+
+  frontend:
+    build: ./frontend
+    image: ez-vidcliper-frontend
+    ports:
+      - "5174:5174"
+    environment:
+      CLIPER_BACKEND_HOST: backend
+      CLIPER_BACKEND_PORT: "8001"
+    volumes:
+      # Hot-reload — but keep node_modules off the bind so esbuild's
+      # native binaries match the container's libc (not the host's).
+      - ./frontend:/app
+      - cliper-frontend-modules:/app/node_modules
+    depends_on:
+      backend:
+        condition: service_healthy
+
+volumes:
+  cliper-data:
+  cliper-output:
+  cliper-frontend-modules:
